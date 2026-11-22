@@ -151,35 +151,37 @@ describe('activationLabel', () => {
 });
 
 describe('trailingChartMark', () => {
-  const reduceSell = { side: 'A', reduceOnly: true } as const;
+  const sellSide = { side: 'A' } as const;
 
-  it('marks a tracking stop at its current level, in the stop tone', () => {
-    expect(trailingChartMark(trailingStopView(S1_TRACKING)!, reduceSell)).toEqual({
+  // Le prix seul, comme l'étiquette d'un TP ou d'un SL (2026-11-22).
+  it('marks a tracking stop at its current level, labelled with its price only', () => {
+    expect(trailingChartMark(trailingStopView(S1_TRACKING)!, sellSide)).toEqual({
       price: '1630.35',
-      label: 'TS 1630.35',
-      tone: 'stop',
+      label: '1630.35',
+      tone: 'sell',
     });
   });
 
-  // Un trailing non reduce-only peut ouvrir une position : il prend la couleur de son côté.
-  it('marks a tracking order that is not reduce-only in the tone of its side', () => {
+  // Comme le chart d'Hyperliquid (mesuré le 2026-11-22) et les badges : un stop qui ferme un short est un
+  // achat, donc vert — il était rouge, à la couleur d'un stop, jusque-là.
+  it('colors a tracking stop by its side, not by its role', () => {
     const view = trailingStopView(S1_TRACKING)!;
-    expect(trailingChartMark(view, { side: 'A', reduceOnly: false })?.tone).toBe('sell');
-    expect(trailingChartMark(view, { side: 'B', reduceOnly: false })?.tone).toBe('buy');
+    expect(trailingChartMark(view, { side: 'A' })?.tone).toBe('sell');
+    expect(trailingChartMark(view, { side: 'B' })?.tone).toBe('buy');
   });
 
   // Jamais au déclencheur `0.0` : là où il commencera à suivre.
   it('marks a waiting stop at its activation price, in a neutral tone', () => {
-    expect(trailingChartMark(trailingStopView(S2_WAITING)!, reduceSell)).toEqual({
+    expect(trailingChartMark(trailingStopView(S2_WAITING)!, sellSide)).toEqual({
       price: '2355',
-      label: 'TS ≥ 2355',
+      label: '≥ 2355',
       tone: 'waiting',
     });
   });
 
   it('marks nothing for a state it could not read', () => {
     const view = trailingStopView(order({ triggerCondition: 'Price below 1800' }))!;
-    expect(trailingChartMark(view, reduceSell)).toBeNull();
+    expect(trailingChartMark(view, sellSide)).toBeNull();
   });
 });
 

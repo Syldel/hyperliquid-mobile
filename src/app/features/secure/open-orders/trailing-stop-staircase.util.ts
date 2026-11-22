@@ -213,3 +213,92 @@ export function trailingStaircaseOf(
     pxDecimals: null,
   });
 }
+
+/** Le watermark d'où vient un stop : l'inverse de `stopAt`. */
+export function bestFromStop(
+  side: 'A' | 'B',
+  retracement: HLTrailingRetracementState,
+  stop: number,
+): number {
+  const sign = side === 'A' ? -1 : 1;
+  return retracement.kind === 'pct'
+    ? stop / (1 + (sign * Number(retracement.pct)) / 100)
+    : stop - sign * Number(retracement.px);
+}
+
+/** Un enregistrement de `historicalOrders`, réduit à ce qu'on en lit. */
+export interface TrailingHistoryRecord {
+  order: Pick<HLFrontendOpenOrder, 'oid' | 'side' | 'orderType' | 'triggerCondition' | 'triggerPx'>;
+  status: string;
+  statusTimestamp: number;
+}
+
+const ENDED = /canceled|rejected|triggered|filled/i;
+
+/**
+ * L'escalier d'un trailing stop **terminé** — déclenché, annulé, ou remplacé (un Replace annule
+ * l'ancien) —, pour le dessiner comme un TP ou un SL terminé (demande de l'utilisateur, 2026-11-22).
+ * Tout vient de l'historique que le chart charge déjà, aucune lecture en plus :
+ *
+ * - le départ : l'enregistrement `open`, l'état de la pose (`trailingStart`) et son repli ;
+ * - la fin : le **premier** enregistrement terminal. Annulé, il garde son dernier état lisible, donc son
+ *   watermark (T2, 2026-11-16, `nest-trading-bot/docs/hyperliquid/live-check.md`). Déclenché, son texte
+ *   devient `"Triggered"` mais son `triggerPx` est le stop appliqué (S6 : 64983.4) : le watermark s'en
+ *   déduit (`bestFromStop`), à un demi-pas de prix près, l'exchange ayant arrondi le stop.
+ *
+ * Ce demi-pas peut placer le watermark déduit un rien **en deçà** de celui de la pose, pour un trailing
+ * déclenché sans nouveau record : il est alors ramené à celui de la pose, qu'il ne peut pas précéder.
+ *
+ * Pas d'escalier pour une pose en attente (son départ réel est inconnu), ni pour un état de fin
+ * illisible, ni hors des bougies chargées (`trailingStaircase`).
+ */
+export function endedTrailingStaircase(
+  chain: readonly TrailingHistoryRecord[],
+  candles: readonly StaircaseCandle[],
+  intervalMs: number,
+): TrailingStaircase {
+  const oid = chain[0]?.order.oid;
+  const start = oid === undefined ? null : trailingStart(oid, chain);
+  if (start === null) {
+    return { kind: 'uncovered', reason: 'The placement is not in the order history.' };
+  }
+  if (start.best === null) {
+    return { kind: 'uncovered', reason: 'Placed waiting for activation: its start is not known.' };
+  }
+  const pose = chain.find((r) => r.status === 'open' && r.statusTimestamp === start.time)!;
+  const end = chain
+    .filter((r) => ENDED.test(r.status) && r.statusTimestamp >= start.time)
+    .sort((a, b) => a.statusTimestamp - b.statusTimestamp)[0];
+  if (end === undefined) {
+    return { kind: 'uncovered', reason: 'Still open: drawn from the open orders.' };
+  }
+
+  // Déjà lu sans erreur par `trailingStart`, qui l'a dit en suivi.
+  const { retracement } = parseTrailingStopCondition(pose.order.triggerCondition ?? '');
+  const side = pose.order.side;
+  const view = trailingStopView(end.order);
+  const stop = Number(end.order.triggerPx);
+  let best: number;
+  if (view?.state === 'tracking') {
+    best = Number(view.best);
+  } else if (stop > 0) {
+    const startBest = Number(start.best);
+    const derived = bestFromStop(side, retracement, stop);
+    best = side === 'A' ? Math.max(derived, startBest) : Math.min(derived, startBest);
+  } else {
+    return {
+      kind: 'uncovered',
+      reason: `The end state cannot be read: "${end.order.triggerCondition}", stop ${end.order.triggerPx}.`,
+    };
+  }
+
+  return trailingStaircase({
+    side,
+    retracement,
+    start: { time: start.time, best: Number(start.best) },
+    end: { time: end.statusTimestamp, best },
+    candles,
+    intervalMs,
+    pxDecimals: null,
+  });
+}

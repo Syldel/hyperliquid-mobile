@@ -183,21 +183,27 @@ export function trailingStopSummary(view: TrailingStopView): string {
 }
 
 /**
- * Ce que le chart dessine d'un trailing stop : **son niveau actuel seulement**. On ne connaît que
- * l'état courant (le niveau a suivi le prix depuis la pose), donc tirer un trait depuis l'heure de
- * pose raconterait un stop resté à ce niveau depuis le début — ce que faisait le chart jusqu'au
+ * Le niveau **actuel** d'un trailing stop sur le chart, et son étiquette au bord droit. Le chemin
+ * depuis la pose est reconstitué à part (`trailing-stop-staircase.util.ts`) : tirer un trait plat depuis
+ * l'heure de pose raconterait un stop resté là depuis le début — ce que faisait le chart jusqu'au
  * 2026-11-17, en même temps qu'il sautait un trailing en attente (`triggerPx` `"0.0"`).
  *
- * - en suivi : le stop courant, à la couleur d'un stop s'il est reduce-only ; sinon celle de son
- *   côté, comme un ordre qui peut ouvrir une position ;
- * - en attente : le prix d'activation, en couleur neutre — c'est là qu'il commencera à suivre.
+ * - en suivi : le stop courant, le **prix seul** comme l'étiquette d'un TP ou d'un SL (le « TS » devant a
+ *   été retiré le 2026-11-22, pour harmoniser les trois), à la couleur de son **côté** ;
+ * - en attente : `≥ 2355` au prix d'activation, en couleur neutre — ce n'est pas encore un stop, c'est là
+ *   qu'il commencera à suivre.
+ *
+ * La couleur suit le côté, pas le rôle : un achat en vert, une vente en rouge, comme les badges LONG /
+ * SHORT et comme le chart d'Hyperliquid — mesuré par l'utilisateur le 2026-11-22, le TP et le SL d'un
+ * long y sont tous deux rouges, ceux d'un short verts, les trailings d'un long rouges. Jusque-là, un
+ * trailing reduce-only prenait la couleur d'un stop (rouge), même en achat.
  *
  * `null` pour un état illisible : il n'y a pas de prix sûr à dessiner.
  */
 export interface TrailingChartMark {
   price: string;
   label: string;
-  tone: 'stop' | 'buy' | 'sell' | 'waiting';
+  tone: 'buy' | 'sell' | 'waiting';
 }
 
 /**
@@ -224,19 +230,19 @@ export function pinToPane(
 
 export function trailingChartMark(
   view: TrailingStopView,
-  order: Pick<HLFrontendOpenOrder, 'side' | 'reduceOnly'>,
+  order: Pick<HLFrontendOpenOrder, 'side'>,
 ): TrailingChartMark | null {
   switch (view.state) {
     case 'tracking':
       return {
         price: view.stopPx,
-        label: `TS ${view.stopPx}`,
-        tone: order.reduceOnly ? 'stop' : order.side === 'B' ? 'buy' : 'sell',
+        label: view.stopPx,
+        tone: order.side === 'B' ? 'buy' : 'sell',
       };
     case 'waiting':
       return {
         price: view.activation.px,
-        label: `TS ${view.activation.direction === 'above' ? '≥' : '≤'} ${view.activation.px}`,
+        label: `${view.activation.direction === 'above' ? '≥' : '≤'} ${view.activation.px}`,
         tone: 'waiting',
       };
     case 'unreadable':

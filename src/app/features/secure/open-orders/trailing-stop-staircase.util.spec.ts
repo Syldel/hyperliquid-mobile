@@ -6,6 +6,8 @@ import {
   type StaircaseStep,
   trailingStaircase,
   trailingStaircaseOf,
+  bestFromStop,
+  endedTrailingStaircase,
 } from './trailing-stop-staircase.util';
 
 const MIN = 60_000;
@@ -235,5 +237,103 @@ describe('trailingStaircaseOf', () => {
     expect(trailingStaircaseOf(LISTED, [waiting], BRENT.candles, 5 * MIN, at(22, 31)).kind).toBe(
       'uncovered',
     );
+  });
+});
+
+describe('endedTrailingStaircase', () => {
+  // S6 tel que `historicalOrders` le garde : la pose, puis le déclenchement, dont le texte devient
+  // « Triggered » et le `triggerPx` le stop appliqué (`live-check.md`).
+  const S6_POSE = {
+    order: {
+      oid: 608143361101,
+      side: 'B' as const,
+      orderType: 'Trailing Stop Market',
+      triggerCondition: 'Activation immediate, retracement 0.3%, best 64971',
+      triggerPx: '65165.9',
+    },
+    status: 'open',
+    statusTimestamp: S6.start.time,
+  };
+  const S6_TRIGGERED = {
+    order: { ...S6_POSE.order, triggerCondition: 'Triggered', triggerPx: '64983.4' },
+    status: 'triggered',
+    statusTimestamp: S6.end.time,
+  };
+
+  it('ends a triggered trailing on the stop the exchange applied', () => {
+    const r = drawn(endedTrailingStaircase([S6_TRIGGERED, S6_POSE], S6.candles, MIN));
+    expect(r.steps[0].t).toBe(Date.UTC(2026, 10, 17, 14, 7));
+    expect(r.steps.at(-1)!.t).toBe(Date.UTC(2026, 10, 17, 14, 33));
+    expect(r.steps.at(-1)!.to).toBeCloseTo(64983.4, 6);
+  });
+
+  // Un trailing annulé (un Replace annule l'ancien) garde son dernier état : son watermark.
+  it('ends a cancelled trailing on the last state it kept', () => {
+    const pose = {
+      order: {
+        oid: 610736354584,
+        side: 'A' as const,
+        orderType: 'Trailing Stop Market',
+        triggerCondition: 'Activation immediate, retracement 5%, best 90.075',
+        triggerPx: '85.5713',
+      },
+      status: 'open',
+      statusTimestamp: BRENT.start.time,
+    };
+    const canceled = {
+      order: {
+        ...pose.order,
+        triggerCondition: 'Activation immediate, retracement 5%, best 90.398',
+        triggerPx: '85.8781',
+      },
+      status: 'canceled',
+      statusTimestamp: Date.UTC(2026, 10, 20, 22, 31),
+    };
+    const r = drawn(endedTrailingStaircase([pose, canceled], BRENT.candles, 5 * MIN));
+    expect(r.steps.at(-1)!.to).toBeCloseTo(85.8781, 9);
+  });
+
+  // 90,0711 × 0,95 = 85,567545, écrit 85.5675 : le watermark déduit, 90,07105, précède celui de la pose.
+  it('never puts the deduced end before the placement, when the stop was rounded down', () => {
+    const pose = {
+      order: {
+        oid: 1,
+        side: 'A' as const,
+        orderType: 'Trailing Stop Market',
+        triggerCondition: 'Activation immediate, retracement 5%, best 90.0711',
+        triggerPx: '85.5675',
+      },
+      status: 'open',
+      statusTimestamp: BRENT.start.time,
+    };
+    const triggered = {
+      order: { ...pose.order, triggerCondition: 'Triggered', triggerPx: '85.5675' },
+      status: 'triggered',
+      statusTimestamp: BRENT.start.time + 30_000,
+    };
+    expect(bestFromStop('A', { kind: 'pct', pct: '5' }, 85.5675)).toBeLessThan(90.0711);
+    expect(endedTrailingStaircase([pose, triggered], BRENT.candles, 5 * MIN).kind).toBe('drawn');
+  });
+
+  it('draws nothing for an open trailing, or one placed waiting', () => {
+    expect(endedTrailingStaircase([S6_POSE], S6.candles, MIN).kind).toBe('uncovered');
+    const waiting = {
+      ...S6_POSE,
+      order: {
+        ...S6_POSE.order,
+        triggerCondition: 'Activation below 64900, retracement 0.3%, best waiting',
+        triggerPx: '0.0',
+      },
+    };
+    expect(endedTrailingStaircase([waiting, S6_TRIGGERED], S6.candles, MIN).kind).toBe('uncovered');
+  });
+});
+
+describe('bestFromStop', () => {
+  it('undoes stopAt, in percent and in price', () => {
+    expect(
+      bestFromStop('A', { kind: 'pct', pct: '5' }, stopAt('A', { kind: 'pct', pct: '5' }, 90.398)),
+    ).toBeCloseTo(90.398, 9);
+    expect(bestFromStop('B', { kind: 'px', px: '275' }, 2275)).toBe(2000);
   });
 });

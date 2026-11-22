@@ -633,14 +633,15 @@ sautait, sans rien dire.
 
 Depuis le 2026-11-17 (`drawTrailingStops`) :
 
-- l'historique ne dessine **aucun** trailing stop, ouvert ou terminé : il n'en garde qu'un état ;
+- l'historique ne dessine aucun trailing en **trait plat** : son niveau a bougé depuis la pose. Un trailing
+  **terminé** s'y reconstitue en escalier depuis le 2026-11-22 (voir plus bas) ;
 - un trailing **ouvert** est lu dans `frontendOpenOrders`, par `trailingStopView`
   (`open-orders/trailing-stop-view.util.ts`, la même lecture que la liste et le détail). En suivi, il
   se dessine en **escalier** depuis sa pose (voir plus bas) ; sans escalier, en **court segment au bord
-  droit** avec son étiquette : `TS 1630.35` en suivi, `TS ≥ 2355` en attente, au prix d'activation et en
-  gris ;
-- reduce-only, il prend la couleur d'un stop ; sinon celle de son côté, comme un ordre qui peut
-  ouvrir une position ;
+  droit**. Dans les deux cas, avec son étiquette : `1630.35` en suivi — le prix seul, comme un TP ou un
+  SL —, `≥ 2355` en attente, au prix d'activation et en gris ;
+- il prend la couleur de son **côté**, comme tout ordre du chart (voir « Les couleurs suivent le côté »
+  plus bas) ;
 - un état illisible n'a pas de prix sûr : le chart l'écrit en haut à gauche
   (« N trailing stop(s) unreadable: see open orders ») au lieu de le taire.
 
@@ -684,10 +685,10 @@ découle, et il ne bouge que sur un nouveau watermark — **sans attendre la cl�
   **contour plein** : le remplissage seul tombait à 1,60:1 sur le fond clair et 1,55:1 sur le sombre, sous
   le seuil de 3:1 d'un graphique ; le rouge plein tient 3,81:1 et 4,4:1 (calculés le 2026-11-20) ;
 - les deux bouts sont **exacts** (la pose, et le `best` listé), le milieu approché ;
-- **sans étiquette** quand l'escalier est dessiné (demande de l'utilisateur, 2026-11-20) : il finit sur le
-  niveau actuel. L'étiquette `TS …` revient quand il n'y a pas d'escalier — pose hors des bougies
-  chargées ou absente de l'historique, pose en attente, bougies en retard de plus d'un intervalle — et
-  hors de l'échelle, collée au bord avec sa flèche : sans elle, rien ne dirait que le niveau existe ;
+- son **étiquette** au bout : le prix seul, comme un TP ou un SL. Retirée le 2026-11-20 à la demande de
+  l'utilisateur, rétablie le 2026-11-22 sans le `TS` devant, pour harmoniser les trois. Sans escalier
+  (pose hors des bougies chargées ou absente de l'historique, pose en attente, bougies en retard de plus
+  d'un intervalle), un court segment la porte ; hors de l'échelle, elle se colle au bord avec sa flèche ;
 - coupé au **pane** : le canvas de surcouche couvre aussi l'axe des dates, et un niveau hors de l'échelle
   y peignait l'escalier, sous les dates (vu sur capture en bougies 1D, corrigé le même jour).
 
@@ -719,3 +720,43 @@ Ce que la validation a appris, et que le code porte :
 
 ⚠️ Non vérifié : l'arrondi d'une égalité sur un trailing d'**achat** (une seule égalité mesurée, sur une
 vente) ; et le rendu sur le **téléphone** — vérifié dans le navigateur, à 360 px, dans les deux thèmes.
+
+### Les trailings terminés (2026-11-22)
+
+Un trailing **déclenché**, **annulé**, ou **remplacé** (un Replace annule l'ancien puis pose le nouveau)
+se dessine comme un TP ou un SL terminé : trait plus fin, à 60 %, sans étiquette — avec son rond de
+départ et son escalier (`endedTrailingStaircase`). Jusque-là, l'historique écartait tous les trailings :
+un trailing remplacé disparaissait du chart.
+
+- le départ : l'enregistrement `open` de `historicalOrders` ;
+- la fin : le premier enregistrement terminal. **Annulé**, il garde son dernier état lisible, donc son
+  watermark (T2, 2026-11-16). **Déclenché**, son texte devient `"Triggered"` mais son `triggerPx` est le stop
+  appliqué : le watermark s'en déduit (`bestFromStop`), à un demi-pas de prix près — et ce demi-pas ne le
+  fait jamais précéder celui de la pose (testé : 90,0711 × 0,95 écrit 85.5675 redonne 90,07105) ;
+- pas d'escalier, donc **rien de dessiné**, pour une pose en attente, un état de fin illisible, ou une pose
+  antérieure aux bougies chargées : un trait plat depuis le bord gauche raconterait un stop resté au même
+  niveau. C'est une différence avec un TP ou un SL terminé, dont le trait part du bord gauche quand sa
+  pose est plus ancienne que la fenêtre.
+
+⚠️ Estompé à 60 % comme les autres ordres terminés, son trait passe sous le seuil de 3:1 (rouge : 2,27:1
+sur le fond clair). C'est voulu pour tout ce qui est terminé — de l'historique, pas un niveau actif —, mais
+c'est un choix, pas une mesure de lisibilité.
+
+## Les couleurs suivent le côté (2026-11-22)
+
+Tout ordre du chart prend la couleur de son **côté** : un achat en vert, une vente en rouge — limite, TP,
+SL et trailing confondus. Les déclencheurs sont en pointillé, les limites en trait plein ; un trailing en
+attente reste gris.
+
+C'est la règle des badges LONG / SHORT, et celle du chart d'Hyperliquid, **mesurée par l'utilisateur** le
+2026-11-22 : trois trailings « Close Long » d'un long `xyz:BRENTOIL` en rouge pointillé, le TP et le SL
+« Close Short » d'un short `xyz:ANT` en vert pointillé, ceux « Close Long » d'un long `xyz:SPCX` en rouge
+pointillé.
+
+Jusque-là, le TP était toujours vert et le SL toujours rouge, et un trailing reduce-only prenait la couleur
+d'un stop. C'est plus proche de TradingView, dont la plateforme de trading donne au TP et au SL leurs
+propres styles (`takeProfit`, `stopLoss`, à côté de `buy` et `sell` — doc « Trading overrides », lue en
+brut le 2026-11-22, sans valeurs par défaut). Mais l'écran auquel l'utilisateur compare celui-ci est celui
+d'Hyperliquid. Le prix de cette règle : le TP et le SL d'une même position ont la même couleur, et se
+distinguent par leur place par rapport au prix. Hyperliquid écrit en plus « TP Price > 130.59 » dans une
+étiquette déplaçable ; sur un téléphone, l'utilisateur préfère le prix seul en bout de ligne.

@@ -386,6 +386,15 @@ l'app**, **en plus** du stop intelligent du bot, jamais à sa place (décidé le
    Vu dans le navigateur à 360 px, en clair et en sombre, par capture et par lecture des pixels du canvas ; la capture
    a trouvé un escalier peint sous l'axe des dates (corrigé, coupé au pane). ⚠️ Pas encore vu sur le téléphone.
 
+   **Le 2026-11-22** : l'étiquette du niveau revient, le prix seul comme un TP ou un SL ; les trailings **terminés**
+   (déclenchés, annulés, remplacés) se dessinent comme un TP ou un SL terminé ; et toutes les lignes du chart prennent
+   la couleur de leur **côté**, comme les badges et comme le chart d'Hyperliquid (mesuré par l'utilisateur). Voir
+   [watchlist/chart-overlays.md](watchlist/chart-overlays.md#les-couleurs-suivent-le-côté-2026-11-22). Vu dans le navigateur le même jour, à 360 px, en clair et
+   en sombre : le TP et le SL du long `xyz:SPCX` en rouge (lu aussi dans les pixels du canvas), les trailings de
+   BRENTOIL étiquetés `85.9085` et `83.1956`, et les cinq trailings annulés du 19 (les essais de Replace) estompés avec
+   leur escalier. Le vert d'un TP et d'un SL **d'achat** vu aussi, sur le short `xyz:ANT` rouvert par l'utilisateur
+   (SL 89.91 au-dessus du prix, TP 89.2 en dessous), dans les deux thèmes.
+
 3. **La pose** depuis une position : reduce-only, à la taille de la position par défaut, l'unité de chaque champ écrite
    (`%` ou prix). Une saisie prise pour un pourcentage a été refusée par l'exchange pendant la mesure.
    **Écrit le 2026-11-17, sans formulaire encore** : la validation de la saisie (`open-orders/trailing-stop-entry.util.ts`),

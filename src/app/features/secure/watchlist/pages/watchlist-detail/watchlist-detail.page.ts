@@ -156,6 +156,7 @@ import {
   type TrailingStart,
 } from '../../../open-orders/trailing-stop-view.util';
 import {
+  endedTrailingStaircase,
   trailingStaircaseOf,
   type StaircaseCandle,
   type StaircaseStep,
@@ -1322,9 +1323,13 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     }
 
     for (const chain of groups.values()) {
-      // Un trailing stop natif ne se dessine pas depuis l'historique : son niveau a bougé depuis la
-      // pose, et l'historique n'en garde qu'un état. Voir `drawTrailingStops`.
-      if (isTrailingStop(chain[0].order)) continue;
+      // Un trailing stop natif ne se dessine pas en trait plat depuis l'historique : son niveau a bougé
+      // depuis la pose. Terminé, il se reconstitue en escalier (`drawEndedTrailing`) ; ouvert, il se lit
+      // dans la liste (`drawTrailingStops`).
+      if (isTrailingStop(chain[0].order)) {
+        this.drawEndedTrailing(ctx, chain);
+        continue;
+      }
       chain.sort((a, b) => {
         if (a.statusTimestamp !== b.statusTimestamp) {
           return a.statusTimestamp - b.statusTimestamp;
@@ -1351,17 +1356,14 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     const visibleToMs = (visibleRange.to as unknown as number) * 1000;
 
     const isTrigger = chain[0].order.isTrigger;
-    const orderType = chain[0].order.orderType.toLowerCase();
-    const isTP = orderType.includes('take profit');
 
-    let color: string;
-    if (isTrigger) {
-      // TP toujours vert, SL toujours rouge
-      color = isTP ? this.COLOR_BUY : this.COLOR_SELL;
-    } else {
-      // Limit : couleur selon le side
-      color = chain[0].order.side === 'B' ? this.COLOR_BUY : this.COLOR_SELL;
-    }
+    // La couleur du **côté**, quel que soit le rôle : un achat en vert, une vente en rouge, comme les badges
+    // LONG / SHORT et comme le chart d'Hyperliquid — mesuré par l'utilisateur le 2026-11-22, le TP et le SL
+    // d'un long y sont tous deux rouges, ceux d'un short verts. Jusque-là, le TP était toujours vert et le SL
+    // toujours rouge : c'est la règle de TradingView, qui donne au TP et au SL leurs propres styles
+    // (`takeProfit`, `stopLoss`), mais pas celle de l'écran auquel l'utilisateur compare celui-ci. Le
+    // déclencheur se reconnaît à son pointillé, et le TP du SL à sa place par rapport au prix.
+    const color = chain[0].order.side === 'B' ? this.COLOR_BUY : this.COLOR_SELL;
     const dash = isTrigger ? [5, 4] : [];
 
     for (let i = 0; i < chain.length; i++) {
@@ -1456,8 +1458,6 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
 
     const intervalMs = this.getIntervalSeconds() * 1000;
     const now = Date.now();
-    // Converties une fois par dessin, et seulement s'il y a un trailing à reconstituer.
-    let candles: StaircaseCandle[] | null = null;
 
     let unreadable = 0;
     for (const order of orders) {
@@ -1469,11 +1469,13 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
         continue;
       }
       const start = trailingStart(order.oid, history);
-      if (start) this.drawTrailingStart(ctx, start, start.waiting ? 'waiting' : mark.tone);
+      if (start) this.drawTrailingStart(ctx, start, start.waiting ? 'waiting' : mark.tone, false);
 
-      candles ??= this.lastCandles.map((c) => ({ t: c.t, h: Number(c.h), l: Number(c.l) }));
+      const candles = this.staircaseCandles();
       const stairs = trailingStaircaseOf(order, history, candles, intervalMs, now);
-      if (stairs.kind === 'drawn') this.drawTrailingStaircase(ctx, stairs.steps, mark.tone);
+      if (stairs.kind === 'drawn') {
+        this.drawTrailingStaircase(ctx, stairs.steps, mark.tone, false);
+      }
       this.drawTrailingMark(ctx, mark, xEnd, stairs.kind === 'drawn');
     }
 
@@ -1482,6 +1484,36 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       ctx.fillStyle = this.COLOR_SELL;
       ctx.fillText(`${unreadable} trailing stop(s) unreadable: see open orders`, 8, 16);
     }
+  }
+
+  /** Les bougies chargées, sous la forme que lit l'escalier : converties une fois par série reçue. */
+  private staircaseCandleCache: { from: CandleSnapshot[]; candles: StaircaseCandle[] } | null =
+    null;
+  private staircaseCandles(): StaircaseCandle[] {
+    if (this.staircaseCandleCache?.from !== this.lastCandles) {
+      this.staircaseCandleCache = {
+        from: this.lastCandles,
+        candles: this.lastCandles.map((c) => ({ t: c.t, h: Number(c.h), l: Number(c.l) })),
+      };
+    }
+    return this.staircaseCandleCache.candles;
+  }
+
+  /**
+   * Un trailing stop **terminé** — déclenché, annulé, ou remplacé par un Replace —, dessiné comme un TP ou
+   * un SL terminé (demande de l'utilisateur, 2026-11-22) : trait fin, estompé, sans étiquette, avec son
+   * rond de départ et son escalier reconstitué (`endedTrailingStaircase`). Une pose en attente, un état de
+   * fin illisible ou une pose antérieure aux bougies chargées n'en ont pas : rien n'est dessiné, plutôt
+   * qu'un trait plat qui raconterait un stop resté au même niveau.
+   */
+  private drawEndedTrailing(ctx: CanvasRenderingContext2D, chain: HLOrderStatusData[]): void {
+    const intervalMs = this.getIntervalSeconds() * 1000;
+    const stairs = endedTrailingStaircase(chain, this.staircaseCandles(), intervalMs);
+    if (stairs.kind !== 'drawn') return;
+    const tone = chain[0].order.side === 'B' ? 'buy' : 'sell';
+    const start = trailingStart(chain[0].order.oid, chain);
+    if (start) this.drawTrailingStart(ctx, start, tone, true);
+    this.drawTrailingStaircase(ctx, stairs.steps, tone, true);
   }
 
   /**
@@ -1494,6 +1526,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     ctx: CanvasRenderingContext2D,
     start: TrailingStart,
     tone: TrailingChartMark['tone'],
+    ended: boolean,
   ): void {
     const intervalSec = this.getIntervalSeconds();
     const time = (Math.floor(start.time / 1000 / intervalSec) * intervalSec) as unknown as Time;
@@ -1501,12 +1534,15 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     const y = this.candleSeries!.priceToCoordinate(parseFloat(start.price));
     if (x === null || y === null) return;
 
+    ctx.save();
     ctx.beginPath();
     ctx.arc(x, y, 4, 0, Math.PI * 2);
     ctx.strokeStyle =
       tone === 'waiting' ? this.COLOR_WAITING : tone === 'buy' ? this.COLOR_BUY : this.COLOR_SELL;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = ended ? 1 : 1.5;
+    ctx.globalAlpha = ended ? 0.6 : 1;
     ctx.stroke();
+    ctx.restore();
   }
 
   /**
@@ -1517,11 +1553,14 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
    * - une bougie où il a bougé : une **bande** translucide entre le stop à son ouverture et le stop à sa
    *   clôture. L'heure exacte du mouvement dans la bougie n'est pas connue, et une marche nette
    *   l'affirmerait (voir `trailing-stop-staircase.util.ts`).
+   *
+   * Terminé, il est estompé et plus fin, comme le segment d'un ordre terminé (`drawOrderChain`).
    */
   private drawTrailingStaircase(
     ctx: CanvasRenderingContext2D,
     steps: StaircaseStep[],
     tone: TrailingChartMark['tone'],
+    ended: boolean,
   ): void {
     const ts = this.chart!.timeScale();
     const series = this.candleSeries!;
@@ -1569,9 +1608,11 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
         last = null;
       }
     }
+    const alpha = ended ? 0.6 : 1;
     ctx.setLineDash([5, 4]);
     ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = ended ? 1 : 1.5;
+    ctx.globalAlpha = alpha;
     ctx.stroke();
     ctx.setLineDash([]);
     // Le remplissage translucide dit « incertain » ; le contour plein porte le contraste. Seul, le
@@ -1581,18 +1622,19 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     ctx.fillStyle = color;
     ctx.lineWidth = 1;
     for (const b of bands) {
-      ctx.globalAlpha = 0.35;
+      ctx.globalAlpha = 0.35 * alpha;
       ctx.fillRect(b.x, b.y, b.w, b.h);
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = alpha;
       ctx.strokeRect(b.x + 0.5, b.y + 0.5, Math.max(b.w - 1, 0), Math.max(b.h - 1, 0));
     }
     ctx.restore();
   }
 
   /**
-   * Le niveau actuel d'un trailing stop, au bord droit. Avec un escalier dessiné, il n'est rien de plus
-   * — l'escalier finit sur ce niveau —, sauf hors de l'échelle, où l'étiquette collée au bord est le seul
-   * signe que le niveau existe.
+   * Le niveau actuel d'un trailing stop, au bord droit : son étiquette, le prix seul comme celle d'un TP
+   * ou d'un SL (rétablie le 2026-11-22, après deux jours sans). Avec un escalier dessiné, pas de segment :
+   * l'escalier finit sur ce niveau. Sans escalier, un court segment le porte. Hors de l'échelle,
+   * l'étiquette se colle au bord franchi, avec une flèche.
    */
   private drawTrailingMark(
     ctx: CanvasRenderingContext2D,
@@ -1608,7 +1650,6 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     const padY = 4;
     // Hors de l'échelle, collé au bord franchi avec une flèche, sans segment : voir `pinToPane`.
     const { y, pinned } = pinToPane(rawY, this.chart!.paneSize(0).height, fSize / 2 + padY);
-    if (staircase && pinned === null) return;
     const label = pinned === null ? mark.label : `${mark.label} ${pinned === 'above' ? '↑' : '↓'}`;
 
     const color =
@@ -1619,7 +1660,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
           : this.COLOR_SELL;
     const segment = 48;
 
-    if (pinned === null) {
+    if (pinned === null && !staircase) {
       ctx.beginPath();
       ctx.setLineDash(mark.tone === 'waiting' ? [2, 3] : [5, 4]);
       ctx.moveTo(xEnd - segment, y);
@@ -1634,7 +1675,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     const tw = ctx.measureText(label).width;
     const boxWidth = tw + padX * 2;
     // Rentrée dans le canvas : posée à `xEnd`, l'étiquette débordait à droite et perdait sa flèche
-    // (mesuré le 2026-11-17, « TS ≤ 1250 » sans son « ↓ »).
+    // (mesuré le 2026-11-17, « TS ≤ 1250 » sans son « ↓ », du temps du préfixe).
     const xBox = Math.min(xEnd, ctx.canvas.width - boxWidth);
     ctx.fillStyle = color;
     ctx.beginPath();
