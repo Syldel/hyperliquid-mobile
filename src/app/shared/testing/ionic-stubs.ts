@@ -178,6 +178,28 @@ export class IonToggleStub implements ControlValueAccessor {
   registerOnTouched(): void {}
 }
 
+/** `ion-checkbox` : lié par `[formControl]` dans le sélecteur d'indicateurs. */
+@Component({
+  selector: 'ion-checkbox',
+  standalone: true,
+  template: '<ng-content />',
+  providers: [
+    {
+      provide: NG_VALUE_ACCESSOR,
+      useExisting: forwardRef(() => IonCheckboxStub),
+      multi: true,
+    },
+  ],
+})
+export class IonCheckboxStub implements ControlValueAccessor {
+  @Input() checked = false;
+  @Input() slot = '';
+
+  writeValue(): void {}
+  registerOnChange(): void {}
+  registerOnTouched(): void {}
+}
+
 /**
  * Stub de service (pas un composant) : `@ionic/angular` (module classique,
  * distinct de `/standalone`) exporte `Platform`, une classe injectable
@@ -497,6 +519,7 @@ export {
   IonCardStub as IonCard,
   IonCardContentStub as IonCardContent,
   IonCardHeaderStub as IonCardHeader,
+  IonCheckboxStub as IonCheckbox,
   IonChipStub as IonChip,
   IonContentStub as IonContent,
   IonFabStub as IonFab,

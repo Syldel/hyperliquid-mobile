@@ -14,22 +14,52 @@
       <ion-icon slot="icon-only" name="close-outline" />
     </ion-button>
   </ion-toolbar>
+
+  <!-- Dans l'en-tête, hors du défilement : la barre reste sous le doigt quand la
+       liste est longue. Masquée tant qu'il n'y a rien à filtrer. -->
+  @if (!selected() && !loading() && !loadError()) {
+    <ion-toolbar>
+      <ion-searchbar
+        [value]="searchQuery()"
+        (ionInput)="searchQuery.set($event.detail.value ?? '')"
+        placeholder="Search..."
+        animated
+      />
+    </ion-toolbar>
+  }
 </ion-header>
 
 <ion-content>
   @if (loading()) {
     <div class="picker-loading"><ion-spinner name="dots" /></div>
   } @else if (!selected()) {
-    <ion-list>
-      @for (meta of indicators(); track meta.name) {
-        <ion-item button (click)="pick(meta)">
-          <ion-label>
-            <h3>{{ meta.label }}</h3>
-            <p>{{ meta.overlay ? 'On chart' : 'Dedicated pane' }}</p>
-          </ion-label>
-        </ion-item>
-      }
-    </ion-list>
+    @if (loadError(); as message) {
+      <div class="picker-message">
+        <ion-icon name="alert-circle-outline" color="danger" />
+        <ion-text color="danger">{{ message }}</ion-text>
+      </div>
+    } @else if (indicators().length === 0) {
+      <div class="picker-message">
+        <ion-icon name="alert-circle-outline" color="warning" />
+        <ion-text color="warning">The bot serves no indicator.</ion-text>
+      </div>
+    } @else {
+      <ion-list>
+        @for (meta of filteredIndicators(); track meta.name) {
+          <ion-item button (click)="pick(meta)">
+            <ion-label>
+              <h3>{{ meta.label }}</h3>
+              <p>{{ meta.overlay ? 'On chart' : 'Dedicated pane' }}</p>
+            </ion-label>
+          </ion-item>
+        } @empty {
+          <div class="picker-message picker-message--muted">
+            <ion-icon name="search-outline" />
+            <ion-text color="medium">No indicator matches "{{ searchQuery() }}"</ion-text>
+          </div>
+        }
+      </ion-list>
+    }
   } @else if (form()) {
     <ion-segment [value]="activeTab()" (ionChange)="onTabChange($event)" class="picker-tabs">
       <ion-segment-button value="inputs">

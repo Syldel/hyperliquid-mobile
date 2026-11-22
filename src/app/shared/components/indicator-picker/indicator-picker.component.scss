@@ -4,6 +4,26 @@
   padding: 40px 0;
 }
 
+/* Erreur, catalogue vide ou recherche sans résultat : le message occupe la
+   place de la liste, comme dans le sélecteur de paires. */
+.picker-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 64px 24px 0;
+  text-align: center;
+  line-height: 1.5;
+
+  ion-icon {
+    font-size: 48px;
+  }
+
+  &--muted ion-icon {
+    color: var(--ion-color-medium);
+  }
+}
+
 .param-form {
   display: flex;
   flex-direction: column;

@@ -21,11 +21,13 @@ import {
   IonLabel,
   IonList,
   IonRange,
+  IonSearchbar,
   IonSegment,
   IonSegmentButton,
   IonSelect,
   IonSelectOption,
   IonSpinner,
+  IonText,
   IonTitle,
   IonToolbar,
   ModalController,
@@ -40,12 +42,15 @@ import {
   IndicatorRequest,
   NumberIndicatorParameter,
 } from '@syldel/trading-shared-types';
+import { extractErrorMessage } from '@utils/hl-error.utils';
 import { addIcons } from 'ionicons';
 import {
   addOutline,
+  alertCircleOutline,
   arrowBackOutline,
   closeOutline,
   diceOutline,
+  searchOutline,
   trashOutline,
 } from 'ionicons/icons';
 import { combineLatest, map, of, startWith, switchMap } from 'rxjs';
@@ -64,6 +69,7 @@ import {
   generateHlineId,
   isHlineIndicatorName,
 } from './utils/indicator-hline-defaults.util';
+import { filterIndicators } from './utils/indicator-search.util';
 
 type HlineRowControls = {
   id: string;
@@ -105,6 +111,8 @@ type HlineZoneRowControls = {
     IonSegment,
     IonSegmentButton,
     IonRange,
+    IonSearchbar,
+    IonText,
   ],
   templateUrl: './indicator-picker.component.html',
   styleUrls: ['./indicator-picker.component.scss'],
@@ -117,6 +125,20 @@ export class IndicatorPickerComponent {
 
   loading = signal(true);
   indicators = signal<IndicatorMetadata[]>([]);
+  /**
+   * Un catalogue qui n'a pas pu être lu s'affiche comme tel. Avant, l'échec
+   * laissait une liste vide sans un mot — et, avec la recherche, elle se serait
+   * lue « aucun indicateur ne correspond », un diagnostic faux.
+   */
+  loadError = signal<string | null>(null);
+  /**
+   * Conservée en revenant du formulaire (bouton retour) : on revient le plus
+   * souvent pour prendre un indicateur voisin de celui qu'on vient d'ouvrir.
+   */
+  searchQuery = signal('');
+  readonly filteredIndicators = computed(() =>
+    filterIndicators(this.indicators(), this.searchQuery()),
+  );
   selected = signal<IndicatorMetadata | null>(null);
   form = signal<FormGroup | null>(null);
 
@@ -161,21 +183,41 @@ export class IndicatorPickerComponent {
   // Zones : liste dynamique de bandes colorées entre deux valeurs
   hlineZoneControls = signal<HlineZoneRowControls[]>([]);
 
-  readonly editingIndicator = input<ActiveIndicator | null>(null);
-  readonly isEditMode = computed(() => this.editingIndicator() !== null);
+  /**
+   * ⚠️ Ionic n'appelle pas `setInput` (`useSetInputAPI` absent de
+   * `provideIonicAngular`) : il fait `Object.assign(instance, componentProps)`,
+   * et ce signal est remplacé par la fonction passée. À l'ajout,
+   * watchlist-detail passe `() => undefined` — pas `null`. Comparer à `null`
+   * prenait donc chaque ajout pour une édition, du 2026-08-04 au 2026-11-22 :
+   * titre « Edit », bouton « Save », et plus de retour vers la liste.
+   */
+  readonly editingIndicator = input<ActiveIndicator | null | undefined>(null);
+  readonly isEditMode = computed(() => this.editingIndicator() != null);
 
   private userPickedColor = false;
   private lastKey = '';
   private lastHlineKey = '';
 
   constructor() {
-    addIcons({ arrowBackOutline, closeOutline, diceOutline, addOutline, trashOutline });
+    addIcons({
+      arrowBackOutline,
+      closeOutline,
+      diceOutline,
+      addOutline,
+      trashOutline,
+      searchOutline,
+      alertCircleOutline,
+    });
     this.botService.getExchangeFormMetadata().subscribe({
       next: (meta) => {
         this.indicators.set(meta.indicators);
         this.loading.set(false);
       },
-      error: () => this.loading.set(false),
+      error: (error) => {
+        console.error('[IndicatorPicker] could not load the indicator catalogue', error);
+        this.loadError.set(`Could not load the indicator catalogue: ${extractErrorMessage(error)}`);
+        this.loading.set(false);
+      },
     });
 
     effect(() => {
