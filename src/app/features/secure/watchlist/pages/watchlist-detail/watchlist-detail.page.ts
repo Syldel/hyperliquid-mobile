@@ -146,6 +146,7 @@ import {
 } from '../../utils/backtest-display.util';
 import { mapIndicatorSeriesById } from '../../utils/indicator-series-map.util';
 import type { StrategySignalLayer } from '../../utils/strategy-markers.util';
+import { candleSlot } from '../../utils/candle-slot.util';
 import {
   isTrailingStop,
   pinToPane,
@@ -1357,6 +1358,17 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
 
     const isTrigger = chain[0].order.isTrigger;
 
+    const ts = this.chart!.timeScale();
+    const { times } = this.loadedCandles();
+    const xLeftEdge = ts.timeToCoordinate(visibleRange.from) ?? 0;
+    const xRightEdge = ts.timeToCoordinate(visibleRange.to);
+    const xOf = (time: number): number | null => {
+      const slot = candleSlot(times, intervalSec * 1000, time);
+      if (slot.kind === 'before') return xLeftEdge;
+      if (slot.kind === 'after') return xRightEdge;
+      return ts.timeToCoordinate(Math.floor(slot.t / 1000) as UTCTimestamp);
+    };
+
     // La couleur du **côté**, quel que soit le rôle : un achat en vert, une vente en rouge, comme les badges
     // LONG / SHORT et comme le chart d'Hyperliquid — mesuré par l'utilisateur le 2026-11-22, le TP et le SL
     // d'un long y sont tous deux rouges, ceux d'un short verts. Jusque-là, le TP était toujours vert et le SL
@@ -1388,17 +1400,13 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       const y = this.candleSeries!.priceToCoordinate(price);
       if (y === null) continue;
 
-      const snappedStart = (Math.round(entry.statusTimestamp / 1000 / intervalSec) *
-        intervalSec) as unknown as Time;
-      const xStartRaw = this.chart!.timeScale().timeToCoordinate(snappedStart);
-      const xLeftEdge = this.chart!.timeScale().timeToCoordinate(visibleRange.from) ?? 0;
-      const xStart = xStartRaw !== null && xStartRaw > xLeftEdge ? xStartRaw : xLeftEdge;
+      // La bougie qui **contient** l'instant, jamais la plus proche : voir `candleSlot`. Un `null` restant
+      // n'a pas de place sûre, et le trait n'est pas dessiné plutôt que posé au bord gauche.
+      const xStartRaw = xOf(entry.statusTimestamp);
+      if (xStartRaw === null) continue;
+      const xStart = Math.max(xStartRaw, xLeftEdge);
 
-      const snappedEnd = nextTerminal
-        ? ((Math.round(nextTerminal.statusTimestamp / 1000 / intervalSec) *
-            intervalSec) as unknown as Time)
-        : visibleRange.to;
-      const xEnd = this.chart!.timeScale().timeToCoordinate(snappedEnd);
+      const xEnd = nextTerminal ? xOf(nextTerminal.statusTimestamp) : xRightEdge;
       if (xEnd === null) continue;
 
       // ── Segment horizontal ────────────────────────────────────────────────
@@ -1486,17 +1494,27 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     }
   }
 
-  /** Les bougies chargées, sous la forme que lit l'escalier : converties une fois par série reçue. */
-  private staircaseCandleCache: { from: CandleSnapshot[]; candles: StaircaseCandle[] } | null =
-    null;
-  private staircaseCandles(): StaircaseCandle[] {
-    if (this.staircaseCandleCache?.from !== this.lastCandles) {
-      this.staircaseCandleCache = {
+  /**
+   * Les bougies chargées, sous les formes que lisent l'escalier et `candleSlot` : converties une fois par
+   * série reçue, pas à chaque image d'un défilement.
+   */
+  private candleCache: {
+    from: CandleSnapshot[];
+    candles: StaircaseCandle[];
+    times: number[];
+  } | null = null;
+  private loadedCandles(): { candles: StaircaseCandle[]; times: number[] } {
+    if (this.candleCache?.from !== this.lastCandles) {
+      this.candleCache = {
         from: this.lastCandles,
         candles: this.lastCandles.map((c) => ({ t: c.t, h: Number(c.h), l: Number(c.l) })),
+        times: this.lastCandles.map((c) => c.t),
       };
     }
-    return this.staircaseCandleCache.candles;
+    return this.candleCache;
+  }
+  private staircaseCandles(): StaircaseCandle[] {
+    return this.loadedCandles().candles;
   }
 
   /**

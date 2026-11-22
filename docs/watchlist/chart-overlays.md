@@ -760,3 +760,26 @@ brut le 2026-11-22, sans valeurs par défaut). Mais l'écran auquel l'utilisateu
 d'Hyperliquid. Le prix de cette règle : le TP et le SL d'une même position ont la même couleur, et se
 distinguent par leur place par rapport au prix. Hyperliquid écrit en plus « TP Price > 130.59 » dans une
 étiquette déplaçable ; sur un téléphone, l'utilisateur préfère le prix seul en bout de ligne.
+
+## Un ordre s'accroche à la bougie qui le contient (2026-11-22)
+
+Le début et la fin d'un trait d'ordre se posaient sur la bougie la **plus proche** de l'instant
+(`Math.round`). Un ordre posé dans la seconde moitié de la bougie en cours visait donc la suivante, qui
+n'existe pas encore : sans abscisse, le trait partait du **bord gauche**, comme un ordre présent depuis le
+début de la fenêtre. Vu le 2026-11-22 sur `xyz:ANT` en 5m : un TP et un SL posés à 15:18 et 15:19 UTC,
+dernière bougie de 15:15, dessinés depuis la veille — jusqu'à l'arrivée de la bougie suivante, qui les
+remettait à leur place. La même règle visait une bougie future pour la **fin** d'un ordre terminé dans les
+dernières minutes, dont le segment n'était alors pas dessiné du tout (déduit du code, pas vu).
+
+Depuis, `candleSlot` (`watchlist/utils/candle-slot.util.ts`) prend la bougie qui **contient** l'instant ;
+plus récent que la dernière bougie chargée (les bougies restent en cache un quart de leur intervalle), le
+bord **droit** ; antérieur à la première, le bord gauche. Dans un trou de la série (un marché HIP-3 sans
+échange pendant une bougie n'en a pas), la dernière bougie avant le trou.
+
+Vérifié en reproduisant l'incident en 30m (dernière bougie 15:00, il est 15:26, ordres de 15:18) : les
+pixels verts du TP et du SL commencent à x = 305, l'abscisse de la bougie de 15:00 (304,5), et aucun plus à
+gauche. Le test qui le garde tombe si l'on rétablit l'arrondi.
+
+Le rond de départ d'un trailing et les flèches des fills prenaient déjà la bougie qui contient l'instant
+(`Math.floor`) ; ils n'ont pas de repli vers le bord droit, et un instant plus récent que la série chargée
+les laisse simplement non dessinés.

@@ -393,7 +393,9 @@ l'app**, **en plus** du stop intelligent du bot, jamais à sa place (décidé le
    en sombre : le TP et le SL du long `xyz:SPCX` en rouge (lu aussi dans les pixels du canvas), les trailings de
    BRENTOIL étiquetés `85.9085` et `83.1956`, et les cinq trailings annulés du 19 (les essais de Replace) estompés avec
    leur escalier. Le vert d'un TP et d'un SL **d'achat** vu aussi, sur le short `xyz:ANT` rouvert par l'utilisateur
-   (SL 89.91 au-dessus du prix, TP 89.2 en dessous), dans les deux thèmes.
+   (SL 89.91 au-dessus du prix, TP 89.2 en dessous), dans les deux thèmes. Cette vérification a trouvé un défaut plus ancien, corrigé le même jour :
+   un ordre posé dans la seconde moitié de la bougie en cours se dessinait depuis le bord gauche (voir
+   [watchlist/chart-overlays.md](watchlist/chart-overlays.md#un-ordre-saccroche-à-la-bougie-qui-le-contient-2026-11-22)).
 
 3. **La pose** depuis une position : reduce-only, à la taille de la position par défaut, l'unité de chaque champ écrite
    (`%` ou prix). Une saisie prise pour un pourcentage a été refusée par l'exchange pendant la mesure.
