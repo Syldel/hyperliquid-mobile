@@ -27,6 +27,7 @@ interface CacheEntry<T> {
 interface CacheMap {
   spot: HLSpotMeta;
   hip3: HLPerpDexsResponse;
+  allPerps: HLPerpMeta[];
 }
 
 interface HLToken {
@@ -41,7 +42,7 @@ export class HyperliquidMarketService {
   private readonly config = inject(ConfigService);
   private readonly http = inject(HttpClient);
 
-  private cache: CacheStore = { spot: null, hip3: null };
+  private cache: CacheStore = { spot: null, hip3: null, allPerps: null };
 
   // Cache perp unifié par dex ('' = dex natif HL)
   private perpCache = new Map<string, CacheEntry<HLPerpMeta>>();
@@ -59,6 +60,21 @@ export class HyperliquidMarketService {
     if (entry && Date.now() < entry.expiresAt) return of(entry.data);
     return this.post<HLPerpMeta>({ type: 'meta', ...(dex && { dex }) }).pipe(
       tap((data) => this.perpCache.set(dex, { data, expiresAt: Date.now() + CACHE_DURATION_MS })),
+    );
+  }
+
+  /**
+   * L'univers de **tous** les dex perp en une requête (poids 20), principal compris.
+   *
+   * ⚠️ Le réseau rend une meta par dex, sans `assetCtxs` — l'exemple de la doc montre
+   * des paires `[meta, assetCtxs]`. Mesuré le 2026-11-22 ; la lecture de cette réponse et
+   * son refus bruyant d'une autre forme sont dans `perp-catalogue.util.ts`.
+   */
+  getAllPerpMetas(): Observable<HLPerpMeta[]> {
+    const cached = this.getCache('allPerps');
+    if (cached) return of(cached);
+    return this.post<HLPerpMeta[]>({ type: 'allPerpMetas' }).pipe(
+      tap((data) => this.setCache('allPerps', data)),
     );
   }
 

@@ -19,18 +19,22 @@ import {
   IonTitle,
   IonToolbar,
 } from '@ionic/angular/standalone';
+import { HttpErrorResponse } from '@angular/common/http';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
-import { hlMarketKind, HLPerpDex, HLPerpMeta } from '@syldel/hl-shared-types';
+import { extractErrorMessage } from '@utils/hl-error.utils';
+import { hlMarketKind, hlPerpDexOf } from '@syldel/hl-shared-types';
 import { addIcons } from 'ionicons';
 import { alertCircleOutline, checkmarkCircle, closeOutline, searchOutline } from 'ionicons/icons';
 import { marketSource, refusalMessage } from './market-source.util';
+import {
+  perpUniversesByDex,
+  pickerMarkets,
+  selectableHip3Dexes,
+  type PerpUniverses,
+  type PickerMarket,
+} from './perp-catalogue.util';
 
 export type MarketType = 'perp' | 'spot' | 'hip3';
-
-interface MarketEntry {
-  name: string;
-  isDelisted: boolean;
-}
 
 @Component({
   selector: 'app-market-picker-modal',
@@ -82,41 +86,39 @@ export class MarketPickerModalComponent implements OnInit {
   searchQuery = signal('');
   isLoadingMarkets = signal(false);
   selectedDex = signal<string>('');
-  isLoadingDexMeta = signal(false);
 
-  private perpMeta = signal<HLPerpMeta | null>(null);
+  /**
+   * Ce qui n'a pas pu être chargé, dit à l'écran. Sans lui, une requête en
+   * échec laissait le spinner tourner indéfiniment : l'abonnement n'avait pas
+   * de branche `error`, donc `complete` ne venait jamais.
+   */
+  readonly loadError = signal<string | null>(null);
+
+  /** Univers perp par dex (`''` = principal), lus en une requête — voir `perp-catalogue.util.ts`. */
+  private perpUniverses = signal<PerpUniverses>(new Map());
   private spotNames = signal<string[]>([]);
-  private perpDexs = signal<HLPerpDex[]>([]);
-  private dexMeta = signal<HLPerpMeta | null>(null);
 
-  readonly dexNames = computed(() => this.perpDexs().map((d) => d.name));
+  /** Seuls les dex HIP-3 qui gardent un marché vivant : un onglet qui n'ouvre que sur des délistés ne propose rien. */
+  readonly dexNames = computed(() => selectableHip3Dexes(this.perpUniverses()));
 
   readonly source = computed(() => marketSource(this.exchangeKey()));
   readonly canList = computed(() => this.source().state === 'listable');
   readonly refusal = computed(() => refusalMessage(this.source()));
 
-  readonly filteredMarkets = computed((): MarketEntry[] => {
-    let assets: string[];
-    let delistedSet = new Set<string>();
+  readonly filteredMarkets = computed((): PickerMarket[] => {
+    let markets: PickerMarket[];
 
     if (this.marketType() === 'perp') {
-      const meta = this.perpMeta();
-      assets = meta?.universe.map((u) => u.name) ?? [];
-      delistedSet = new Set(meta?.universe.filter((u) => u.isDelisted).map((u) => u.name) ?? []);
+      markets = pickerMarkets(this.perpUniverses().get(''));
     } else if (this.marketType() === 'spot') {
-      assets = this.spotNames();
+      // Hyperliquid ne publie aucun drapeau de délistage pour le spot.
+      markets = this.spotNames().map((name) => ({ name, isDelisted: false }));
     } else {
-      // HIP-3
-      const dex = this.perpDexs().find((d) => d.name === this.selectedDex());
-      assets = dex ? dex.assetToStreamingOiCap.map(([asset]) => asset) : [];
-      const meta = this.dexMeta();
-      delistedSet = new Set(meta?.universe.filter((u) => u.isDelisted).map((u) => u.name) ?? []);
+      markets = pickerMarkets(this.perpUniverses().get(this.selectedDex()));
     }
 
     const q = this.searchQuery().toLowerCase().trim();
-    const filtered = q ? assets.filter((n) => n.toLowerCase().includes(q)) : assets;
-
-    return filtered.map((name) => ({ name, isDelisted: delistedSet.has(name) }));
+    return q ? markets.filter((m) => m.name.toLowerCase().includes(q)) : markets;
   });
 
   // ------------------------------------------------------------------
@@ -148,49 +150,55 @@ export class MarketPickerModalComponent implements OnInit {
 
   private loadMarkets(): void {
     this.isLoadingMarkets.set(true);
+    this.loadError.set(null);
     this.loadCount = 0;
 
-    this.marketService.getPerpMeta().subscribe({
-      next: (meta) => this.perpMeta.set(meta),
+    this.marketService.getAllPerpMetas().subscribe({
+      next: (metas) => {
+        try {
+          this.perpUniverses.set(perpUniversesByDex(metas));
+        } catch (error) {
+          this.fail('perp markets', error as Error);
+          return;
+        }
+        this.selectedDex.set(this.initialDex() ?? this.dexNames()[0] ?? '');
+      },
+      error: (error) => {
+        this.fail('perp markets', error);
+        this.checkLoadingDone();
+      },
       complete: () => this.checkLoadingDone(),
     });
 
     this.marketService.getSpotNames().subscribe({
       next: (names) => this.spotNames.set(names),
-      complete: () => this.checkLoadingDone(),
-    });
-
-    this.marketService.getPerpDexs().subscribe({
-      next: (dexs) => {
-        const activeDexs = dexs
-          .filter((d): d is HLPerpDex => d !== null)
-          .filter((d) => d.assetToStreamingOiCap.length > 0);
-        this.perpDexs.set(activeDexs);
-
-        const firstDex = this.selectedDex() || activeDexs[0]?.name;
-        if (firstDex) {
-          this.selectedDex.set(firstDex);
-          this.loadDexMeta(firstDex);
-        }
+      error: (error) => {
+        this.fail('spot markets', error);
+        this.checkLoadingDone();
       },
       complete: () => this.checkLoadingDone(),
     });
   }
 
-  private checkLoadingDone(): void {
-    if (++this.loadCount >= 3) this.isLoadingMarkets.set(false);
+  /**
+   * Le dex du marché déjà choisi, s'il est encore proposé. Un marché d'un dex
+   * éteint (`vntl:ROBOT`) ouvre sur le premier dex vivant : son propre onglet
+   * n'existe plus, et l'écran des paires du bot le signale déjà délisté.
+   */
+  private initialDex(): string | null {
+    const initial = this.initialValue();
+    const dex = initial && hlMarketKind(initial) === 'builderPerp' ? hlPerpDexOf(initial) : null;
+    return dex && this.dexNames().includes(dex) ? dex : null;
   }
 
-  // ------------------------------------------------------------------
-  //  Load Dex Meta
-  // ------------------------------------------------------------------
-  private loadDexMeta(dexName: string): void {
-    this.isLoadingDexMeta.set(true);
-    this.dexMeta.set(null);
-    this.marketService.getPerpMeta(dexName).subscribe({
-      next: (meta) => this.dexMeta.set(meta),
-      complete: () => this.isLoadingDexMeta.set(false),
-    });
+  private fail(what: string, error: HttpErrorResponse | Error): void {
+    const reason = extractErrorMessage(error);
+    console.error(`[MarketPicker] could not load ${what}`, error);
+    this.loadError.set(`Could not load ${what}: ${reason}`);
+  }
+
+  private checkLoadingDone(): void {
+    if (++this.loadCount >= 2) this.isLoadingMarkets.set(false);
   }
 
   // ------------------------------------------------------------------
@@ -208,7 +216,6 @@ export class MarketPickerModalComponent implements OnInit {
     if (!dexName || dexName === this.selectedDex()) return;
     this.selectedDex.set(dexName);
     this.searchQuery.set('');
-    this.loadDexMeta(dexName);
   }
 
   // ------------------------------------------------------------------

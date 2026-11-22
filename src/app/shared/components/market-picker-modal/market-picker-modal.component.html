@@ -30,7 +30,7 @@
         @if (isLoadingMarkets()) {
           <!-- Le spinner global couvre déjà ce cas -->
         } @else if (dexNames().length === 0) {
-          <ion-note color="medium" class="hip3__no-dex">No DEX available</ion-note>
+          <ion-note color="medium" class="hip3__no-dex">No HIP-3 DEX has a live market</ion-note>
         } @else {
           <ion-segment
             [value]="selectedDex()"
@@ -69,6 +69,11 @@
   } @else if (isLoadingMarkets()) {
     <div class="loading">
       <ion-spinner name="crescent" />
+    </div>
+  } @else if (loadError(); as message) {
+    <div class="refusal">
+      <ion-icon name="alert-circle-outline" color="danger" />
+      <ion-text color="danger">{{ message }}</ion-text>
     </div>
   } @else if (filteredMarkets().length === 0) {
     <div class="empty">

@@ -1,6 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { MarketPickerModalComponent } from './market-picker-modal.component';
 
 /**
@@ -44,9 +44,8 @@ describe('MarketPickerModalComponent exchange scoping', () => {
         {
           provide: HyperliquidMarketService,
           useValue: {
-            getPerpMeta: count({ universe: [{ name: 'BTC', isDelisted: false }] }),
+            getAllPerpMetas: count([{ universe: [{ name: 'BTC' }] }]),
             getSpotNames: count(['PURR/USDC']),
-            getPerpDexs: count([]),
           },
         },
       ],
@@ -117,5 +116,68 @@ describe('MarketPickerModalComponent exchange scoping', () => {
     component.select('BTC');
 
     expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Formes recopiées de `allPerpMetas` mesuré le 2026-11-22 : `vntl` y avait
+   * 15 marchés sur 15 délistés, `mkts` 1 vivant sur 24.
+   */
+  describe('the HIP-3 dexes it offers', () => {
+    const allPerpMetas = [
+      { universe: [{ name: 'BTC' }, { name: 'MATIC', isDelisted: true }] },
+      { universe: [{ name: 'xyz:MU' }] },
+      { universe: [{ name: 'vntl:ROBOT', isDelisted: true }] },
+      { universe: [{ name: 'mkts:US500', isDelisted: true }, { name: 'mkts:GOLD' }] },
+    ];
+
+    function mountWith(
+      getAllPerpMetas: () => unknown,
+      initial?: string,
+    ): MarketPickerModalComponent {
+      TestBed.overrideProvider(HyperliquidMarketService, {
+        useValue: { getAllPerpMetas, getSpotNames: () => of([]) },
+      });
+      fixture = TestBed.createComponent(MarketPickerModalComponent);
+      fixture.componentRef.setInput('exchangeKey', 'hyperliquid');
+      if (initial) fixture.componentRef.setInput('initialValue', initial);
+      fixture.detectChanges();
+      return fixture.componentInstance;
+    }
+
+    it('leaves out a dex whose markets are all delisted', () => {
+      const component = mountWith(() => of(allPerpMetas));
+
+      expect(component.dexNames()).toEqual(['xyz', 'mkts']);
+    });
+
+    it('opens on the dex of the market already chosen', () => {
+      const component = mountWith(() => of(allPerpMetas), 'mkts:GOLD');
+
+      expect(component.selectedDex()).toBe('mkts');
+      // Le vivant d'abord : il ne se perd pas derrière les délistés.
+      expect(component.filteredMarkets().map((m) => m.name)).toEqual(['mkts:GOLD', 'mkts:US500']);
+    });
+
+    it('opens on the first live dex when the chosen market sits on a dead one', () => {
+      const component = mountWith(() => of(allPerpMetas), 'vntl:ROBOT');
+
+      expect(component.marketType()).toBe('hip3');
+      expect(component.selectedDex()).toBe('xyz');
+    });
+
+    it('says the markets could not be loaded instead of spinning forever', () => {
+      const component = mountWith(() => throwError(() => new Error('boom')));
+
+      expect(component.isLoadingMarkets()).toBe(false);
+      expect(component.loadError()).toBe('Could not load perp markets: boom');
+    });
+
+    it('says so when the reply has a shape it cannot read', () => {
+      const component = mountWith(() => of([[{ universe: [] }, []]]));
+
+      expect(component.isLoadingMarkets()).toBe(false);
+      expect(component.loadError()).toMatch(/entry 0 has no universe/);
+      expect(component.dexNames()).toEqual([]);
+    });
   });
 });
