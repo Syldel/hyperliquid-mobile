@@ -36,11 +36,25 @@ const RULES: StrategyRules = {
 };
 
 describe('toLocalIssuePath', () => {
-  // Le serveur valide une IExchangeStrategy entière, donc situe depuis `strategy`.
-  it('strips the prefix the server adds', () => {
-    expect(toLocalIssuePath('strategy.rules.long.entry.conditions[0].left')).toBe(
+  // Le serveur valide une IExchangeStrategy entière, donc situe depuis
+  // `strategy`, et depuis 0.36.0 les règles d'un côté sont ses `signals`.
+  it('brings a path inside the signals of a side back to the rules', () => {
+    expect(toLocalIssuePath('strategy.long.signals.entry.conditions[0].left')).toBe(
       'rules.long.entry.conditions[0].left',
     );
+    expect(toLocalIssuePath('strategy.short.signals.exit')).toBe('rules.short.exit');
+  });
+
+  // L'ancienne forme n'existe plus côté serveur : un tel chemin ne désigne
+  // rien que l'éditeur puisse viser.
+  it('no longer reads the pre-0.36.0 server path', () => {
+    expect(toLocalIssuePath('strategy.rules.long.entry')).toBeNull();
+  });
+
+  // Une latente ou une protection est hors de l'arbre des règles.
+  it('returns null for the latent and protective entries of a side', () => {
+    expect(toLocalIssuePath('strategy.long.latent[0].anchor')).toBeNull();
+    expect(toLocalIssuePath('strategy.short.protective[1].distance')).toBeNull();
   });
 
   it('leaves an already-local path alone', () => {
@@ -62,7 +76,7 @@ describe('toLocalIssuePath', () => {
     expect(toLocalIssuePath('strategy.rules..long')).toBeNull();
   });
 
-  // `strategy.` n'est retiré qu'en tête, jamais ailleurs.
+  // Seul le chemin des signaux d'un côté, en tête, est traduit.
   it('only strips a leading prefix', () => {
     expect(toLocalIssuePath('rules.long.entry.strategy.x')).toBe('rules.long.entry.strategy.x');
   });
@@ -70,7 +84,7 @@ describe('toLocalIssuePath', () => {
 
 describe('locateIssue', () => {
   it('walks up from an operand to the group that contains it', () => {
-    expect(locateIssue(RULES, 'strategy.rules.long.entry.conditions[0].left')).toEqual({
+    expect(locateIssue(RULES, 'strategy.long.signals.entry.conditions[0].left')).toEqual({
       groupPath: 'rules.long.entry',
       nodePath: 'rules.long.entry.conditions[0]',
     });
@@ -84,7 +98,7 @@ describe('locateIssue', () => {
   });
 
   it('reports a group that is itself at fault', () => {
-    expect(locateIssue(RULES, 'strategy.rules.long.exit')).toEqual({
+    expect(locateIssue(RULES, 'strategy.long.signals.exit')).toEqual({
       groupPath: 'rules.long.exit',
       nodePath: 'rules.long.exit',
     });
@@ -111,8 +125,8 @@ describe('locateIssue', () => {
   });
 
   it('handles being asked before any rules exist', () => {
-    expect(locateIssue(undefined, 'strategy.rules.long.entry')).toBeNull();
-    expect(locateIssue({}, 'strategy.rules.long.entry')).toBeNull();
+    expect(locateIssue(undefined, 'strategy.long.signals.entry')).toBeNull();
+    expect(locateIssue({}, 'strategy.long.signals.entry')).toBeNull();
   });
 });
 
@@ -135,7 +149,7 @@ describe('withoutServerVerdict', () => {
     const kept = withoutServerVerdict(deferred, [
       {
         code: 'UNKNOWN_INDICATOR',
-        path: 'strategy.rules.long.entry.conditions[0].left',
+        path: 'strategy.long.signals.entry.conditions[0].left',
         message: 'nope',
       },
     ]);
@@ -147,7 +161,7 @@ describe('withoutServerVerdict', () => {
     const kept = withoutServerVerdict(deferred, [
       {
         code: 'INVALID_TREND_PERIOD',
-        path: 'strategy.rules.long.entry.conditions[0].left',
+        path: 'strategy.long.signals.entry.conditions[0].left',
         message: 'nope',
       },
     ]);
@@ -159,7 +173,7 @@ describe('withoutServerVerdict', () => {
     const kept = withoutServerVerdict(deferred, [
       {
         code: 'UNKNOWN_INDICATOR',
-        path: 'strategy.rules.short.exit.conditions[0].left',
+        path: 'strategy.short.signals.exit.conditions[0].left',
         message: '',
       },
     ]);

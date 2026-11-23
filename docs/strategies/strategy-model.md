@@ -133,6 +133,11 @@ Ce que cette forme dit, point par point :
   latents, il les lit (`hl-protection.service.ts`).
 - **`settings` reste global** : il sert surtout aux stratégies codées en dur.
 
+⚠️ **Ce que trading-shared-types 0.36.0 en livre (étape 1, 2026-11-23)** : l'exécution, pas l'identité.
+`IExchangeStrategy` porte `exitBehavior`, `settings`, `long` et `short` comme ci-dessus ; `id`, `version`, `ownerId`,
+`forkedFrom` et `schemaVersion` arrivent avec la bibliothèque sur le compte (étape 5), qui est la première à en avoir
+besoin. Les écrire avant, sans rien pour les lire, les aurait laissés dériver.
+
 ---
 
 ## Ce que « désactivé » veut dire
@@ -293,11 +298,22 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
 
 - **Les paires enregistrées** : `rules.long` et `rules.short` deviennent `long.signals` et `short.signals`, activés ;
   chaque entrée latente rejoint le côté de son `side` ; `exitBehavior` passe dans la stratégie ; l'intervalle reste.
+- **Une entrée latente reçoit le drapeau qui reproduit ce que le bot faisait** : il ne la posait que si le groupe **et**
+  l'entrée portaient `enabled: true`, alors qu'un drapeau absent vaut désormais actif. Recopier l'entrée telle quelle
+  aurait réveillé des latents que le bot ne posait pas ; elle reçoit donc `enabled: false` dans ce cas, et c'est dit.
+- **Un côté sans règles ne ferme plus sa position, et la migration le dit.** Avant, l'absence de signal actif fermait
+  au passage suivant toute position de ce côté — un short ouvert à la main sur une paire qui n'a que des règles longues.
+  La configuration ne change pas ; ce que le bot en fait change, d'où une phrase dans le rapport de migration.
 - **Les protections sont recopiées dans les deux côtés**, à l'identique. Le comportement est ainsi préservé
   exactement — y compris le défaut d'ancre décrit plus haut, qu'un avis de validation devra signaler sur une ancre
   directionnelle plutôt que la migration ne le corrige en devinant.
-- **La bibliothèque locale** (`StrategyDocument`, `schemaVersion` 1) est migrée vers la nouvelle forme, puis rejoint le
-  compte à la première connexion.
+- **La bibliothèque locale** (`StrategyDocument`, `schemaVersion` 1) **garde sa forme jusqu'au builder** (étape 4),
+  décidé le 2026-11-23 : elle ne contient que des règles, et l'app les range dans les `signals` de chaque côté au moment
+  de les poser sur une paire (`bot-strategies/domain/strategy-sides.util.ts`). Elle rejoindra le compte à l'étape 5.
+- **Le geste de migration est dans l'app** : une paire de l'ancienne forme s'affiche « Saved in the previous format »
+  dans Bot Strategies, aucune modale d'édition ne s'ouvre dessus, et la migration (`migrateLegacyPair`, partagée) se
+  montre phrase par phrase avant d'être écrite par `PATCH /auth/strategy`. Le bot, lui, refuse l'ancienne forme
+  (`LEGACY_STRATEGY_SHAPE`) et ne la traduit jamais en douce.
 - Un document de l'ancienne forme qui arriverait après la migration (un import JSON, par exemple) est migré
   explicitement ou refusé avec un message, comme `atrMultiplier` l'a été pour `distance`.
 
@@ -317,3 +333,17 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
 6. **L'outil d'aide au placement des SL, TP et trailing stops** (une échelle de niveaux calculée par le bot).
 
 Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`.
+
+### Où en est la réalisation
+
+⚠️ État au 2026-11-23 — rien n'est encore committé ni tagué ; trading-shared-types 0.36.0 reste à publier.
+
+| étape                        | état                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 — le modèle                | **fait** : types, validation par côté (`LEGACY_STRATEGY_SHAPE`, `UNKNOWN_EXIT_BEHAVIOR`, `INVALID_SIDE_SIGNALS`, `SIGNALS_ON_CODED_STRATEGY`, `NOTHING_CAN_ACT`, `RETIRED_LATENT_SIDE`, `UNSUPPORTED_LATENT_ORDER_TYPE`), `migrateLegacyPair`. Le bot lit la forme par côté ; l'app l'écrit et fait migrer                                                                                   |
+| 2 — le bot tient la promesse | **en partie, avancé avec l'étape 1** : latents à déclencheur refusés ; « règles désactivées » ne fait plus sortir (`decidingSides`, éprouvé sur le faux gateway) ; une garde ne touche à rien à plat ; une position prend les protections de **son** côté. **Reste** : respecter le drapeau `enabled` d'une protection (`known-gaps.md`), et prévenir dans l'app à la pose d'un ordre manuel |
+| 3 à 6                        | à faire                                                                                                                                                                                                                                                                                                                                                                                      |
+
+⚠️ **Une garde sans aucune règle ne s'enregistre pas encore depuis l'app** : la modale de paire exige des règles pour
+une stratégie à règles, puis permet d'éteindre les deux côtés. Une garde s'obtient donc aujourd'hui en éteignant les
+règles des deux côtés ; la saisir sans règles du tout viendra avec le builder (étape 4).

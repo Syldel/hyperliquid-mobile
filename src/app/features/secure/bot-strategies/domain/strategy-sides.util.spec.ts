@@ -1,0 +1,207 @@
+import type {
+  IExchangeStrategy,
+  LatentOrderEntry,
+  LogicalGroup,
+  ProtectiveOrderEntry,
+} from '@syldel/trading-shared-types';
+import {
+  composeSides,
+  hasAnyProtectionBlock,
+  protectionSummary,
+  sideProtections,
+  sideRulesOf,
+  sideSignalsActive,
+  withSideProtections,
+} from './strategy-sides.util';
+
+/**
+ * Le pont entre la stratégie d'une paire, rangée par côté depuis
+ * trading-shared-types 0.36.0, et ce que la modale de paire, celle des
+ * protections et la liste en lisent ou y écrivent.
+ */
+
+const ENTRY: LogicalGroup = { type: 'logical', operator: 'AND', conditions: [] };
+const EXIT: LogicalGroup = { type: 'logical', operator: 'OR', conditions: [] };
+
+const stop = (value: number): ProtectiveOrderEntry => ({
+  tpsl: 'sl',
+  anchor: { source: 'ENTRY' },
+  distance: { unit: 'ATR', value },
+  sizePercent: 100,
+});
+
+const LATENT: LatentOrderEntry = {
+  orderType: 'limit',
+  anchor: { source: 'MARKET' },
+  distance: { unit: 'ATR', value: 1 },
+  sizePercent: 50,
+};
+
+const strategy = (sides: Pick<IExchangeStrategy, 'long' | 'short'>): IExchangeStrategy => ({
+  name: 'Breakout',
+  shortname: 'advanced-rules',
+  exitBehavior: 'STRATEGY_SIGNAL',
+  ...sides,
+});
+
+describe('sideRulesOf', () => {
+  // Le builder édite les règles d'un côté éteint comme celles d'un côté
+  // allumé : les perdre à la réouverture les effacerait au prochain
+  // enregistrement.
+  it('gives the rules of every side, enabled or not, without the flag', () => {
+    expect(
+      sideRulesOf(
+        strategy({
+          long: { signals: { enabled: true, entry: ENTRY, exit: EXIT } },
+          short: { signals: { enabled: false, entry: ENTRY } },
+        }),
+      ),
+    ).toEqual({ long: { entry: ENTRY, exit: EXIT }, short: { entry: ENTRY } });
+  });
+
+  it('gives no rules for a side without signals, or without a strategy', () => {
+    expect(sideRulesOf(strategy({ long: { protective: [stop(1)] } }))).toEqual({});
+    expect(sideRulesOf(undefined)).toEqual({});
+  });
+});
+
+describe('sideSignalsActive', () => {
+  it('is true only for signals explicitly enabled', () => {
+    const s = strategy({
+      long: { signals: { enabled: true, entry: ENTRY } },
+      short: { signals: { enabled: false, entry: ENTRY } },
+    });
+
+    expect(sideSignalsActive(s, 'long')).toBe(true);
+    expect(sideSignalsActive(s, 'short')).toBe(false);
+    expect(sideSignalsActive(strategy({}), 'long')).toBe(false);
+  });
+});
+
+describe('composeSides', () => {
+  const previous = strategy({
+    long: { signals: { enabled: true, entry: EXIT }, latent: [LATENT], protective: [stop(1)] },
+    short: { protective: [stop(3)] },
+  });
+
+  it('takes the signals from the rules, with the switch of each side', () => {
+    const sides = composeSides({
+      rules: { long: { entry: ENTRY }, short: { entry: ENTRY } },
+      active: { long: true, short: false },
+      previous: undefined,
+    });
+
+    expect(sides.long?.signals).toEqual({ enabled: true, entry: ENTRY });
+    expect(sides.short?.signals).toEqual({ enabled: false, entry: ENTRY });
+  });
+
+  // Ils appartiennent à la paire : choisir d'autres règles ne doit pas effacer
+  // en silence les TP/SL et les latents réglés ailleurs.
+  it('carries the latents and protections of each side over from the previous strategy', () => {
+    const sides = composeSides({
+      rules: { long: { entry: ENTRY } },
+      active: { long: true, short: true },
+      previous,
+    });
+
+    expect(sides.long).toEqual({
+      signals: { enabled: true, entry: ENTRY },
+      latent: [LATENT],
+      protective: [stop(1)],
+    });
+    expect(sides.short).toEqual({ protective: [stop(3)] });
+  });
+
+  it('keeps the latents and protections of a coded strategy, which has no rules', () => {
+    const sides = composeSides({ rules: null, active: { long: true, short: true }, previous });
+
+    expect(sides.long).toEqual({ latent: [LATENT], protective: [stop(1)] });
+    expect(sides.short).toEqual({ protective: [stop(3)] });
+  });
+
+  it('leaves out a side that carries nothing', () => {
+    const sides = composeSides({
+      rules: { long: { entry: ENTRY } },
+      active: { long: true, short: true },
+      previous: undefined,
+    });
+
+    expect('short' in sides).toBe(false);
+  });
+});
+
+describe('withSideProtections', () => {
+  const base = strategy({
+    long: { signals: { enabled: true, entry: ENTRY }, protective: [stop(1)] },
+  });
+
+  it('replaces the protections of one side and leaves the rest alone', () => {
+    const updated = withSideProtections(base, 'long', [stop(2)]);
+
+    expect(updated.long).toEqual({
+      signals: { enabled: true, entry: ENTRY },
+      protective: [stop(2)],
+    });
+    expect(updated.exitBehavior).toBe('STRATEGY_SIGNAL');
+  });
+
+  // Une liste vide et une liste absente ne disent pas la même chose au bot.
+  it('writes an empty list as empty, and removes the block on undefined', () => {
+    expect(withSideProtections(base, 'long', []).long?.protective).toEqual([]);
+    expect(withSideProtections(base, 'long', undefined).long).toEqual({
+      signals: { enabled: true, entry: ENTRY },
+    });
+  });
+
+  it('removes a side left with nothing, and creates one that did not exist', () => {
+    const onlyProtected = strategy({ short: { protective: [stop(3)] } });
+
+    expect('short' in withSideProtections(onlyProtected, 'short', undefined)).toBe(false);
+    expect(withSideProtections(base, 'short', [stop(3)]).short).toEqual({
+      protective: [stop(3)],
+    });
+  });
+
+  it('does not touch the strategy it is given', () => {
+    withSideProtections(base, 'long', undefined);
+
+    expect(base.long?.protective).toEqual([stop(1)]);
+  });
+});
+
+describe('protectionSummary', () => {
+  // Le cas de toute paire migrée : l'ancienne liste unique, recopiée des deux
+  // côtés. La répéter doublerait chaque carte sans rien apprendre.
+  it('folds two identical sides into one row', () => {
+    expect(
+      protectionSummary(
+        strategy({ long: { protective: [stop(1)] }, short: { protective: [stop(1)] } }),
+      ),
+    ).toEqual([{ sides: ['long', 'short'], entries: [stop(1)] }]);
+  });
+
+  it('gives each side its own row when they differ, and skips an empty one', () => {
+    expect(
+      protectionSummary(
+        strategy({ long: { protective: [stop(1)] }, short: { protective: [stop(3)] } }),
+      ),
+    ).toEqual([
+      { sides: ['long'], entries: [stop(1)] },
+      { sides: ['short'], entries: [stop(3)] },
+    ]);
+    expect(protectionSummary(strategy({ short: { protective: [stop(3)] } }))).toEqual([
+      { sides: ['short'], entries: [stop(3)] },
+    ]);
+    expect(protectionSummary(undefined)).toEqual([]);
+  });
+});
+
+describe('sideProtections / hasAnyProtectionBlock', () => {
+  it('reads the protections of one side, and tells whether any side has a block', () => {
+    const s = strategy({ short: { protective: [] } });
+
+    expect(sideProtections(s, 'long')).toEqual([]);
+    expect(hasAnyProtectionBlock(s)).toBe(true);
+    expect(hasAnyProtectionBlock(strategy({}))).toBe(false);
+  });
+});

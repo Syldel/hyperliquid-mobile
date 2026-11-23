@@ -79,14 +79,16 @@ export function isPathInside(candidate: string, ancestor: string): boolean {
 }
 
 /**
- * Préfixe dont le serveur habille ses chemins d'anomalie.
+ * Où le serveur situe l'arbre d'un côté.
  *
  * `POST /exchanges/strategies/validate` valide une `IExchangeStrategy` entière,
- * donc situe ses anomalies depuis cette racine : `strategy.rules.long.entry…`.
- * La validation partagée appelée localement part de `rules`, puisqu'elle ne
- * reçoit que l'arbre. Les deux décrivent le même nœud.
+ * donc situe ses anomalies depuis cette racine, et depuis trading-shared-types
+ * 0.36.0 les règles d'un côté vivent dans ses `signals` :
+ * `strategy.long.signals.entry…`. La validation partagée appelée localement
+ * part de `rules`, puisqu'elle ne reçoit que l'arbre : `rules.long.entry…`.
+ * Les deux décrivent le même nœud.
  */
-const SERVER_ISSUE_PREFIX = 'strategy.';
+const SERVER_SIGNALS_PATH = /^strategy\.(long|short)\.signals\./;
 
 /**
  * Ramène un chemin d'anomalie serveur dans le vocabulaire local, ou `null` s'il
@@ -100,9 +102,7 @@ const SERVER_ISSUE_PREFIX = 'strategy.';
 export function toLocalIssuePath(path: unknown): string | null {
   if (typeof path !== 'string') return null;
 
-  const local = path.startsWith(SERVER_ISSUE_PREFIX)
-    ? path.slice(SERVER_ISSUE_PREFIX.length)
-    : path;
+  const local = path.replace(SERVER_SIGNALS_PATH, `${STRATEGY_PATH_ROOT}.$1.`);
 
   const segments = parseStrategyPath(local);
   return segments?.[0] === STRATEGY_PATH_ROOT ? local : null;

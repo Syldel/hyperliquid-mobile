@@ -8,7 +8,8 @@
 
 .prot-summary {
   display: flex;
-  flex-wrap: wrap;
+  // Une ligne par côté : deux lignes côte à côte se liraient comme une seule.
+  flex-direction: column;
   gap: 4px;
   margin-top: 4px;
 }
@@ -16,7 +17,29 @@
 .prot-row {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
+}
+
+// Le côté auquel une ligne de protections s'applique (trading-shared-types 0.36.0) : une
+// position prend les protections de son côté, et deux côtés identiques tiennent sur une ligne.
+.prot-side {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--ion-color-medium);
+  margin-right: 2px;
+}
+
+// L'état des règles de chaque côté. Un côté éteint n'entre plus et ne fait plus sortir sa
+// position : il se lit en clair, pas seulement par une couleur.
+.signals {
+  font-size: 0.75rem;
+  color: var(--ion-color-medium);
+}
+
+.signals--off {
+  font-weight: 600;
+  color: var(--ion-color-warning-shade);
 }
 
 .prot-badge {

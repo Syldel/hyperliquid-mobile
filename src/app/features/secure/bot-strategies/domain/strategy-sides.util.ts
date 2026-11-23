@@ -1,0 +1,139 @@
+import type {
+  IExchangeStrategy,
+  ProtectiveOrderEntry,
+  SideRules,
+  StrategyRules,
+  StrategySide,
+  StrategySideKey,
+} from '@syldel/trading-shared-types';
+
+/**
+ * ============================================================================
+ * 🧱 UNE STRATÉGIE DE PAIRE, CÔTÉ PAR CÔTÉ (trading-shared-types 0.36.0)
+ *
+ * Depuis 0.36.0, chaque côté d'une stratégie porte ses signaux (avec un
+ * `enabled`), ses entrées latentes et ses protections, et `exitBehavior` vit
+ * dans la stratégie. La décision : `docs/strategies/strategy-model.md`.
+ *
+ * La bibliothèque locale, elle, garde sa forme (`StrategyDocument.rules`)
+ * jusqu'à l'étape du builder : ce fichier fait le pont entre les deux, sans
+ * que la modale de paire ni celle des protections aient à relire une
+ * stratégie à leur façon.
+ *
+ * Aucune valeur du paquet partagé n'est importée : ce sont des types, effacés
+ * à la compilation (`no-catalog-imports.spec.ts`).
+ * ============================================================================
+ */
+
+export const SIDE_KEYS: readonly StrategySideKey[] = ['long', 'short'];
+
+export const SIDE_LABELS: Readonly<Record<StrategySideKey, string>> = {
+  long: 'Long',
+  short: 'Short',
+};
+
+/** Les règles de chaque côté, **actives ou non** : ce que le builder édite. */
+export function sideRulesOf(strategy: IExchangeStrategy | undefined): StrategyRules {
+  const rules: StrategyRules = {};
+  for (const key of SIDE_KEYS) {
+    const signals = strategy?.[key]?.signals;
+    if (!signals) continue;
+    rules[key] = signals.exit
+      ? { entry: signals.entry, exit: signals.exit }
+      : { entry: signals.entry };
+  }
+  return rules;
+}
+
+/** Les règles d'un côté sont-elles actives ? Un côté sans signaux ne l'est pas. */
+export function sideSignalsActive(
+  strategy: IExchangeStrategy | undefined,
+  side: StrategySideKey,
+): boolean {
+  return strategy?.[side]?.signals?.enabled === true;
+}
+
+/**
+ * Les deux côtés d'une stratégie à enregistrer.
+ *
+ * Les signaux viennent des règles éditées, avec l'interrupteur de leur côté ;
+ * latents et protections sont **reconduits** depuis la stratégie précédente,
+ * côté par côté : ils appartiennent à la paire, et changer de règles ne doit
+ * pas effacer en silence les TP/SL réglés dans la modale Protective. Un côté
+ * qui ne porte plus rien est omis.
+ */
+export function composeSides(params: {
+  rules: StrategyRules | null;
+  active: Readonly<Record<StrategySideKey, boolean>>;
+  previous: IExchangeStrategy | undefined;
+}): Pick<IExchangeStrategy, StrategySideKey> {
+  const sides: Pick<IExchangeStrategy, StrategySideKey> = {};
+  for (const key of SIDE_KEYS) {
+    const sideRules: SideRules | undefined = params.rules?.[key];
+    const previous = params.previous?.[key];
+    const side: StrategySide = {
+      ...(sideRules ? { signals: { enabled: params.active[key], ...sideRules } } : {}),
+      ...(previous?.latent ? { latent: previous.latent } : {}),
+      ...(previous?.protective ? { protective: previous.protective } : {}),
+    };
+    if (Object.keys(side).length > 0) sides[key] = side;
+  }
+  return sides;
+}
+
+/** Les protections d'un côté, telles qu'enregistrées. */
+export function sideProtections(
+  strategy: IExchangeStrategy | undefined,
+  side: StrategySideKey,
+): ProtectiveOrderEntry[] {
+  return strategy?.[side]?.protective ?? [];
+}
+
+/** La stratégie porte-t-elle des protections, d'un côté ou de l'autre ? */
+export function hasAnyProtectionBlock(strategy: IExchangeStrategy | undefined): boolean {
+  return SIDE_KEYS.some((key) => strategy?.[key]?.protective !== undefined);
+}
+
+/**
+ * La stratégie avec les protections de ce côté remplacées.
+ *
+ * `undefined` retire le bloc ; une liste vide l'écrit vide, et ce n'est pas la
+ * même chose pour le bot : un côté **sans** bloc laisse une position nue par
+ * configuration, un bloc **vide** synchronise avec zéro entrée — et retire
+ * donc les SL/TP que le bot a posés. Un côté qui ne porte plus rien est omis.
+ */
+export function withSideProtections(
+  strategy: IExchangeStrategy,
+  side: StrategySideKey,
+  entries: ProtectiveOrderEntry[] | undefined,
+): IExchangeStrategy {
+  const { protective: _previous, ...rest } = strategy[side] ?? {};
+  const updated: StrategySide = entries === undefined ? rest : { ...rest, protective: entries };
+  const { [side]: _side, ...others } = strategy;
+  return Object.keys(updated).length > 0 ? { ...others, [side]: updated } : others;
+}
+
+/** Une ligne du résumé des protections : un ou deux côtés, et leurs entrées. */
+export interface ProtectionSummaryRow {
+  sides: StrategySideKey[];
+  entries: ProtectiveOrderEntry[];
+}
+
+/**
+ * Le résumé des protections d'une paire, pour la liste.
+ *
+ * Deux côtés identiques — le cas de toute paire migrée, la migration ayant
+ * recopié l'ancienne liste unique des deux côtés — tiennent sur une ligne : les
+ * répéter doublerait la hauteur de chaque carte sans rien apprendre.
+ */
+export function protectionSummary(strategy: IExchangeStrategy | undefined): ProtectionSummaryRow[] {
+  const long = sideProtections(strategy, 'long');
+  const short = sideProtections(strategy, 'short');
+  if (long.length > 0 && JSON.stringify(long) === JSON.stringify(short)) {
+    return [{ sides: ['long', 'short'], entries: long }];
+  }
+  return [
+    { sides: ['long' as const], entries: long },
+    { sides: ['short' as const], entries: short },
+  ].filter((row) => row.entries.length > 0);
+}

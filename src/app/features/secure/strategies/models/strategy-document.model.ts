@@ -1,5 +1,6 @@
 import type {
   AnalysisStrategyRequest,
+  ExitBehavior,
   IExchangeStrategy,
   StrategyParameter,
   StrategyRules,
@@ -66,16 +67,31 @@ export function toAnalysisRequest(document: StrategyDocument): AnalysisStrategyR
 }
 
 /**
- * Emballage pour la validation serveur, et plus tard pour l'écriture d'une
- * paire du bot : un seul adaptateur pour les deux, afin que ce qui est validé
- * soit littéralement ce qui sera exécuté.
+ * Emballage pour la validation serveur : chaque côté des règles devient les
+ * `signals` de ce côté, **activés** — la forme par côté de
+ * trading-shared-types 0.36.0, celle que le bot exécute.
+ *
+ * `exitBehavior` est demandé à l'appelant : un document de la bibliothèque
+ * n'en porte pas encore (c'est l'étape 5 du modèle,
+ * `docs/strategies/strategy-model.md`), et le bot refuse une stratégie qui
+ * n'en dit rien.
+ *
+ * L'écriture d'une paire ne passe plus par ici : elle compose aussi les
+ * latents, les protections et l'interrupteur de chaque côté
+ * (`bot-strategies/domain/strategy-sides.util.ts`).
  */
-export function toExchangeStrategy(document: StrategyDocument): IExchangeStrategy {
+export function toExchangeStrategy(
+  document: StrategyDocument,
+  exitBehavior: ExitBehavior,
+): IExchangeStrategy {
+  const { long, short } = document.rules;
   return {
     name: document.name,
     shortname: ADVANCED_RULES_SHORTNAME,
     ...(document.description ? { description: document.description } : {}),
-    rules: document.rules,
+    exitBehavior,
+    ...(long ? { long: { signals: { enabled: true, ...long } } } : {}),
+    ...(short ? { short: { signals: { enabled: true, ...short } } } : {}),
   };
 }
 
@@ -126,7 +142,9 @@ export function ruleBranchesOf(
 
 /**
  * Document de travail bâti sur la stratégie déjà enregistrée pour une paire du
- * bot, afin de la rouvrir dans le builder.
+ * bot, afin de la rouvrir dans le builder. Les règles arrivent déjà extraites
+ * des côtés de la stratégie (`sideRulesOf`, actives ou non) : ce modèle ne
+ * connaît que la forme de la bibliothèque.
  *
  * L'`id` vient de l'appelant : `IExchangeStrategy` n'en porte pas, une paire ne
  * peut donc pas se souvenir du document dont elle est issue. Ce que la paire
@@ -137,14 +155,17 @@ export function ruleBranchesOf(
  * `schemaVersion` repart de la version courante pour la même raison : rien
  * dans `IExchangeStrategy` ne dit quel build a écrit ces règles.
  */
-export function toStrategyDocument(strategy: IExchangeStrategy, id: string): StrategyDocument {
+export function toStrategyDocument(
+  source: { name: string; description?: string; rules: StrategyRules },
+  id: string,
+): StrategyDocument {
   const now = Date.now();
 
   return {
     id,
-    name: strategy.name,
-    ...(strategy.description ? { description: strategy.description } : {}),
-    rules: strategy.rules ?? {},
+    name: source.name,
+    ...(source.description ? { description: source.description } : {}),
+    rules: source.rules,
     createdAt: now,
     updatedAt: now,
     schemaVersion: STRATEGY_DOCUMENT_SCHEMA_VERSION,

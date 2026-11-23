@@ -1,0 +1,46 @@
+<ion-header>
+  <ion-toolbar>
+    <ion-buttons slot="start">
+      <ion-button (click)="dismiss()" fill="clear" aria-label="Close without migrating">
+        <ion-icon name="close-outline" slot="icon-only" />
+      </ion-button>
+    </ion-buttons>
+
+    <!-- Le nom de la paire est dans le texte, pas ici : « Migrate · xyz:BRENTOIL » était coupé
+         à 360 px (mesuré le 2026-11-23). -->
+    <ion-title>Migration</ion-title>
+
+    <ion-buttons slot="end">
+      <ion-button (click)="confirm()" fill="solid" color="primary">Migrate</ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding">
+  <!-- Aucune ponctuation ne suit `</strong>` : le formateur y coupe la ligne, et le point se
+       retrouvait détaché du mot à l'écran. -->
+  <p class="intro">
+    <strong class="pair-name">{{ pair().name }}</strong>
+    is saved in the format used before strategies were arranged by side, and the bot no longer runs
+    it as it stands. Nothing is saved until you tap
+    <strong>Migrate</strong>
+  </p>
+
+  <h2 class="changes-title">
+    <ion-icon name="swap-horizontal-outline" aria-hidden="true" />
+    What changes
+  </h2>
+
+  <ion-list lines="full" class="changes">
+    @for (change of migration().changes; track $index) {
+      <ion-item>
+        <ion-label class="ion-text-wrap">{{ change }}</ion-label>
+      </ion-item>
+    }
+  </ion-list>
+
+  <ion-note class="after">
+    Once migrated, review the protections of each side: an anchor that only makes sense for one side
+    should be removed from the other.
+  </ion-note>
+</ion-content>

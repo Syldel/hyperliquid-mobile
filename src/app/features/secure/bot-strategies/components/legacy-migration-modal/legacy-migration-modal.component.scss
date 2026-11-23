@@ -1,0 +1,35 @@
+.intro {
+  margin: 0 0 16px;
+  line-height: 1.45;
+}
+
+.changes-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 600;
+
+  ion-icon {
+    font-size: 1.1rem;
+  }
+}
+
+.changes {
+  margin: 0 -16px;
+
+  ion-label {
+    font-size: 0.9rem;
+    line-height: 1.4;
+  }
+}
+
+// Le gris d'`ion-note` (#777) tombe à 4,47:1 sur fond clair (mesuré le 2026-11-23, comme dans
+// docs/theming.md) : `medium` tient le seuil dans les deux thèmes sur le fond de page.
+.after {
+  display: block;
+  margin-top: 16px;
+  line-height: 1.4;
+  color: var(--ion-color-medium);
+}

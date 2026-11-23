@@ -127,12 +127,14 @@ illisible s'ignore, il ne fait pas tomber l'éditeur.
 ## Chemins venus du serveur
 
 `POST /exchanges/strategies/validate` valide une `IExchangeStrategy` entière et situe donc
-ses anomalies depuis cette racine : `strategy.rules.long.entry…`. La validation partagée
-appelée localement ne reçoit que l'arbre et part de `rules`. `toLocalIssuePath` ramène les
-deux au même vocabulaire, et rend `null` pour ce qui ne désigne rien dans l'arbre
-(`settings.…`, `expressions[0].operand`) — un cas normal, pas une erreur.
+ses anomalies depuis cette racine. Depuis trading-shared-types 0.36.0, les règles d'un côté
+sont ses `signals` : `strategy.long.signals.entry…`. La validation partagée appelée
+localement ne reçoit que l'arbre et part de `rules`. `toLocalIssuePath` ramène les deux au
+même vocabulaire (`strategy.long.signals.` devient `rules.long.`), et rend `null` pour ce
+qui ne désigne rien dans l'arbre (`settings.…`, `strategy.long.protective[0]…`,
+`expressions[0].operand`) — un cas normal, pas une erreur.
 
-Retirer le préfixe ne suffit pas à montrer le nœud : une anomalie vise souvent un
+Traduire le chemin ne suffit pas à montrer le nœud : une anomalie vise souvent un
 **opérande** (`…conditions[0].left`), que l'arbre ne sait pas rendre seul. `locateIssue`
 remonte jusqu'au premier groupe logique et renvoie deux chemins — le groupe à ouvrir, et
 la condition à signaler. Il rend `null` si le chemin ne correspond plus à l'arbre courant,

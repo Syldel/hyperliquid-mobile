@@ -25,28 +25,30 @@ import { TradingPairModalComponent } from './components/trading-pair-modal/tradi
  * Les verdicts sont ceux de `POST /exchanges/strategies/validate` pour les deux stratégies de `rabby_01` relevées ce
  * jour-là (voir `pair-validation-status.util.spec.ts`) ; une seule anomalie est recopiée ici.
  */
+// Écrites dans la forme par côté (trading-shared-types 0.36.0) : une paire de
+// l'ancienne forme ouvre la migration avant tout autre correctif.
 const LEGACY: IExchangeStrategy = {
   name: 'Tol Langit ATR v7 Pro',
   shortname: 'tol-langit-atr-v7-pro',
-  protective: {
-    entries: [{ tpsl: 'sl', atrMultiplier: 1.5, sizePercent: 50 }],
-  },
+  exitBehavior: 'STRATEGY_SIGNAL',
+  long: { protective: [{ tpsl: 'sl', atrMultiplier: 1.5, sizePercent: 50 }] },
 } as unknown as IExchangeStrategy;
 
 const PLAIN: IExchangeStrategy = {
   name: 'Tol Langit ATR v7 AI Enhanced',
   shortname: 'tol-langit-atr-v7-ai-enhanced',
-} as IExchangeStrategy;
+  exitBehavior: 'STRATEGY_SIGNAL',
+};
 
 const MISSING_ANCHOR_MESSAGE =
-  'Missing anchor at strategy.protective.entries[0].anchor. An order has to say where it sits: MARKET, ENTRY, EXPRESSION.';
+  'Missing anchor at strategy.long.protective[0].anchor. An order has to say where it sits: MARKET, ENTRY, EXPRESSION.';
 
 const REFUSED: StrategyValidationResult = {
   valid: false,
   issues: [
     {
       code: 'MISSING_ANCHOR',
-      path: 'strategy.protective.entries[0].anchor',
+      path: 'strategy.long.protective[0].anchor',
       message: MISSING_ANCHOR_MESSAGE,
       allowed: ['MARKET', 'ENTRY', 'EXPRESSION'],
     },
@@ -196,7 +198,7 @@ describe('BotStrategiesPage — a strategy the bot refuses', () => {
     reply = () =>
       of({
         valid: false,
-        issues: [{ ...REFUSED.issues[0], path: 'strategy.rules.long.entry' }],
+        issues: [{ ...REFUSED.issues[0], path: 'strategy.long.signals.entry' }],
       });
     await load();
     const create = vi.spyOn(TestBed.inject(ModalController), 'create');

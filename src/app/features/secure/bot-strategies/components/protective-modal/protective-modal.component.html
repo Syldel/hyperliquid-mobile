@@ -42,6 +42,33 @@
     </ion-chip>
   </div>
 
+  <!-- ── Side ──────────────────────────────────────────────────── -->
+  <!-- Une position prend les protections de son côté (trading-shared-types 0.36.0). Le
+       compte de chaque côté est affiché, et une faute de l'autre côté se signale ici :
+       sans quoi « Save » resterait grisé sans raison visible. -->
+  <ion-segment
+    class="side-segment"
+    [value]="side()"
+    (ionChange)="selectSide($any($event.detail.value))"
+  >
+    @for (key of sideKeys; track key) {
+      <ion-segment-button [value]="key">
+        <ion-label>
+          {{ sideLabels[key] }} · {{ sideCount(key) }}
+          @if (sideInvalid(key)) {
+            <ion-icon name="warning-outline" color="danger" aria-label="has an error" />
+          }
+        </ion-label>
+      </ion-segment-button>
+    }
+  </ion-segment>
+  <p class="side-hint">
+    Applied to a {{ sideLabels[side()] | lowercase }} position only.
+    @if (entries.length === 0) {
+      A {{ sideLabels[side()] | lowercase }} position gets no protection from this pair.
+    }
+  </p>
+
   <!-- ── Allocation summary bars ───────────────────────────────── -->
   @if (entries.length > 0) {
     <section class="summary-section">
@@ -125,7 +152,7 @@
   }
 
   <!-- ── Entry cards ────────────────────────────────────────────── -->
-  <div class="entries-container" formArrayName="entries">
+  <div class="entries-container" [formArrayName]="side()">
     @for (ctrl of entries.controls; track ctrl; let i = $index) {
       <ion-card
         [formGroupName]="i"

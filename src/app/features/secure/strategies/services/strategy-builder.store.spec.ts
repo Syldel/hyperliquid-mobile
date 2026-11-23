@@ -224,7 +224,7 @@ describe('StrategyBuilderStore - server issues', () => {
   });
 
   it('points at the condition that contains the offending operand', () => {
-    store.setServerIssues([issue('strategy.rules.long.entry.conditions[0].left')]);
+    store.setServerIssues([issue('strategy.long.signals.entry.conditions[0].left')]);
 
     expect([...store.serverIssuePaths()]).toEqual(['rules.long.entry.conditions[0]']);
   });
@@ -239,19 +239,19 @@ describe('StrategyBuilderStore - server issues', () => {
   // laisserait croire que la correction n'a pas pris.
   it('forgets the issues of a subtree once it is edited', () => {
     store.setServerIssues([
-      issue('strategy.rules.long.entry.conditions[0].left'),
-      issue('strategy.rules.short.entry.conditions[0].left'),
+      issue('strategy.long.signals.entry.conditions[0].left'),
+      issue('strategy.short.signals.entry.conditions[0].left'),
     ]);
 
     store.replaceNode('rules.long.entry.conditions[0]', createConstant(true));
 
     expect(store.serverIssues().map((i) => i.path)).toEqual([
-      'strategy.rules.short.entry.conditions[0].left',
+      'strategy.short.signals.entry.conditions[0].left',
     ]);
   });
 
   it('keeps them when an unrelated branch is edited', () => {
-    store.setServerIssues([issue('strategy.rules.long.entry.conditions[0].left')]);
+    store.setServerIssues([issue('strategy.long.signals.entry.conditions[0].left')]);
 
     store.replaceNode('rules.short.entry.conditions[0]', createConstant(true));
 
@@ -260,7 +260,7 @@ describe('StrategyBuilderStore - server issues', () => {
 
   // Une ecriture sans effet ne commit pas, donc n'efface rien.
   it('keeps them when an edit changes nothing', () => {
-    store.setServerIssues([issue('strategy.rules.long.entry.conditions[0].left')]);
+    store.setServerIssues([issue('strategy.long.signals.entry.conditions[0].left')]);
     const untouched = store.rules();
 
     store.removeNode('rules.long.entry.conditions[9]');
@@ -270,7 +270,7 @@ describe('StrategyBuilderStore - server issues', () => {
   });
 
   it('drops the previous verdict when another document is opened', () => {
-    store.setServerIssues([issue('strategy.rules.long.entry.conditions[0].left')]);
+    store.setServerIssues([issue('strategy.long.signals.entry.conditions[0].left')]);
     store.open(document(rules()));
 
     expect(store.serverIssues()).toEqual([]);
@@ -315,7 +315,7 @@ describe('StrategyBuilderStore - server issues', () => {
     });
 
     it('never leaves a verdict pointing at the node that slid into its place', () => {
-      store.setServerIssues([issue('strategy.rules.long.entry.conditions[2].right')]);
+      store.setServerIssues([issue('strategy.long.signals.entry.conditions[2].right')]);
       expect([...store.serverIssuePaths()]).toEqual(['rules.long.entry.conditions[2]']);
 
       store.removeNode('rules.long.entry.conditions[0]');
@@ -337,14 +337,14 @@ describe('StrategyBuilderStore - server issues', () => {
         }),
       );
       store.setServerIssues([
-        issue('strategy.rules.long.entry.conditions[2].right'),
-        issue('strategy.rules.short.entry.conditions[0]'),
+        issue('strategy.long.signals.entry.conditions[2].right'),
+        issue('strategy.short.signals.entry.conditions[0]'),
       ]);
 
       store.removeNode('rules.long.entry.conditions[0]');
 
       expect(store.serverIssues().map((i) => i.path)).toEqual([
-        'strategy.rules.short.entry.conditions[0]',
+        'strategy.short.signals.entry.conditions[0]',
       ]);
     });
   });
@@ -365,14 +365,14 @@ describe('StrategyBuilderStore - server issues', () => {
       }),
     );
     store.setServerIssues([
-      issue('strategy.rules.long.exit.conditions[0]'),
-      issue('strategy.rules.long.entry.conditions[0]'),
+      issue('strategy.long.signals.exit.conditions[0]'),
+      issue('strategy.long.signals.entry.conditions[0]'),
     ]);
 
     store.removeNode('rules.long.exit');
 
     expect(store.serverIssues().map((i) => i.path)).toEqual([
-      'strategy.rules.long.entry.conditions[0]',
+      'strategy.long.signals.entry.conditions[0]',
     ]);
   });
 });

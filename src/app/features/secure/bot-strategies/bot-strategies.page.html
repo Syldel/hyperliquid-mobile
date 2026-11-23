@@ -35,7 +35,29 @@
                 } {{ pair.strategy?.name || 'No strategy' }}
               </ion-badge>
             </div>
-            @if (notRunning) {
+            @if (isLegacy(pair)) {
+            <!-- Avant tout autre motif : le bot refuse la forme elle-même, et les autres
+                 refus éventuels ne se liront qu'une fois la paire migrée. -->
+            <button
+              type="button"
+              class="stalled"
+              (click)="fixPair(entry.key, pair, $event)"
+              [attr.aria-label]="'Review the migration of ' + pair.name"
+            >
+              <ion-icon name="swap-horizontal-outline" aria-hidden="true" />
+              <span class="stalled__text">
+                <strong class="stalled__title">
+                  {{ pair.enabled ? 'Enabled, but saved in the previous format' : 'Saved in the
+                  previous format' }}
+                </strong>
+                <span class="stalled__why">
+                  Each side of a strategy now carries its own rules, latent orders and protections.
+                  The bot no longer runs this pair as it stands — no entry, no exit, no signal.
+                </span>
+                <span class="stalled__cta">Tap to review the migration</span>
+              </span>
+            </button>
+            } @else if (notRunning) {
             <button
               type="button"
               class="stalled"
@@ -76,18 +98,30 @@
             </button>
             }
             <p>
-              Ratio: {{ pair.ratio }}% · Interval: {{ pair.interval }} @if (pair.exitBehavior) { ·
-              <span class="exit-dot exit-dot--{{ pair.exitBehavior }}" aria-hidden="true"></span>
+              Ratio: {{ pair.ratio }}% · Interval: {{ pair.interval }} @let exitBehavior =
+              pair.strategy?.exitBehavior; @if (exitBehavior) { ·
+              <span class="exit-dot exit-dot--{{ exitBehavior }}" aria-hidden="true"></span>
               <span class="exit-label">
-                {{ exitBehaviorLabels()[pair.exitBehavior] || pair.exitBehavior }}
+                {{ exitBehaviorLabels()[exitBehavior] || exitBehavior }}
               </span>
               }
             </p>
+            @let signals = signalStates(pair); @if (signals.length) {
+            <p class="signals">
+              Rules: @for (s of signals; track s.label) { @if (!$first) { · }
+              <span [class.signals--off]="!s.active">
+                {{ s.label }} {{ s.active ? 'on' : 'off' }}
+              </span>
+              }
+            </p>
+            }
             <div class="prot-summary">
-              @let entries = protectiveEntries(pair); @if (entries.length) { @for (group of
-              protGroups(entries); track $index) {
+              @for (row of protectionRows(pair); track $index) { @for (group of
+              protGroups(row.entries); track $index) {
               <div class="prot-row">
-                @for (e of group; track $index) {
+                @if ($first) {
+                <span class="prot-side">{{ sidesLabel(row.sides) }}</span>
+                } @for (e of group; track $index) {
                 <ion-badge [color]="e.tpsl === 'tp' ? 'success' : 'danger'" class="prot-badge">
                   <ion-icon
                     [name]="e.tpsl === 'tp' ? 'trending-up-outline' : 'trending-down-outline'"

@@ -39,7 +39,14 @@ const HAND_TUNED: ProtectiveOrderEntry = {
   condition: ENTRY_CONDITION,
 };
 
-const pairWith = (entries: ProtectiveOrderEntry[], enabled?: boolean): TradingPair => ({
+/**
+ * Une paire dont le côté long porte ces protections (trading-shared-types
+ * 0.36.0). `short` absent : le côté short n'a pas de bloc du tout.
+ */
+const pairWith = (
+  entries: ProtectiveOrderEntry[],
+  short?: ProtectiveOrderEntry[],
+): TradingPair => ({
   name: 'BTC',
   ratio: 1,
   enabled: true,
@@ -47,7 +54,9 @@ const pairWith = (entries: ProtectiveOrderEntry[], enabled?: boolean): TradingPa
   strategy: {
     name: 'Advanced Logical Rules',
     shortname: 'advanced-rules',
-    protective: { ...(enabled === undefined ? {} : { enabled }), entries },
+    exitBehavior: 'STRATEGY_SIGNAL',
+    long: { protective: entries },
+    ...(short ? { short: { protective: short } } : {}),
   },
 });
 
@@ -69,7 +78,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
     return (modalCtrl.dismissed.at(-1)?.data as ProtectiveModalResult).pair;
   }
 
-  const savedEntries = () => saved().strategy?.protective?.entries ?? [];
+  const savedEntries = () => saved().strategy?.long?.protective ?? [];
 
   beforeEach(() => {
     TestBed.configureTestingModule({ imports: [ProtectiveModalComponent] });
@@ -111,26 +120,104 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
     expect(savedEntries()[0].boundedByEntry).toBe(true);
   });
 
-  it('leaves a disabled protective block disabled', () => {
-    // Le bot lit `protective?.enabled !== false` : le rallumer en passant
-    // remettrait des ordres sur une position que l'utilisateur laissait nue.
-    mount(pairWith([HAND_TUNED], false));
+  // Le drapeau d'un groupe a disparu avec le groupe (0.36.0) ; celui d'une
+  // entrée voyage par `carried`, et ne doit pas se rallumer en passant.
+  it('leaves a disabled entry disabled', () => {
+    mount(pairWith([{ ...HAND_TUNED, enabled: false }]));
 
-    expect(saved().strategy?.protective?.enabled).toBe(false);
+    expect(savedEntries()[0].enabled).toBe(false);
   });
 
-  it('leaves an explicitly enabled block explicitly enabled', () => {
-    // `enabled: true` et `enabled` absent se comportent pareil pour le bot,
-    // mais effacer le champ réécrit le document de l'utilisateur sans le dire.
-    mount(pairWith([HAND_TUNED], true));
+  describe('the side shown', () => {
+    const SHORT_STOP: ProtectiveOrderEntry = {
+      tpsl: 'sl',
+      anchor: { source: 'ENTRY' },
+      distance: { unit: 'ATR', value: 3 },
+      sizePercent: 100,
+      followMode: 'FIXED',
+      boundedByEntry: false,
+    };
 
-    expect(saved().strategy?.protective?.enabled).toBe(true);
-  });
+    it('opens on the long side, and edits only it', () => {
+      mount(pairWith([HAND_TUNED], [SHORT_STOP]));
 
-  it('does not invent an enabled flag the pair never had', () => {
-    mount(pairWith([HAND_TUNED]));
+      expect(component.side()).toBe('long');
+      component.entryGroup(0).controls.sizePercent.setValue(45);
 
-    expect(saved().strategy?.protective?.enabled).toBeUndefined();
+      expect(saved().strategy?.long?.protective?.[0].sizePercent).toBe(45);
+      expect(saved().strategy?.short?.protective).toEqual([SHORT_STOP]);
+    });
+
+    it('edits the short side once it is selected, and leaves the long side as it was', () => {
+      mount(pairWith([HAND_TUNED], [SHORT_STOP]));
+
+      component.selectSide('short');
+      component.entryGroup(0).controls.sizePercent.setValue(30);
+
+      expect(saved().strategy?.short?.protective?.[0].sizePercent).toBe(30);
+      expect(saved().strategy?.long?.protective).toEqual([HAND_TUNED]);
+    });
+
+    // Un stop de short se pose au-dessus de son ancre, un take-profit dessous :
+    // l'onglet Short montrait l'inverse, le cas d'un long.
+    it('places a stop above its anchor and a take-profit below it on the short side', () => {
+      mount(pairWith([HAND_TUNED], [SHORT_STOP, { ...SHORT_STOP, tpsl: 'tp' }]));
+
+      expect(component.isAbove(0)).toBe(false); // le SL du côté long
+      component.selectSide('short');
+
+      expect(component.isAbove(0)).toBe(true);
+      expect(component.isAbove(1)).toBe(false);
+    });
+
+    // Ne pas s'ouvrir sur une liste vide quand seul le short est réglé.
+    it('opens on the short side when only it has protections', () => {
+      mount(pairWith([], [SHORT_STOP]));
+
+      expect(component.side()).toBe('short');
+    });
+
+    // Un bloc vide et un bloc absent ne disent pas la même chose au bot : le
+    // premier retire les SL/TP qu'il a posés, le second laisse la position nue
+    // par configuration. Écrire un bloc vide qui n'existait pas changerait ce
+    // qu'il fait.
+    it('writes no block for a side that never had one and is left empty', () => {
+      mount(pairWith([HAND_TUNED]));
+
+      expect(saved().strategy?.short).toBeUndefined();
+    });
+
+    it('writes an emptied side as an empty list', () => {
+      mount(pairWith([HAND_TUNED], [SHORT_STOP]));
+
+      component.selectSide('short');
+      component.removeEntry(0);
+
+      expect(saved().strategy?.short?.protective).toEqual([]);
+    });
+
+    it('blocks saving while the side not shown has an error', () => {
+      mount(pairWith([HAND_TUNED], [SHORT_STOP]));
+
+      component.selectSide('short');
+      component.entryGroup(0).controls.sizePercent.setValue(250);
+      component.selectSide('long');
+      component.save();
+
+      expect(component.sideInvalid('short')).toBe(true);
+      expect(modalCtrl.dismissed).toHaveLength(0);
+    });
+
+    it('removes the protections of both sides when cleared', () => {
+      mount(pairWith([HAND_TUNED], [SHORT_STOP]));
+
+      component.clearStrategy();
+      const cleared = (modalCtrl.dismissed.at(-1)?.data as ProtectiveModalResult).pair;
+
+      expect(cleared.strategy?.long).toBeUndefined();
+      expect(cleared.strategy?.short).toBeUndefined();
+      expect(cleared.strategy?.exitBehavior).toBe('STRATEGY_SIGNAL');
+    });
   });
 
   it('tells two entries apart instead of carrying one onto the other', () => {

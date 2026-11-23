@@ -42,8 +42,15 @@ export type PairStrategyStatus =
  * réelle, ce qui est très précisément la raison pour laquelle le cas n'avait
  * jamais été traité : rien à la compilation ne suggérait qu'il existait. Le
  * dire ici remet la divergence sous les yeux de l'appelant.
+ *
+ * Même chose pour `exitBehavior`, obligatoire depuis trading-shared-types
+ * 0.36.0 : une stratégie écrite avant ne le porte pas (il vivait sur la paire),
+ * et seul `shortname` est lu ici.
  */
-export type StoredPairStrategy = Omit<IExchangeStrategy, 'shortname'> & { shortname?: string };
+export type StoredPairStrategy = Omit<IExchangeStrategy, 'shortname' | 'exitBehavior'> & {
+  shortname?: string;
+  exitBehavior?: IExchangeStrategy['exitBehavior'];
+};
 
 /**
  * @param catalogue Les stratégies servies par `GET /exchanges/meta` **pour

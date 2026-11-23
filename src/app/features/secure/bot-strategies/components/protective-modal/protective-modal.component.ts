@@ -36,6 +36,8 @@ import {
   IonNote,
   IonBadge,
   IonProgressBar,
+  IonSegment,
+  IonSegmentButton,
   IonSelect,
   IonSelectOption,
   IonTitle,
@@ -63,6 +65,7 @@ import {
   FollowMode,
   PriceAnchor,
   ProtectionAdvice,
+  StrategySideKey,
   TpslType,
 } from '@syldel/trading-shared-types';
 import { BotService } from '@services/bot.service';
@@ -72,11 +75,18 @@ import {
   CarriedProtectiveFields,
   toProtectiveEntry,
   toProtectiveEntryForm,
-  toProtectiveStrategy,
+  toProtectiveEntries,
   migratedAtrMultiplier,
   type StoredProtectiveEntry,
 } from '../../domain/protective-entry-form.util';
 import { distanceUnitSuffix } from '../../domain/protective-distance.util';
+import {
+  hasAnyProtectionBlock,
+  SIDE_KEYS,
+  SIDE_LABELS,
+  sideProtections,
+  withSideProtections,
+} from '../../domain/strategy-sides.util';
 
 // ─── Result type ──────────────────────────────────────────────────────────────
 
@@ -185,6 +195,8 @@ const MAX_DISTANCE_BY_UNIT: Record<DistanceUnit, number> = {
     IonBadge,
     IonLabel,
     IonToggle,
+    IonSegment,
+    IonSegmentButton,
   ],
   templateUrl: './protective-modal.component.html',
   styleUrls: ['./protective-modal.component.scss'],
@@ -213,7 +225,18 @@ export class ProtectiveModalComponent implements OnInit {
 
   // ── Form ──────────────────────────────────────────────────────────────────
 
-  form!: FormGroup<{ entries: FormArray<ProtectiveEntryGroup> }>;
+  /**
+   * Une liste par côté (trading-shared-types 0.36.0) : une position prend les
+   * protections de **son** côté. Les deux vivent dans le même formulaire pour
+   * qu'enregistrer écrive les deux d'un coup, et que l'invalidité de l'un
+   * bloque l'enregistrement même quand l'autre est affiché.
+   */
+  form!: FormGroup<Record<StrategySideKey, FormArray<ProtectiveEntryGroup>>>;
+
+  /** Le côté affiché. */
+  readonly side = signal<StrategySideKey>('long');
+  readonly sideKeys = SIDE_KEYS;
+  readonly sideLabels = SIDE_LABELS;
 
   constructor() {
     addIcons({
@@ -230,22 +253,44 @@ export class ProtectiveModalComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    const existing = this.pair().strategy?.protective;
-
-    this.form = this.fb.group({
-      entries: this.fb.array(
-        (existing?.entries ?? []).map((e) => this.buildEntryGroup(e)),
+    const strategy = this.pair().strategy;
+    const sideArray = (side: StrategySideKey) =>
+      this.fb.array(
+        sideProtections(strategy, side).map((e) => this.buildEntryGroup(e)),
         [sizePercentSumValidator('tp'), sizePercentSumValidator('sl')],
-      ),
-    });
+      );
+
+    this.form = this.fb.group({ long: sideArray('long'), short: sideArray('short') });
+
+    // Ouvrir sur le côté qui a quelque chose à montrer : un short seul
+    // configuré ne doit pas s'ouvrir sur une liste vide.
+    if (this.form.controls.long.length === 0 && this.form.controls.short.length > 0) {
+      this.side.set('short');
+    }
 
     this.refreshSums();
   }
 
+  selectSide(side: StrategySideKey): void {
+    this.side.set(side);
+    this.refreshSums();
+  }
+
+  /** Combien de protections ce côté porte dans le formulaire. */
+  sideCount(side: StrategySideKey): number {
+    return this.form.controls[side].length;
+  }
+
+  /** Le côté a-t-il une faute qui bloque l'enregistrement ? */
+  sideInvalid(side: StrategySideKey): boolean {
+    return this.form.controls[side].invalid;
+  }
+
   // ── FormArray helpers ─────────────────────────────────────────────────────
 
+  /** Les protections du côté affiché. */
   get entries(): FormArray<ProtectiveEntryGroup> {
-    return this.form.controls.entries;
+    return this.form.controls[this.side()];
   }
 
   entryGroup(i: number): ProtectiveEntryGroup {
@@ -396,12 +441,13 @@ export class ProtectiveModalComponent implements OnInit {
   /**
    * De quel côté de son ancre la protection se pose.
    *
-   * Lu comme le bot le lit : c'est le couple (côté, sens du trade) qui décide,
-   * et la modale ne connaissant pas le sens de la position, elle montre le cas
-   * d'un long — le seul que l'ancien aperçu montrait déjà.
+   * Lu comme le bot le lit : c'est le couple (TP ou SL, sens du trade) qui
+   * décide. Depuis trading-shared-types 0.36.0 la modale connaît ce sens — le
+   * côté affiché. Avant, elle montrait toujours le cas d'un long, et l'onglet
+   * Short affichait un stop « sous l'ancre » (vu à 360 px le 2026-11-23).
    */
   isAbove(i: number): boolean {
-    return this.isTp(i);
+    return this.side() === 'long' ? this.isTp(i) : !this.isTp(i);
   }
 
   /**
@@ -425,13 +471,13 @@ export class ProtectiveModalComponent implements OnInit {
    */
   readonly legacyAtrCount = computed(
     () =>
-      (this.pair().strategy?.protective?.entries ?? []).filter(
+      sideProtections(this.pair().strategy, this.side()).filter(
         (entry) => migratedAtrMultiplier(entry) !== null,
       ).length,
   );
 
   hasExistingStrategy(): boolean {
-    return !!this.pair().strategy?.protective;
+    return hasAnyProtectionBlock(this.pair().strategy);
   }
 
   // ── Actions ───────────────────────────────────────────────────────────────
@@ -446,16 +492,22 @@ export class ProtectiveModalComponent implements OnInit {
     const currentStrategy = this.pair().strategy;
     if (!currentStrategy) return;
 
-    const updatedPair: TradingPair = {
-      ...this.pair(),
-      strategy: {
-        ...currentStrategy,
-        // `currentStrategy.protective` est passé pour lui-même : `enabled` est
-        // un réglage du bloc, que la modale n'affiche pas et ne doit pas
-        // éteindre ni rallumer en passant.
-        protective: toProtectiveStrategy(this.entries.getRawValue(), currentStrategy.protective),
-      },
-    };
+    // Un côté sans protection et qui n'en avait pas reste sans bloc : écrire
+    // une liste vide n'est pas neutre pour le bot, qui synchronise alors avec
+    // zéro entrée (voir `withSideProtections`). Un côté vidé à l'écran, lui,
+    // s'écrit vide : c'est ce que l'utilisateur a demandé.
+    let strategy = currentStrategy;
+    for (const side of SIDE_KEYS) {
+      const entries = toProtectiveEntries(this.form.controls[side].getRawValue());
+      const hadBlock = currentStrategy[side]?.protective !== undefined;
+      strategy = withSideProtections(
+        strategy,
+        side,
+        entries.length > 0 || hadBlock ? entries : undefined,
+      );
+    }
+
+    const updatedPair: TradingPair = { ...this.pair(), strategy };
 
     this.modalCtrl.dismiss({ pair: updatedPair } satisfies ProtectiveModalResult, 'confirm');
   }
@@ -464,11 +516,11 @@ export class ProtectiveModalComponent implements OnInit {
     const currentStrategy = this.pair().strategy;
     if (!currentStrategy) return;
 
-    const { protective: _removed, ...strategyWithout } = currentStrategy;
-    const updatedPair: TradingPair = {
-      ...this.pair(),
-      strategy: strategyWithout,
-    };
+    const strategy = SIDE_KEYS.reduce(
+      (acc, side) => withSideProtections(acc, side, undefined),
+      currentStrategy,
+    );
+    const updatedPair: TradingPair = { ...this.pair(), strategy };
     this.modalCtrl.dismiss({ pair: updatedPair } satisfies ProtectiveModalResult, 'confirm');
   }
 }

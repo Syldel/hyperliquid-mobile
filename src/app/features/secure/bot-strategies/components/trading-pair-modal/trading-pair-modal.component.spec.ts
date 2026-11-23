@@ -3,9 +3,20 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TradingPair } from '@models/user.interface';
 import { AvailableCapitalService } from '@services/available-capital.service';
 import { BotService } from '@services/bot.service';
-import type { ExchangesMetaResponse, StrategyMeta } from '@syldel/trading-shared-types';
+import { ModalController } from '@ionic/angular/standalone';
+import type {
+  ExchangesMetaResponse,
+  LatentOrderEntry,
+  LogicalGroup,
+  ProtectiveOrderEntry,
+  StrategyMeta,
+} from '@syldel/trading-shared-types';
 import { NEVER, of, type Observable } from 'rxjs';
-import { TradingPairModalComponent } from './trading-pair-modal.component';
+import { toStrategyDocument } from '../../../strategies/models/strategy-document.model';
+import {
+  TradingPairModalComponent,
+  type TradingPairModalResult,
+} from './trading-pair-modal.component';
 
 /**
  * Le composant est testé sur son pré-remplissage, et sur lui seul.
@@ -57,8 +68,12 @@ function pair(overrides: Partial<TradingPair> = {}): TradingPair {
     ratio: 20,
     interval: '60',
     enabled: true,
-    exitBehavior: 'NO_ALGO_EXIT',
-    strategy: { name: 'Oracle Flow Reversion', shortname: 'oracle-flow-reversion' },
+    // `exitBehavior` vit dans la stratégie depuis trading-shared-types 0.36.0.
+    strategy: {
+      name: 'Oracle Flow Reversion',
+      shortname: 'oracle-flow-reversion',
+      exitBehavior: 'NO_ALGO_EXIT' as never,
+    },
     ...overrides,
   } as TradingPair;
 }
@@ -134,7 +149,13 @@ describe('TradingPairModalComponent prefill', () => {
         strategy: {
           name: 'Stored',
           shortname: 'advanced-rules',
-          rules: { long: { entry: { type: 'logical', operator: 'AND', conditions: [] } } },
+          exitBehavior: 'STRATEGY_SIGNAL',
+          long: {
+            signals: {
+              enabled: true,
+              entry: { type: 'logical', operator: 'AND', conditions: [] },
+            },
+          },
         },
       } as Partial<TradingPair>),
     );
@@ -181,7 +202,13 @@ describe('TradingPairModalComponent prefill', () => {
         strategy: {
           name: 'Breakout',
           shortname: 'advanced-rules',
-          rules: { long: { entry: { type: 'logical', operator: 'AND', conditions: [] } } },
+          exitBehavior: 'STRATEGY_SIGNAL',
+          long: {
+            signals: {
+              enabled: true,
+              entry: { type: 'logical', operator: 'AND', conditions: [] },
+            },
+          },
         },
       } as Partial<TradingPair>),
     );
@@ -253,7 +280,11 @@ describe('TradingPairModalComponent stalled strategy notice', () => {
   it('announces a strategy the catalogue no longer offers', () => {
     mount(
       pair({
-        strategy: { name: 'Neural Momentum Strategy', shortname: 'neural-momentum' },
+        strategy: {
+          name: 'Neural Momentum Strategy',
+          shortname: 'neural-momentum',
+          exitBehavior: 'STRATEGY_SIGNAL',
+        },
       } as Partial<TradingPair>),
     );
 
@@ -357,7 +388,12 @@ describe('TradingPairModalComponent exchange-scoped catalogue', () => {
   afterEach(() => TestBed.resetTestingModule());
 
   it('offers only the strategies of the selected exchange', () => {
-    mount(pair({ strategy: { name: 'Spot Grid', shortname: 'spot-grid' } }), 'binance');
+    mount(
+      pair({
+        strategy: { name: 'Spot Grid', shortname: 'spot-grid', exitBehavior: 'STRATEGY_SIGNAL' },
+      }),
+      'binance',
+    );
 
     expect(component.filteredStrategies()).toEqual([SPOT_GRID]);
   });
@@ -366,14 +402,24 @@ describe('TradingPairModalComponent exchange-scoped catalogue', () => {
     // Le défaut reporté : la recherche portait sur
     // `Object.values(meta.strategies).flat()`, donc `spot-grid` se résolvait
     // quel que soit l'exchange de la paire.
-    mount(pair({ strategy: { name: 'Spot Grid', shortname: 'spot-grid' } }), 'binance');
+    mount(
+      pair({
+        strategy: { name: 'Spot Grid', shortname: 'spot-grid', exitBehavior: 'STRATEGY_SIGNAL' },
+      }),
+      'binance',
+    );
 
     expect(component.form.getRawValue().strategy).toBe(SPOT_GRID);
   });
 
   it('refuses to resolve a strategy served by another exchange', () => {
     // Le symptôme : un `ion-select` portant une valeur absente de ses options.
-    mount(pair({ strategy: { name: 'Spot Grid', shortname: 'spot-grid' } }), 'hyperliquid');
+    mount(
+      pair({
+        strategy: { name: 'Spot Grid', shortname: 'spot-grid', exitBehavior: 'STRATEGY_SIGNAL' },
+      }),
+      'hyperliquid',
+    );
 
     expect(component.form.getRawValue().strategy).toBeNull();
     expect(component.filteredStrategies()).not.toContain(SPOT_GRID);
@@ -385,7 +431,15 @@ describe('TradingPairModalComponent exchange-scoped catalogue', () => {
     // Le moteur compare sur `toLowerCase().trim()` : cette paire tourne. La
     // résolution comparait en `===` strict, laissant le sélecteur vide — et
     // le statut valant `ok`, aucune bannière ne l'expliquait.
-    mount(pair({ strategy: { name: 'Advanced', shortname: ' Advanced-Rules ' } }));
+    mount(
+      pair({
+        strategy: {
+          name: 'Advanced',
+          shortname: ' Advanced-Rules ',
+          exitBehavior: 'STRATEGY_SIGNAL',
+        },
+      }),
+    );
 
     expect(component.storedStrategyStatus()).toBe('ok');
     expect(component.form.getRawValue().strategy).toBe(ADVANCED_RULES);
@@ -424,7 +478,13 @@ describe('TradingPairModalComponent exchange-scoped catalogue', () => {
         strategy: {
           name: 'Breakout',
           shortname: 'advanced-rules',
-          rules: { long: { entry: { type: 'logical', operator: 'AND', conditions: [] } } },
+          exitBehavior: 'STRATEGY_SIGNAL',
+          long: {
+            signals: {
+              enabled: true,
+              entry: { type: 'logical', operator: 'AND', conditions: [] },
+            },
+          },
         },
       } as Partial<TradingPair>),
     );
@@ -483,5 +543,164 @@ describe('TradingPairModalComponent exchange-scoped catalogue', () => {
 
     expect(component.storedExchangeUndeclared()).toBe(false);
     expect(component.showUndeclaredExchange()).toBe(false);
+  });
+});
+
+/**
+ * Ce que l'enregistrement écrit, dans la forme par côté de
+ * trading-shared-types 0.36.0 : `exitBehavior` dans la stratégie, les signaux
+ * de chaque côté avec leur interrupteur, et les latents et protections de
+ * chaque côté reconduits — ils appartiennent à la paire, et changer de règles
+ * ne doit pas effacer en silence les TP/SL réglés ailleurs.
+ */
+describe('TradingPairModalComponent — what saving writes', () => {
+  let fixture: ComponentFixture<TradingPairModalComponent>;
+  let component: TradingPairModalComponent;
+  let modalCtrl: { dismissed: { data: unknown; role?: string }[] };
+
+  const ABOVE_100: LogicalGroup = {
+    type: 'logical',
+    operator: 'AND',
+    conditions: [
+      {
+        type: 'comparison',
+        left: { type: 'price', field: 'close' },
+        operator: 'GT',
+        right: { type: 'number', value: 100 },
+      },
+    ],
+  };
+
+  const STOP: ProtectiveOrderEntry = {
+    tpsl: 'sl',
+    anchor: { source: 'ENTRY' },
+    distance: { unit: 'ATR', value: 1.5 },
+    sizePercent: 100,
+  };
+
+  const LATENT: LatentOrderEntry = {
+    orderType: 'limit',
+    anchor: { source: 'MARKET' },
+    distance: { unit: 'ATR', value: 1 },
+    sizePercent: 50,
+  };
+
+  /** Une paire à règles longues, avec un latent long et un stop de chaque côté. */
+  const sidedPair = (): TradingPair => ({
+    name: 'SOL',
+    ratio: 20,
+    interval: '60',
+    enabled: true,
+    strategy: {
+      name: 'Breakout',
+      shortname: 'advanced-rules',
+      exitBehavior: 'EXIT_ON_PROFIT_ONLY',
+      long: {
+        signals: { enabled: true, entry: ABOVE_100 },
+        latent: [LATENT],
+        protective: [STOP],
+      },
+      short: { protective: [{ ...STOP, distance: { unit: 'ATR', value: 3 } }] },
+    },
+  });
+
+  function mount(edited: TradingPair): void {
+    TestBed.configureTestingModule({
+      imports: [TradingPairModalComponent],
+      providers: [
+        {
+          provide: BotService,
+          useValue: {
+            getExchangeFormMetadata: () => of(META),
+            indicators: signal([]),
+            transforms: signal([]),
+            validateStrategy: () => of({ valid: true, issues: [] }),
+          },
+        },
+        {
+          provide: AvailableCapitalService,
+          useValue: {
+            getAvailableCapital: () => of({ status: 'ok', asset: 'USDC', amount: 1000 }),
+          },
+        },
+      ],
+    });
+    modalCtrl = TestBed.inject(ModalController) as unknown as typeof modalCtrl;
+    modalCtrl.dismissed.length = 0;
+
+    fixture = TestBed.createComponent(TradingPairModalComponent);
+    component = fixture.componentInstance;
+    fixture.componentRef.setInput('editPair', edited);
+    fixture.componentRef.setInput('editExchangeKey', 'hyperliquid');
+    fixture.detectChanges();
+  }
+
+  /** La paire telle qu'elle partirait vers le compte. */
+  async function saved(): Promise<TradingPair> {
+    await component.submit();
+    const result = modalCtrl.dismissed.at(-1);
+    expect(result?.role).toBe('confirm');
+    return (result?.data as TradingPairModalResult).pair;
+  }
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('writes the exit behaviour into the strategy, not on the pair', async () => {
+    mount(sidedPair());
+
+    const pair = await saved();
+
+    expect(pair.strategy?.exitBehavior).toBe('EXIT_ON_PROFIT_ONLY');
+    expect('exitBehavior' in pair).toBe(false);
+  });
+
+  it('carries the latents and protections of each side over', async () => {
+    mount(sidedPair());
+
+    const pair = await saved();
+
+    expect(pair.strategy?.long?.latent).toEqual([LATENT]);
+    expect(pair.strategy?.long?.protective).toEqual([STOP]);
+    expect(pair.strategy?.short?.protective).toEqual(sidedPair().strategy?.short?.protective);
+  });
+
+  // Éteindre un côté ne doit pas effacer ses règles : on les rallume plus tard.
+  it('writes a side switched off with its rules kept and its signals disabled', async () => {
+    mount(sidedPair());
+
+    component.form.patchValue({ longActive: false });
+    const pair = await saved();
+
+    expect(pair.strategy?.long?.signals).toEqual({ enabled: false, entry: ABOVE_100 });
+  });
+
+  it('shows a side that was switched off as off when the pair is reopened', () => {
+    const off = sidedPair();
+    off.strategy!.long!.signals!.enabled = false;
+
+    mount(off);
+
+    expect(component.form.getRawValue().longActive).toBe(false);
+    expect(component.ruleDocument()?.rules).toEqual({ long: { entry: ABOVE_100 } });
+  });
+
+  // Le filet de la page, qui fait migrer avant d'ouvrir cette modale : sur
+  // l'ancienne forme, latents et protections ne seraient pas reconduits.
+  it('refuses to save a pair still in the pre-0.36.0 shape', async () => {
+    mount({
+      ...sidedPair(),
+      strategy: {
+        name: 'Breakout',
+        shortname: 'advanced-rules',
+        rules: { long: { entry: ABOVE_100 } },
+        protective: { entries: [STOP] },
+      },
+    } as unknown as TradingPair);
+    component.ruleDocument.set(
+      toStrategyDocument({ name: 'Breakout', rules: { long: { entry: ABOVE_100 } } }, 'st_x'),
+    );
+
+    await expect(component.submit()).rejects.toThrow('pre-0.36.0 shape');
+    expect(modalCtrl.dismissed).toHaveLength(0);
   });
 });

@@ -56,6 +56,23 @@
 
 // ─── Summary bars ────────────────────────────────────────────────────────────
 
+// Le côté affiché. Les marges suivent celles de `.context-row` et `.summary-section`.
+.side-segment {
+  margin: 8px 14px 0;
+  width: auto;
+
+  ion-icon {
+    vertical-align: -2px;
+    margin-left: 2px;
+  }
+}
+
+.side-hint {
+  margin: 6px 14px 0;
+  font-size: 0.78rem;
+  color: var(--ion-color-medium);
+}
+
 .summary-section {
   display: flex;
   flex-direction: column;

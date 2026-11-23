@@ -259,6 +259,25 @@
           <ion-icon slot="end" name="chevron-forward-outline" />
         </ion-item>
 
+        <!-- Un interrupteur par côté qui porte des règles (trading-shared-types 0.36.0). Éteint, le
+             côté n'entre plus et ses règles ne ferment plus jamais sa position : latents et
+             protections continuent. Ses règles restent enregistrées, pour le rallumer. -->
+        @for (side of ruleSides(); track side.key) {
+          <ion-item>
+            <ion-toggle [formControlName]="side.control" justify="space-between">
+              <ion-label class="ion-text-wrap">
+                {{ side.label }} rules active
+                @if (!form.controls[side.control].value) {
+                  <p>
+                    Off: no {{ side.key }} entry from the rules, and they never close a
+                    {{ side.key }} position. Latent orders and protections still apply.
+                  </p>
+                }
+              </ion-label>
+            </ion-toggle>
+          </ion-item>
+        }
+
         @if (ruleDocument() && !rulesReady()) {
           <ion-item lines="none">
             <ion-label class="ion-text-wrap">

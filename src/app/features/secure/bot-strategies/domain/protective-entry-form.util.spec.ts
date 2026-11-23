@@ -1,8 +1,4 @@
-import type {
-  ProtectiveOrderEntry,
-  ProtectiveOrderStrategy,
-  RuleNode,
-} from '@syldel/trading-shared-types';
+import type { ProtectiveOrderEntry, RuleNode } from '@syldel/trading-shared-types';
 import {
   DEFAULT_ATR_MULTIPLIER,
   IMPLICIT_ANCHOR,
@@ -10,7 +6,7 @@ import {
   type StoredProtectiveEntry,
   toProtectiveEntry,
   toProtectiveEntryForm,
-  toProtectiveStrategy,
+  toProtectiveEntries,
 } from './protective-entry-form.util';
 
 /**
@@ -288,26 +284,17 @@ describe('migration of the retired atrMultiplier', () => {
   });
 });
 
-describe('toProtectiveStrategy', () => {
-  it('keeps a disabled block disabled', () => {
-    // Le bot lit `protective?.enabled !== false`. Perdre ce champ rallumait
-    // des protections que l'utilisateur avait éteintes.
-    const previous: ProtectiveOrderStrategy = { enabled: false, entries: [HAND_TUNED] };
-
-    const saved = toProtectiveStrategy([toProtectiveEntryForm(HAND_TUNED)], previous);
+describe('toProtectiveEntries', () => {
+  // Depuis trading-shared-types 0.36.0, un côté porte sa liste directement :
+  // le drapeau du groupe a disparu, celui de chaque entrée survit par `carried`.
+  it('keeps a disabled entry disabled', () => {
+    const [saved] = toProtectiveEntries([toProtectiveEntryForm({ ...HAND_TUNED, enabled: false })]);
 
     expect(saved.enabled).toBe(false);
   });
 
-  it('replaces the entries rather than merging them', () => {
-    const previous: ProtectiveOrderStrategy = { entries: [HAND_TUNED, HAND_TUNED] };
-
-    const saved = toProtectiveStrategy([toProtectiveEntryForm(HAND_TUNED)], previous);
-
-    expect(saved.entries).toHaveLength(1);
-  });
-
-  it('builds a block from nothing when the pair had none', () => {
-    expect(toProtectiveStrategy([])).toEqual({ entries: [] });
+  it('gives exactly the entries of the form, in order', () => {
+    expect(toProtectiveEntries([toProtectiveEntryForm(HAND_TUNED)])).toHaveLength(1);
+    expect(toProtectiveEntries([])).toEqual([]);
   });
 });

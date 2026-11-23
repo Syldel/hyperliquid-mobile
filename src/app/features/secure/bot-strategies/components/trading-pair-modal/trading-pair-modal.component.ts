@@ -77,6 +77,8 @@ import { isLocallyExecutable } from '../../../strategies/domain/strategy-issues.
 import { toLocalIssuePath } from '../../../strategies/domain/strategy-path.util';
 import { branchSummary } from '../../../strategies/domain/strategy-summary.util';
 import { pruneEmptyRuleBranches } from '../../../strategies/domain/strategy-tree.ops';
+import { isLegacyPair } from '@syldel/trading-shared-types';
+import { composeSides, sideRulesOf, sideSignalsActive } from '../../domain/strategy-sides.util';
 import {
   ruleBranchesOf,
   toStrategyDocument,
@@ -111,6 +113,9 @@ interface TradingPairForm {
   pairName: FormControl<string>;
   strategy: FormControl<StrategyMeta>;
   exitBehavior: FormControl<ExitBehavior>;
+  /** Les règles de chaque côté décident-elles ? (`signals.enabled`, 0.36.0) */
+  longActive: FormControl<boolean>;
+  shortActive: FormControl<boolean>;
   ratio: FormControl<number>;
   interval: FormControl<ChartInterval>;
   enabled: FormControl<boolean>;
@@ -390,6 +395,22 @@ export class TradingPairModalComponent implements OnInit {
 
   readonly usesRules = computed(() => this.ruleBranches().length > 0);
 
+  /**
+   * Les côtés dont les règles ont un interrupteur : ceux qui en portent. Un
+   * côté sans règles ne décide de toute façon pas, et un interrupteur sans
+   * effet laisserait croire le contraire.
+   */
+  readonly ruleSides = computed(() => {
+    const rules = this.ruleDocument()?.rules;
+    return (['long', 'short'] as const)
+      .filter((key) => !!rules?.[key])
+      .map((key) => ({
+        key,
+        label: key === 'long' ? 'Long' : 'Short',
+        control: key === 'long' ? ('longActive' as const) : ('shortActive' as const),
+      }));
+  });
+
   readonly rulesSummary = computed(() =>
     branchSummary(this.ruleDocument()?.rules, this.ruleBranches(), 'No rule yet'),
   );
@@ -436,6 +457,8 @@ export class TradingPairModalComponent implements OnInit {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     strategy: this.fb.nonNullable.control<StrategyMeta>(null as any, Validators.required),
     exitBehavior: this.fb.nonNullable.control<ExitBehavior>('STRATEGY_SIGNAL', Validators.required),
+    longActive: this.fb.nonNullable.control(true),
+    shortActive: this.fb.nonNullable.control(true),
     ratio: this.fb.nonNullable.control(0, [
       Validators.required,
       Validators.min(0),
@@ -722,11 +745,22 @@ export class TradingPairModalComponent implements OnInit {
       ratio: pair.ratio,
       interval: pair.interval,
       enabled: pair.enabled,
-      exitBehavior: pair.exitBehavior ?? 'STRATEGY_SIGNAL',
+      // Depuis 0.36.0, `exitBehavior` vit dans la stratégie. Une paire sans
+      // stratégie n'en a pas : le défaut du bot s'affiche, et s'écrira.
+      exitBehavior: pair.strategy?.exitBehavior ?? 'STRATEGY_SIGNAL',
+      // Un côté sans signaux s'affiche actif : s'il en reçoit, c'est pour
+      // qu'ils décident. Un côté désactivé l'a été explicitement.
+      longActive: !pair.strategy?.long?.signals || sideSignalsActive(pair.strategy, 'long'),
+      shortActive: !pair.strategy?.short?.signals || sideSignalsActive(pair.strategy, 'short'),
     });
 
+    // Les règles des deux côtés, actifs ou non : désactiver un côté ne doit
+    // pas effacer ses règles au prochain enregistrement.
+    const rules = sideRulesOf(pair.strategy);
     this.ruleDocument.set(
-      pair.strategy?.rules ? toStrategyDocument(pair.strategy, generateStrategyId()) : null,
+      pair.strategy && (rules.long || rules.short)
+        ? toStrategyDocument({ ...pair.strategy, rules }, generateStrategyId())
+        : null,
     );
   }
 
@@ -806,10 +840,7 @@ export class TradingPairModalComponent implements OnInit {
   async editRules(): Promise<void> {
     const current =
       this.ruleDocument() ??
-      toStrategyDocument(
-        { name: this.draftRuleName(), shortname: this.form.getRawValue().strategy.shortname },
-        generateStrategyId(),
-      );
+      toStrategyDocument({ name: this.draftRuleName(), rules: {} }, generateStrategyId());
 
     const modal = await this.modalCtrl.create({
       component: StrategyBuilderModalComponent,
@@ -832,7 +863,7 @@ export class TradingPairModalComponent implements OnInit {
   /**
    * Chemin d'une anomalie dans le vocabulaire de l'éditeur de règles.
    *
-   * Le serveur situe depuis la stratégie entière (`strategy.rules.long…`), ce
+   * Le serveur situe depuis la stratégie entière (`strategy.long.signals…`), ce
    * qui ne correspond à rien de ce que l'utilisateur voit. Une anomalie hors de
    * l'arbre garde son chemin d'origine.
    */
@@ -867,7 +898,6 @@ export class TradingPairModalComponent implements OnInit {
         interval: formValue.interval,
         enabled: formValue.enabled,
         strategy,
-        exitBehavior: formValue.exitBehavior,
       },
     };
 
@@ -896,17 +926,30 @@ export class TradingPairModalComponent implements OnInit {
    * silence les TP/SL réglés dans la modale Protective.
    */
   private buildStrategy(meta: StrategyMeta, settings: StrategySettings): IExchangeStrategy {
-    const previous = this.editPair()?.strategy;
+    const editPair = this.editPair();
+    // Une paire de l'ancienne forme porte ses latents et protections là où
+    // `composeSides` ne les lit pas : les reconduire en silence les perdrait.
+    // La page fait migrer avant d'ouvrir cette modale ; ceci en est le filet.
+    if (editPair && isLegacyPair(editPair)) {
+      throw new Error(
+        `Pair "${editPair.name}" is still in the pre-0.36.0 shape: migrate it before editing it.`,
+      );
+    }
+
     const document = this.ruleDocument();
+    const formValue = this.form.getRawValue();
 
     return {
       name: meta.name,
       shortname: meta.shortname,
       ...(meta.description ? { description: meta.description } : {}),
-      ...(this.usesRules() && document ? { rules: pruneEmptyRuleBranches(document.rules) } : {}),
+      exitBehavior: formValue.exitBehavior,
       ...(Object.keys(settings).length > 0 ? { settings } : {}),
-      ...(previous?.latent ? { latent: previous.latent } : {}),
-      ...(previous?.protective ? { protective: previous.protective } : {}),
+      ...composeSides({
+        rules: this.usesRules() && document ? pruneEmptyRuleBranches(document.rules) : null,
+        active: { long: formValue.longActive, short: formValue.shortActive },
+        previous: editPair?.strategy,
+      }),
     };
   }
 

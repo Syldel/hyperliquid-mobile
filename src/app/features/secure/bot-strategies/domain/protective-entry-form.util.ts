@@ -4,7 +4,6 @@ import type {
   PriceAnchor,
   PriceDistance,
   ProtectiveOrderEntry,
-  ProtectiveOrderStrategy,
   TpslType,
 } from '@syldel/trading-shared-types';
 import { DEFAULT_FOLLOW_MODE } from '@syldel/trading-shared-types';
@@ -212,14 +211,15 @@ export function toProtectiveEntry(value: ProtectiveEntryFormValue): ProtectiveOr
 }
 
 /**
- * Reconstruit le bloc protecteur entier.
+ * Reconstruit les protections d'un côté.
  *
- * `previous` est étalé d'abord pour que `enabled` survive : c'est un réglage du
- * bloc, pas d'une entrée, et la modale ne l'affiche pas non plus.
+ * Il n'y a plus de bloc à reconduire : depuis trading-shared-types 0.36.0, un
+ * côté porte directement sa liste, et le drapeau `enabled` du groupe — que le
+ * bot ignorait d'ailleurs — a disparu avec lui. Chaque entrée garde le sien
+ * par `carried`.
  */
-export function toProtectiveStrategy(
+export function toProtectiveEntries(
   values: readonly ProtectiveEntryFormValue[],
-  previous?: ProtectiveOrderStrategy,
-): ProtectiveOrderStrategy {
-  return { ...previous, entries: values.map(toProtectiveEntry) };
+): ProtectiveOrderEntry[] {
+  return values.map(toProtectiveEntry);
 }

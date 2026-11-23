@@ -138,7 +138,9 @@ describe('StrategyBuilderModalComponent save flow', () => {
 
     expect(validated[0].shortname).toBe('advanced-rules');
     expect(validated[0].name).toBe('Breakout');
-    expect(validated[0].rules).toEqual({ long: { entry: filledGroup } });
+    // Forme par côté (0.36.0) : les règles deviennent les signaux, activés.
+    expect(validated[0].long).toEqual({ signals: { enabled: true, entry: filledGroup } });
+    expect(validated[0].exitBehavior).toBe('STRATEGY_SIGNAL');
   });
 
   it('keeps the modal open and surfaces the issues when the bot disagrees', async () => {
@@ -147,7 +149,7 @@ describe('StrategyBuilderModalComponent save flow', () => {
       issues: [
         {
           code: 'MISSING_SUBFIELD',
-          path: 'strategy.rules.long.entry.conditions[0].left',
+          path: 'strategy.long.signals.entry.conditions[0].left',
           message: 'Indicator "adx" requires an explicit subField.',
         },
       ],

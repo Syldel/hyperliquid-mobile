@@ -10,28 +10,31 @@ import {
  * des types partagés 0.34.0 — la fonction derrière `POST /exchanges/strategies/validate` — pour les deux stratégies de
  * `rabby_01` relevées le 2026-11-14. La première est à l'ancien format (12 anomalies, les trois premières recopiées) ;
  * la seconde, sans protections, est acceptée.
+ *
+ * Remesurées le 2026-11-23 avec les types partagés 0.36.0, la même entrée posée côté long (`long.protective`) : seul
+ * le chemin change (`strategy.long.protective[0]` au lieu de `strategy.protective.entries[0]`), messages compris.
  */
 const MISSING_ANCHOR: PublicStrategyValidationIssue = {
   code: 'MISSING_ANCHOR',
-  path: 'strategy.protective.entries[0].anchor',
+  path: 'strategy.long.protective[0].anchor',
   message:
-    'Missing anchor at strategy.protective.entries[0].anchor. An order has to say where it sits: MARKET, ENTRY, EXPRESSION.',
+    'Missing anchor at strategy.long.protective[0].anchor. An order has to say where it sits: MARKET, ENTRY, EXPRESSION.',
   allowed: ['MARKET', 'ENTRY', 'EXPRESSION'],
 };
 
 const MISSING_DISTANCE: PublicStrategyValidationIssue = {
   code: 'MISSING_DISTANCE',
-  path: 'strategy.protective.entries[0].distance',
+  path: 'strategy.long.protective[0].distance',
   message:
-    'Missing distance at strategy.protective.entries[0].distance. An order has to say how far from its anchor it sits: ATR, PERCENT.',
+    'Missing distance at strategy.long.protective[0].distance. An order has to say how far from its anchor it sits: ATR, PERCENT.',
   allowed: ['ATR', 'PERCENT'],
 };
 
 const RETIRED_ATR: PublicStrategyValidationIssue = {
   code: 'RETIRED_ATR_MULTIPLIER',
-  path: 'strategy.protective.entries[0].atrMultiplier',
+  path: 'strategy.long.protective[0].atrMultiplier',
   message:
-    '"atrMultiplier" was replaced by "distance" at strategy.protective.entries[0]. It was the only unit there was, which left no way to express a percentage stop. Translate it explicitly: atrMultiplier 1.5 becomes distance { unit: "ATR", value: 1.5 }.',
+    '"atrMultiplier" was replaced by "distance" at strategy.long.protective[0]. It was the only unit there was, which left no way to express a percentage stop. Translate it explicitly: atrMultiplier 1.5 becomes distance { unit: "ATR", value: 1.5 }.',
   allowed: ['ATR', 'PERCENT'],
 };
 
@@ -94,7 +97,7 @@ describe('refusalConcernsProtections', () => {
   it('leaves a refusal of the rules to the pair form', () => {
     expect(
       refusalConcernsProtections([
-        { ...MISSING_ANCHOR, path: 'strategy.rules.long.entry.children[0]' },
+        { ...MISSING_ANCHOR, path: 'strategy.long.signals.entry.children[0]' },
       ]),
     ).toBe(false);
   });

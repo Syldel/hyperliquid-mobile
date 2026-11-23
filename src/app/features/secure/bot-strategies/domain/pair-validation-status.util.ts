@@ -73,7 +73,7 @@ export function refusalSummary(issues: readonly PublicStrategyValidationIssue[])
 
 /**
  * `true` si au moins une anomalie porte sur les protections : la correction se fait alors dans la modale des
- * protections, pas dans celle de la paire. Lu sur le chemin que rend le bot (`….protective.entries[0].anchor`).
+ * protections, pas dans celle de la paire. Lu sur le chemin que rend le bot (`strategy.long.protective[0].anchor` depuis 0.36.0).
  */
 export function refusalConcernsProtections(
   issues: readonly PublicStrategyValidationIssue[],

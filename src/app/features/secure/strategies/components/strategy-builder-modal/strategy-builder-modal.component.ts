@@ -200,7 +200,12 @@ export class StrategyBuilderModalComponent implements OnInit {
       }
 
       try {
-        const result = await firstValueFrom(this.bot.validateStrategy(toExchangeStrategy(saved)));
+        // Le comportement de sortie par défaut du bot : un document de la
+        // bibliothèque n'en porte pas encore, et seules ses règles sont jugées
+        // ici. La paire choisit le sien (`TradingPairModalComponent`).
+        const result = await firstValueFrom(
+          this.bot.validateStrategy(toExchangeStrategy(saved, 'STRATEGY_SIGNAL')),
+        );
 
         if (result.valid) {
           await this.modalCtrl.dismiss(saved, 'confirm');
@@ -224,7 +229,7 @@ export class StrategyBuilderModalComponent implements OnInit {
   /**
    * Chemin de l'anomalie dans le vocabulaire de l'éditeur.
    *
-   * Le serveur situe depuis la stratégie entière (`strategy.rules.long…`) ;
+   * Le serveur situe depuis la stratégie entière (`strategy.long.signals…`) ;
    * l'afficher tel quel montrerait à l'utilisateur une racine qui n'existe pas
    * dans ce qu'il édite. Une anomalie hors de l'arbre garde son chemin d'origine
    * — mieux vaut une racine inattendue qu'un chemin muet.

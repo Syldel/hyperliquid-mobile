@@ -27,13 +27,20 @@ import { MenuBasePage } from '@shared/components/base-page/menu-base-page';
 import { extractErrorMessage } from '@utils/hl-error.utils';
 import { RefreshableLayoutComponent } from '@shared/components/refreshable-layout/refreshable-layout.component';
 import { hlPerpDexOf } from '@syldel/hl-shared-types';
-import { ExternalUser, IExchange, ProtectiveOrderEntry } from '@syldel/trading-shared-types';
+import {
+  ExternalUser,
+  IExchange,
+  isLegacyPair,
+  ProtectiveOrderEntry,
+  StrategySideKey,
+} from '@syldel/trading-shared-types';
 import { addIcons } from 'ionicons';
 import {
   addOutline,
   alertCircleOutline,
   pencilOutline,
   shieldCheckmarkOutline,
+  swapHorizontalOutline,
   trashOutline,
   trendingDownOutline,
   trendingUpOutline,
@@ -47,6 +54,17 @@ import {
   TradingPairModalComponent,
   TradingPairModalResult,
 } from './components/trading-pair-modal/trading-pair-modal.component';
+import {
+  LegacyMigrationModalComponent,
+  LegacyMigrationResult,
+} from './components/legacy-migration-modal/legacy-migration-modal.component';
+import {
+  protectionSummary,
+  SIDE_KEYS,
+  SIDE_LABELS,
+  sideSignalsActive,
+  type ProtectionSummaryRow,
+} from './domain/strategy-sides.util';
 import {
   dexesToLoad,
   dexLabel,
@@ -122,6 +140,7 @@ export class BotStrategiesPage extends MenuBasePage {
       pencilOutline,
       trashOutline,
       shieldCheckmarkOutline,
+      swapHorizontalOutline,
       trendingUpOutline,
       trendingDownOutline,
     });
@@ -186,6 +205,8 @@ export class BotStrategiesPage extends MenuBasePage {
    */
   notRunnable(exchangeKey: string, pair: TradingPair): boolean {
     return (
+      // Certain sans le bot : la forme d'avant 0.36.0 est refusée telle quelle.
+      this.isLegacy(pair) ||
       isKnownUnexecutableMarket(this.marketStatus(pair)) ||
       isKnownUnexecutable(this.strategyStatus(exchangeKey, pair)) ||
       this.validationStatus(exchangeKey, pair).kind === 'refused'
@@ -338,6 +359,12 @@ export class BotStrategiesPage extends MenuBasePage {
    */
   fixPair(exchangeKey: string, pair: TradingPair, event: Event): void {
     event.stopPropagation();
+    // Une paire de l'ancienne forme se migre d'abord : ses autres refus
+    // éventuels se liront sur la forme que le bot sait lire.
+    if (this.isLegacy(pair)) {
+      void this.openMigration(exchangeKey, pair);
+      return;
+    }
     // Une stratégie refusée pour ses protections se corrige dans leur modale ; tout le reste — marché, stratégie
     // inconnue, règles refusées — dans celle de la paire. Un marché ou une stratégie inexécutable prime : sans eux, les
     // protections ne servent à rien.
@@ -368,6 +395,10 @@ export class BotStrategiesPage extends MenuBasePage {
   }
 
   async openEditModal(exchangeKey: string, pair: TradingPair): Promise<void> {
+    // La modale ne sait reconduire latents et protections que côté par côté :
+    // ouverte sur l'ancienne forme, elle les perdrait. Migrer d'abord.
+    if (this.isLegacy(pair)) return this.openMigration(exchangeKey, pair);
+
     const modal = await this.modalCtrl.create({
       component: TradingPairModalComponent,
       componentProps: {
@@ -439,6 +470,8 @@ export class BotStrategiesPage extends MenuBasePage {
   // ------------------------------------------------------------------ //
 
   async openProtectiveStrategyModal(exchangeKey: string, pair: TradingPair): Promise<void> {
+    if (this.isLegacy(pair)) return this.openMigration(exchangeKey, pair);
+
     const modal = await this.modalCtrl.create({
       component: ProtectiveModalComponent,
       componentProps: {
@@ -479,8 +512,55 @@ export class BotStrategiesPage extends MenuBasePage {
     return singleLine ? [tp.concat(sl)] : [tp, sl].filter((g) => g.length);
   }
 
-  protectiveEntries(pair: TradingPair): ProtectiveOrderEntry[] {
-    return pair.strategy?.protective?.entries ?? [];
+  /** Les protections de la paire, une ligne par côté — une seule si les deux sont identiques. */
+  protectionRows(pair: TradingPair): ProtectionSummaryRow[] {
+    return protectionSummary(pair.strategy);
+  }
+
+  /**
+   * « Long », « Short », ou « Both » pour une ligne qui vaut pour les deux.
+   * « Long · Short » renvoyait le SL à la ligne à 360 px (mesuré le 2026-11-23).
+   */
+  sidesLabel(sides: readonly StrategySideKey[]): string {
+    return sides.length > 1 ? 'Both' : SIDE_LABELS[sides[0]];
+  }
+
+  /**
+   * L'état des règles de chaque côté qui en porte, pour la liste : un côté
+   * éteint n'entre plus et ne fait plus sortir sa position, et ça doit se voir
+   * sans ouvrir la paire. `[]` pour une stratégie sans règles.
+   */
+  signalStates(pair: TradingPair): { label: string; active: boolean }[] {
+    return SIDE_KEYS.filter((side) => pair.strategy?.[side]?.signals).map((side) => ({
+      label: SIDE_LABELS[side],
+      active: sideSignalsActive(pair.strategy, side),
+    }));
+  }
+
+  // ------------------------------------------------------------------ //
+  //  The pre-0.36.0 shape
+  // ------------------------------------------------------------------ //
+
+  /** La paire est-elle encore écrite dans la forme d'avant 0.36.0 ? Le bot la refuse. */
+  isLegacy(pair: TradingPair): boolean {
+    return isLegacyPair(pair);
+  }
+
+  /**
+   * Montre ce que la migration changerait, et ne l'écrit qu'une fois acceptée,
+   * par l'enregistrement de toute modification. Voir `LegacyMigrationModalComponent`.
+   */
+  async openMigration(exchangeKey: string, pair: TradingPair): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: LegacyMigrationModalComponent,
+      componentProps: { pair: () => pair },
+      breakpoints: [0, 1],
+      initialBreakpoint: 1,
+    });
+    await modal.present();
+
+    const { data, role } = await modal.onDidDismiss<LegacyMigrationResult>();
+    if (role === 'confirm' && data) this.applyEdit({ exchangeKey, pair: data.pair }, pair.name);
   }
 
   // ------------------------------------------------------------------ //
