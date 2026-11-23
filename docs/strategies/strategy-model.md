@@ -50,10 +50,11 @@ exercé. À l'inverse, une entrée latente porte un `side` explicite.
    (`rsi > 70` devient `rsi < 30`, `adx > 25` reste `adx > 25`, `bb.lower` devient `bb.upper`), et le calcul
    automatique d'un côté depuis l'autre coûtait plus qu'il n'apportait. Chaque côté s'écrit.
 5. **Une stratégie appartient à un compte utilisateur**, pas à un appareil.
-6. **La marketplace, phase 1** : des stratégies publiées par les administrateurs, avec un nom et une description,
-   **sans résultat de backtest**. L'utilisateur voit ses stratégies et celles de la marketplace, peut importer une
-   stratégie publiée et la modifier, mais ne peut pas soumettre la sienne. Juger qu'une stratégie mérite d'être publiée
-   reste une décision humaine.
+6. **La marketplace, phase 1** : des stratégies publiées avec un nom et une description, **sans résultat de
+   backtest**. L'utilisateur voit ses stratégies et celles de la marketplace, peut importer une stratégie publiée et la
+   modifier. **Publier est un droit**, porté en phase 1 par le seul rôle `admin` (décidé le 2026-11-23) : le
+   développeur publie lui-même, depuis l'app, et un utilisateur sans ce rôle ne publie pas. Juger qu'une stratégie
+   mérite d'être publiée reste une décision humaine. Voir [Publier : un rôle et des droits](#publier--un-rôle-et-des-droits).
 7. **Le trailing stop natif d'Hyperliquid reste hors des protections du bot** : non prioritaire, pas exclu.
 8. **Une position ouverte par un latent reste nue jusqu'au passage suivant**, risque accepté le 2026-11-22. Voir
    `nest-trading-bot/docs/known-gaps.md`, « Une position ouverte par un ordre latent reste nue jusqu'au passage
@@ -73,7 +74,8 @@ C'est ce partage qui décide où va chaque champ. `exitBehavior` est une règle 
 stratégie, donc ce qu'un backtest en rapporte, et il la suit. L'intervalle est un contexte d'application : la même
 stratégie peut s'essayer en 15m comme en 4h, et c'est voulu (décidé le 2026-11-23, plutôt que d'en faire une seule
 source déclarée par la stratégie). Une même règle n'a pourtant pas le même sens d'un intervalle à l'autre :
-`ema(200)` couvre environ 8 jours en 1h et 33 en 4h. C'est pourquoi un résultat de backtest, le jour où il sera stocké, nommera son intervalle.
+`ema(200)` couvre environ 8 jours en 1h et 33 en 4h. C'est pourquoi un résultat de backtest, le jour où il sera
+stocké, nommera son intervalle.
 
 ## La forme proposée
 
@@ -82,8 +84,8 @@ interface StrategyDefinition {
   // Identité
   id: string;
   version: number; // croît à chaque enregistrement ; une version publiée ne change plus
-  owner: { kind: 'user'; userId: string } | { kind: 'platform' };
-  forkedFrom?: { id: string; version: number }; // l'origine d'une copie importée
+  ownerId: string; // toujours un utilisateur, y compris pour une stratégie publiée
+  forkedFrom?: { id: string; version: number }; // la version publiée dont une copie importée est issue
   name: string;
   description?: string;
   schemaVersion: number;
@@ -107,7 +109,6 @@ type IExchangePair = {
   ratio: number; // la taille reste à la paire : c'est le capital de l'utilisateur
   enabled?: boolean;
   interval: ChartInterval; // l'intervalle reste à la paire, librement choisi
-
   strategy: StrategyDefinition; // une copie figée, qui porte sa propre identité
 };
 ```
@@ -210,8 +211,24 @@ fenêtre, un palier de frais et une version du bot. La marketplace de phase 1 n'
 
 ## Propriété, stockage et marketplace
 
-**La bibliothèque passe sur le compte**, donc sur un serveur. `nest-mongo-user` est le candidat naturel : il tient déjà
-le compte, son authentification et sa configuration de trading.
+**La bibliothèque passe sur le compte, dans un module `strategies` de `nest-mongo-user`** (décidé le 2026-11-23).
+
+C'est le seul service qui ait une base de données : ni le bot ni le gateway n'en ont. Et il a déjà dépassé
+l'authentification seule : il tient `tradingSettings` (la configuration des paires) et les données publiques de l'agent
+qui signe. Il est de fait le **service du compte**, et les stratégies, puis les watchlists, sont des données du compte.
+
+| option écartée     | pourquoi                                                                                                                                                             |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| un nouveau service | la séparation la plus nette, mais un service de plus à déployer et à maintenir seul (Dokku, secrets, CORS, versions de Node)                                         |
+| le bot             | il possède le catalogue et la validation, mais n'a pas de base, et mettre du stockage dans le processus qui passe les ordres ajoute du risque là où il coûte le plus |
+
+**Un module délimité, pour pouvoir l'extraire un jour sans réécriture** : ses propres collections (`strategies` et les
+versions publiées, `watchlists` plus tard), aucun champ ajouté au document `User` hormis `roles`, et aucune dépendance
+vers le code des utilisateurs en dehors de l'authentification.
+
+Le webhook de `nest-mongo-user` ne surveille que la collection `users` (`mongo-watcher.service.ts`) : enregistrer une
+stratégie dans la bibliothèque ne resynchronise donc ni le bot ni le gateway, et c'est voulu. Le bot n'exécute que la
+copie rangée dans la paire, qui vit, elle, dans `tradingSettings`.
 
 ⚠️ **Elle ne peut pas rejoindre `tradingSettings`.** Ce champ est un objet non typé (`Record<string, unknown>`), écrit en
 bloc par `PATCH /auth/strategy`, et refusé au-delà de **10 000 caractères** de JSON (`users.service.ts`,
@@ -219,9 +236,32 @@ bloc par `PATCH /auth/strategy`, et refusé au-delà de **10 000 caractères** d
 les paires vont grossir avec leurs latents et leurs protections par côté : **à mesurer** contre cette limite avant la
 migration.
 
-**Les versions.** Chaque enregistrement crée une version. Une version publiée sur la marketplace ne change plus.
-Importer une stratégie publiée crée une copie sous le compte, avec `forkedFrom` ; une nouvelle version publiée ne
-modifie pas cette copie.
+**Les versions.** Chaque enregistrement crée une version. Publier **copie** la version courante dans un enregistrement
+figé (la stratégie, sa version, quand, par qui) ; la stratégie reste celle de son propriétaire, qui peut continuer à la
+modifier sans toucher à ce qui est publié. La marketplace est l'ensemble de ces enregistrements, et dépublier en retire
+un sans l'effacer. Importer une version publiée crée une copie sous le compte de l'utilisateur, avec `forkedFrom` ; une
+nouvelle version publiée ne modifie pas cette copie.
+
+### Publier : un rôle et des droits
+
+Décidé le 2026-11-23. Ouvrir la publication à tous pour la refermer le jour où d'autres utilisateurs arriveraient
+changerait un comportement en cours de route ; un rôle donne le même résultat aujourd'hui, et rien à changer demain.
+
+- **Un champ `roles` sur l'utilisateur**, une liste vide par défaut, écrite **par un script** de `nest-mongo-user`, comme
+  `scripts/set-agent-key.ts` pour la clé de l'agent, et jamais par une route.
+- **Les droits de chaque rôle sont écrits dans le code**, pas en base : `admin → ['strategy:publish',
+'strategy:unpublish']`. Une route se protège par **droit**, pas par rôle : ajouter un rôle ou un droit ne touche pas
+  aux routes. Les droits en base seraient prématurés.
+- **Refusé par défaut, décidé par le serveur.** `/auth/me` renvoie les droits de l'utilisateur pour que l'app n'affiche
+  « Publish » qu'à bon escient, mais c'est le verdict du serveur qui fait foi.
+- ⚠️ **Le rôle se lit en base à chaque requête protégée, jamais dans le jeton.** `JWT_USER_SECRET` est partagé avec le
+  gateway et le bot, et le bot **signe lui-même** des jetons utilisateur pour appeler le gateway
+  (`nest-mongo-user/docs/service-tokens.md`) : un rôle écrit dans le jeton pourrait être fabriqué par un autre service.
+  La lecture en base fait aussi qu'un rôle retiré cesse d'agir immédiatement, sans attendre l'expiration du jeton. Son
+  coût : une lecture, sur les seules routes de publication.
+
+Le jour où un utilisateur pourra publier, il suffira de lui accorder le droit : ni la forme des données ni les routes ne
+changent.
 
 **La synchronisation**, rendue nécessaire par le modèle de session : on construit et on backteste aujourd'hui sans jeton,
 seule l'adresse du wallet étant mémorisée, alors que `nest-mongo-user` exige une authentification.
@@ -272,7 +312,8 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
 3. **Le backtest du bloc** : latents limite et protections.
 4. **Le builder** : éditer le bloc complet, côté par côté. Les protections se règlent aujourd'hui dans la modale de Bot
    Strategies ; ses composants se réutilisent plutôt qu'ils ne se dupliquent.
-5. **La bibliothèque sur le compte**, puis la marketplace en lecture et en import.
+5. **La bibliothèque sur le compte** (le module `strategies` de `nest-mongo-user` et sa synchronisation), puis le rôle
+   `admin` et ses droits, puis la marketplace : publier, lire, importer.
 6. **L'outil d'aide au placement des SL, TP et trailing stops** (une échelle de niveaux calculée par le bot).
 
 Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`.
