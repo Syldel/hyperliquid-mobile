@@ -1,0 +1,252 @@
+# Le modèle de stratégie : un bloc, rangé par côté
+
+**Statut : décision rédigée le 2026-11-23, à relire. Rien n'est implémenté.** Les principes de la section
+[Ce qui est décidé](#ce-qui-est-décidé) ont été arrêtés avec le développeur les 2026-11-22 et 2026-11-23 ; la forme et
+les points marqués « à trancher » sont des propositions. Le chantier traverse quatre dépôts : `trading-shared-types`
+(les types et la validation), `nest-trading-bot` (l'exécution et le backtest), `nest-mongo-user` (le stockage) et
+cette application.
+
+---
+
+## Pourquoi changer
+
+**L'unité qu'on backteste, qu'on choisit et qu'on partagera est la stratégie.** Tout ce qui change ses résultats doit
+donc en faire partie : un ordre latent ouvre des positions, une protection les ferme, `exitBehavior` retient ou laisse
+passer une sortie. Une stratégie qui n'emporte que ses règles fait lire un chiffre qui décrit autre chose que ce qui
+tourne.
+
+**Aujourd'hui, les trois morceaux ne sont pas rangés au même endroit.**
+
+| où                                  | ce que porte la stratégie                                                |
+| ----------------------------------- | ------------------------------------------------------------------------ |
+| le bot, `IExchangeStrategy`         | `rules`, `settings`, `latent`, `protective` — le bloc existe déjà        |
+| la paire, `IExchangePair`           | `exitBehavior` et `interval`, à côté de la stratégie                     |
+| l'app, `StrategyDocument`           | `rules` seulement : la bibliothèque, l'import/export et le backtest      |
+| la doc de l'app, [overview.md][ovw] | « `latent` et `protective` appartiennent à la paire et sont reconduits » |
+
+C'est cette dernière règle que la décision renverse : changer de stratégie sur une paire changera ses protections, et
+c'est voulu, puisqu'elles auront été éprouvées ensemble.
+
+**Une protection n'a pas de côté, et c'est un défaut.** `ProtectiveOrderEntry` sert au long comme au short ; seul le sens
+de l'écart s'inverse (`protective-plan.ts`, `sitsAbovePrice`, dans le bot). Avec une ancre `ENTRY` ou `MARKET`, c'est
+juste. Avec une ancre directionnelle, c'est faux pour un côté : un stop ancré sur `bb(20,2).lower` protège un long, et
+se poserait pour un short à `bb.lower + écart`, vraisemblablement sous le prix. Lu dans le code le 2026-11-22, pas
+exercé. À l'inverse, une entrée latente porte un `side` explicite.
+
+**Et la stratégie va changer de propriétaire.** Elle appartiendra à un compte, et une marketplace en publiera.
+
+[ovw]: overview.md
+
+---
+
+## Ce qui est décidé
+
+1. **La stratégie est un bloc complet** : règles de signal, entrées latentes, protections, comportement de sortie.
+2. **Elle est rangée par côté.** Chaque côté porte ses règles, ses latents et ses protections.
+3. **Les règles de signal s'activent et se désactivent par côté.** Les deux désactivées, une stratégie reste valide si
+   ses latents et ses protections suffisent à agir. Ce cas sera backtesté plus tard.
+4. **Pas de miroir long / short**, abandonné le 2026-11-22. Inverser une règle n'est pas inverser son opérateur
+   (`rsi > 70` devient `rsi < 30`, `adx > 25` reste `adx > 25`, `bb.lower` devient `bb.upper`), et le calcul
+   automatique d'un côté depuis l'autre coûtait plus qu'il n'apportait. Chaque côté s'écrit.
+5. **Une stratégie appartient à un compte utilisateur**, pas à un appareil.
+6. **La marketplace, phase 1** : des stratégies publiées par les administrateurs, avec un nom et une description,
+   **sans résultat de backtest**. L'utilisateur voit ses stratégies et celles de la marketplace, peut importer une
+   stratégie publiée et la modifier, mais ne peut pas soumettre la sienne. Juger qu'une stratégie mérite d'être publiée
+   reste une décision humaine.
+7. **Le trailing stop natif d'Hyperliquid reste hors des protections du bot** : non prioritaire, pas exclu.
+8. **Une position ouverte par un latent reste nue jusqu'au passage suivant**, risque accepté le 2026-11-22. Voir
+   `nest-trading-bot/docs/known-gaps.md`, « Une position ouverte par un ordre latent reste nue jusqu'au passage
+   suivant ».
+
+---
+
+## La forme proposée
+
+```ts
+interface StrategyDefinition {
+  // Identité
+  id: string;
+  version: number; // croît à chaque enregistrement ; une version publiée ne change plus
+  owner: { kind: 'user'; userId: string } | { kind: 'platform' };
+  forkedFrom?: { id: string; version: number }; // l'origine d'une copie importée
+  name: string;
+  description?: string;
+  schemaVersion: number;
+
+  // Exécution
+  shortname: string; // 'advanced-rules', ou une stratégie codée en dur du catalogue
+  interval: ChartInterval; // l'intervalle pour lequel elle est écrite
+  exitBehavior: ExitBehavior;
+  settings?: StrategySettings;
+  long?: StrategySide;
+  short?: StrategySide;
+}
+
+interface StrategySide {
+  signals?: { enabled: boolean; entry: LogicalGroup; exit?: LogicalGroup };
+  latent?: LatentOrderEntry[]; // sans `side` : le côté le dit
+  protective?: ProtectiveOrderEntry[]; // ancres de ce côté
+}
+
+type IExchangePair = {
+  name: string;
+  ratio: number; // la taille reste à la paire : c'est le capital de l'utilisateur
+  enabled?: boolean;
+  strategy: StrategyDefinition; // une copie figée, qui porte sa propre identité
+};
+```
+
+Ce que cette forme dit, point par point :
+
+- **La paire garde une copie, pas une référence**, comme aujourd'hui : éditer une stratégie de la bibliothèque ne change
+  pas en silence ce qu'un bot exécute. Mais la copie porte désormais `id` et `version`, donc la paire sait de quelle
+  version elle vient.
+- **`exitBehavior` et `interval` quittent la paire.** Le premier change les sorties ; le second, la validité d'un
+  résultat.
+- **`shortname` est gardé tel quel** : le bot aiguille dessus (`getHyperliquidStrategyData`), et le renommer ne
+  rapporterait rien.
+- **Les enveloppes `latent.enabled` et `protective.enabled` disparaissent.** Le drapeau de chaque entrée suffit, et les
+  enveloppes en faisaient deux à garder cohérents. Côté protections, le bot ignore d'ailleurs les deux aujourd'hui
+  (`known-gaps.md`, « Les protections ignorent leurs drapeaux `enabled` ») — un trou à fermer avec ce chantier ; côté
+  latents, il les lit (`hl-protection.service.ts`).
+- **`settings` reste global** : il sert surtout aux stratégies codées en dur.
+
+---
+
+## Ce que « désactivé » veut dire
+
+C'est le point où une erreur coûte de l'argent. **Aujourd'hui, l'absence de signal actif fait sortir la position** :
+`judgeExit` sort dès que `!signal.long.shouldBeActive` (`perp-decision.ts`), et avec `exitBehavior` à
+`STRATEGY_SIGNAL`, une stratégie sans règle fermerait au passage suivant une position ouverte par un latent ou à la
+main. Le modèle doit donc distinguer deux états qui se ressemblent, et un test doit le figer.
+
+| état d'un côté                            | entrée sur signal | sortie sur signal             | latents | protections |
+| ----------------------------------------- | ----------------- | ----------------------------- | ------- | ----------- |
+| règles actives, signal présent            | oui               | —                             | oui     | oui         |
+| règles actives, plus de signal            | non               | **oui**, selon `exitBehavior` | oui     | oui         |
+| règles **désactivées** (`enabled: false`) | non               | **non, jamais**               | oui     | oui         |
+| côté **absent**                           | non               | non                           | non     | non         |
+
+Et pour la stratégie entière :
+
+| contenu, règles désactivées des deux côtés | ce que c'est                                               | backtest                                 |
+| ------------------------------------------ | ---------------------------------------------------------- | ---------------------------------------- |
+| latents et protections                     | une stratégie d'entrées latentes                           | oui, entrées venues des latents          |
+| protections seules                         | une **garde** : elle protège une position ouverte ailleurs | **rien à backtester**, et l'écran le dit |
+| rien qui puisse agir                       | une configuration vide                                     | **refusée** à la validation              |
+
+La garde envisagée le 2026-11-22 n'est donc plus un concept à part : c'est une stratégie de protections seules.
+
+**Un côté absent face à une position de ce côté** (un short ouvert à la main sur une paire dont la stratégie n'a pas de
+côté short) : aucune protection ne s'applique. Le bot doit le dire par le verdict `unprotected` existant
+(`domain/protection-outcome.ts`), pas le taire.
+
+**À trancher : ce que la garde fait des ordres manuels quand la position est à plat.** Aujourd'hui, une paire sans
+latent purge **tous** les ordres limite, stop et take-profit de son marché quand elle est à plat
+(`hl-protection.service.ts`, branche « à plat »), ceux posés depuis l'app compris. Pour une stratégie qui ne fait que
+protéger, effacer les ordres de l'utilisateur surprendrait. Les ordres du bot n'ont pas de `cloid`, donc il ne sait pas
+aujourd'hui distinguer les siens.
+
+---
+
+## Le backtest du bloc
+
+La simulation suit le bloc entier, et non plus les seules règles :
+
+- **les règles de signal**, comme aujourd'hui (`buildBacktestReport`, remplissage à la clôture) ;
+- **les entrées latentes limite**. Les latents à déclencheur sont **refusés**, au backtest comme à la validation, tant
+  qu'ils ne peuvent rien ouvrir en réel (`known-gaps.md`, « Une entrée latente à déclencheur ne peut rien ouvrir »). Un
+  limite n'est rempli que si le prix **traverse** sa limite : être touché ne veut pas dire être servi ;
+- **les protections**, calculées par le même `planProtections` que l'exécution réelle, jamais par une copie ;
+- **les protections d'une position ouverte par un latent s'activent au passage suivant**, pas à la bougie du
+  remplissage, tant que la fenêtre décrite dans `known-gaps.md` existe.
+
+**Dans une bougie, l'ordre des événements est inconnu.** La convention suivie est celle de Freqtrade
+(`docs/backtesting.md`, « Assumptions made by backtesting », lue en brut le 2026-11-22) : « Low happens before high for
+stoploss, protecting capital first », et le stop est évalué avant le take-profit. Leur option `--timeframe-detail`
+rejoue une bougie ambiguë sur des bougies plus fines ; ici, elle est bornée par Hyperliquid, qui ne sert que « the most
+recent 5000 candles » (soit environ 3,5 jours en 1m, 17 en 5m, 52 en 15m). **Le rapport compte les trades tranchés par
+la convention**, pour qu'aucune décision prise par défaut ne passe pour une mesure.
+
+⚠️ Un stop simulé remplit à son prix, sans glissement. C'est optimiste, et précisément là où les stops se déclenchent en
+cascade (Osler, _Stop-loss orders and price cascades in currency markets_, Fed de New York, 2002). La note des limites
+doit le dire.
+
+**Les résultats ne font pas partie de la stratégie.** Un résultat désigne une version, une paire, un intervalle, une
+fenêtre, un palier de frais et une version du bot. La marketplace de phase 1 n'en affiche aucun, et ne doit pas écrire
+« validée » ou « testée » sur une stratégie publiée.
+
+---
+
+## Propriété, stockage et marketplace
+
+**La bibliothèque passe sur le compte**, donc sur un serveur. `nest-mongo-user` est le candidat naturel : il tient déjà
+le compte, son authentification et sa configuration de trading.
+
+⚠️ **Elle ne peut pas rejoindre `tradingSettings`.** Ce champ est un objet non typé (`Record<string, unknown>`), écrit en
+bloc par `PATCH /auth/strategy`, et refusé au-delà de **10 000 caractères** de JSON (`users.service.ts`,
+`updateStrategy`). Une bibliothèque y tiendrait mal ; il lui faut sa propre collection, typée. Et les copies portées par
+les paires vont grossir avec leurs latents et leurs protections par côté : **à mesurer** contre cette limite avant la
+migration.
+
+**Les versions.** Chaque enregistrement crée une version. Une version publiée sur la marketplace ne change plus.
+Importer une stratégie publiée crée une copie sous le compte, avec `forkedFrom` ; une nouvelle version publiée ne
+modifie pas cette copie.
+
+**La synchronisation**, rendue nécessaire par le modèle de session : on construit et on backteste aujourd'hui sans jeton,
+seule l'adresse du wallet étant mémorisée, alors que `nest-mongo-user` exige une authentification.
+
+1. le serveur fait autorité quand l'utilisateur est authentifié, le stockage local sinon — jamais les deux en silence ;
+2. à la première connexion, la bibliothèque locale rejoint le compte de façon **explicite**, avec la sémantique de
+   l'import existant (« déjà là », ou copie sous un nouvel `id`, annoncée) ;
+3. chaque document porte sa version, et le serveur refuse une écriture périmée : l'app montre le conflit au lieu
+   d'écraser ;
+4. une écriture faite sans jeton reste locale, marquée visiblement comme non synchronisée ;
+5. la bibliothèque locale est rangée par wallet, le serveur par compte : la correspondance est à établir.
+
+Le même mécanisme servira plus tard aux watchlists : il se construit une fois, pour deux collections.
+
+**À trancher : qui valide une stratégie à l'enregistrement.** `nest-mongo-user` ne connaît pas le catalogue, qui
+appartient au bot (`POST /exchanges/strategies/validate`). Le bot revalide de toute façon à l'exécution.
+
+---
+
+## La migration
+
+Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
+
+- **Les paires enregistrées** : `rules.long` et `rules.short` deviennent `long.signals` et `short.signals`, activés ;
+  chaque entrée latente rejoint le côté de son `side` ; `exitBehavior` et `interval` passent dans la stratégie.
+- **Les protections sont recopiées dans les deux côtés**, à l'identique. Le comportement est ainsi préservé
+  exactement — y compris le défaut d'ancre décrit plus haut, qu'un avis de validation devra signaler sur une ancre
+  directionnelle plutôt que la migration ne le corrige en devinant.
+- **La bibliothèque locale** (`StrategyDocument`, `schemaVersion` 1) est migrée vers la nouvelle forme, puis rejoint le
+  compte à la première connexion.
+- Un document de l'ancienne forme qui arriverait après la migration (un import JSON, par exemple) est migré
+  explicitement ou refusé avec un message, comme `atrMultiplier` l'a été pour `distance`.
+
+---
+
+## L'ordre de réalisation
+
+1. **Ce modèle**, dans les types partagés, avec sa validation et sa migration : tout le reste s'appuie dessus.
+2. **Que le bot fasse ce que le modèle promet** : respecter les drapeaux `enabled` ; refuser les latents à déclencheur ;
+   distinguer « règles désactivées » de « plus de signal ».
+3. **Le backtest du bloc** : latents limite et protections.
+4. **Le builder** : éditer le bloc complet, côté par côté. Les protections se règlent aujourd'hui dans la modale de Bot
+   Strategies ; ses composants se réutilisent plutôt qu'ils ne se dupliquent.
+5. **La bibliothèque sur le compte**, puis la marketplace en lecture et en import.
+6. **L'outil d'aide au placement des SL, TP et trailing stops** (une échelle de niveaux calculée par le bot).
+
+---
+
+## Questions ouvertes
+
+- **L'intervalle** : la stratégie le déclare ; la paire doit-elle s'y conformer (une seule source, refus sinon), ou
+  peut-elle en choisir un autre au risque d'exécuter ce qui n'a pas été éprouvé ?
+- **`oracle-flow-reversion`**, seule stratégie codée en dur encore servie : elle décide sur des relevés et non sur des
+  bougies, donc ne se backteste pas. La garder dans ce modèle, ou la retirer ?
+- **La forme de `version`** : un entier qui croît, ou une empreinte du contenu, qui dirait aussi si deux copies sont
+  identiques.
+- **Les ordres manuels à plat** sous une garde, voir plus haut.
+- **La validation à l'enregistrement**, voir plus haut.

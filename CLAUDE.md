@@ -251,17 +251,18 @@ plus. Si un diff de fins de ligne réapparaît, vérifier `git config core.autoc
 
 ## Documentation
 
-| Fichier                                                              | Contenu                                              |
-| -------------------------------------------------------------------- | ---------------------------------------------------- |
-| [docs/ecosystem.md](docs/ecosystem.md)                               | les dépôts, qui possède quoi, la règle du catalogue  |
-| [docs/strategies/overview.md](docs/strategies/overview.md)           | le rule-builder de bout en bout                      |
-| [docs/strategies/rule-model.md](docs/strategies/rule-model.md)       | l'arbre de règles, les chemins, les anomalies        |
-| [docs/watchlist/chart-overlays.md](docs/watchlist/chart-overlays.md) | les couches du chart et les règles de pane           |
-| [docs/conventions.md](docs/conventions.md)                           | exigence, usages, tests, pièges d'outillage          |
-| [docs/angular.md](docs/angular.md)                                   | quelle primitive choisir, et l'état réel du dépôt    |
-| [docs/theming.md](docs/theming.md)                                   | les deux thèmes, les paliers, les contrastes mesurés |
-| [docs/market-orders.md](docs/market-orders.md)                       | ordre au marché, verdict de risque, fermeture        |
-| [docs/roadmap.md](docs/roadmap.md)                                   | ce qui est remis à plus tard, et pourquoi            |
+| Fichier                                                                | Contenu                                              |
+| ---------------------------------------------------------------------- | ---------------------------------------------------- |
+| [docs/ecosystem.md](docs/ecosystem.md)                                 | les dépôts, qui possède quoi, la règle du catalogue  |
+| [docs/strategies/overview.md](docs/strategies/overview.md)             | le rule-builder de bout en bout                      |
+| [docs/strategies/rule-model.md](docs/strategies/rule-model.md)         | l'arbre de règles, les chemins, les anomalies        |
+| [docs/strategies/strategy-model.md](docs/strategies/strategy-model.md) | le bloc stratégie par côté : décision à implémenter  |
+| [docs/watchlist/chart-overlays.md](docs/watchlist/chart-overlays.md)   | les couches du chart et les règles de pane           |
+| [docs/conventions.md](docs/conventions.md)                             | exigence, usages, tests, pièges d'outillage          |
+| [docs/angular.md](docs/angular.md)                                     | quelle primitive choisir, et l'état réel du dépôt    |
+| [docs/theming.md](docs/theming.md)                                     | les deux thèmes, les paliers, les contrastes mesurés |
+| [docs/market-orders.md](docs/market-orders.md)                         | ordre au marché, verdict de risque, fermeture        |
+| [docs/roadmap.md](docs/roadmap.md)                                     | ce qui est remis à plus tard, et pourquoi            |
 
 ## Où vivent les choses
 

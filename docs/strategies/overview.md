@@ -173,6 +173,9 @@ Ce qui est enregistré sur le compte est du métier : `name`, `shortname`, `desc
 faisait vieillir une copie du catalogue. `latent` et `protective` appartiennent à la paire
 et sont reconduits — sans quoi changer de stratégie effacerait les TP/SL réglés ailleurs.
 
+⚠️ **Règle remise en cause le 2026-11-23**, toujours en vigueur tant que rien n'est implémenté : latents et protections
+doivent rejoindre la stratégie, rangée par côté. Voir [strategy-model.md](strategy-model.md).
+
 En édition, la paire enregistrée est **re-appariée au catalogue par `shortname`**
 (`resolveEditedStrategy`) : le schéma du formulaire vient toujours de `/exchanges/meta`,
 les valeurs viennent de la paire.
