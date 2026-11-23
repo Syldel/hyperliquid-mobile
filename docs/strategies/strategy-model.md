@@ -1,8 +1,9 @@
 # Le modèle de stratégie : un bloc, rangé par côté
 
-**Statut : décision rédigée le 2026-11-23, à relire. Rien n'est implémenté.** Les principes de la section
-[Ce qui est décidé](#ce-qui-est-décidé) ont été arrêtés avec le développeur les 2026-11-22 et 2026-11-23 ; la forme et
-les points marqués « à trancher » sont des propositions. Le chantier traverse quatre dépôts : `trading-shared-types`
+**Statut : décision rédigée et tranchée le 2026-11-23. Rien n'est implémenté.** Les principes de la section
+[Ce qui est décidé](#ce-qui-est-décidé) ont été arrêtés avec le développeur les 2026-11-22 et 2026-11-23, et les questions
+laissées ouvertes à la rédaction ont été tranchées le 2026-11-23 (chacune porte « décidé le 2026-11-23 » là où elle
+s'applique) ; le détail des types reste une proposition. Le chantier traverse quatre dépôts : `trading-shared-types`
 (les types et la validation), `nest-trading-bot` (l'exécution et le backtest), `nest-mongo-user` (le stockage) et
 cette application.
 
@@ -60,6 +61,20 @@ exercé. À l'inverse, une entrée latente porte un `side` explicite.
 
 ---
 
+## Deux objets à ne pas confondre
+
+- **La stratégie** dit **quoi faire** : ses règles de signal, ses entrées latentes, ses protections, et quand une sortie
+  est acceptée (`exitBehavior`). C'est elle qu'on construit dans le builder, qu'on range dans la bibliothèque, qu'on
+  importe de la marketplace.
+- **La paire du bot** (l'écran Bot Strategies) dit **où, à quel rythme et pour combien** elle s'applique : le marché,
+  l'intervalle, la taille, et si elle est active. C'est l'application d'une stratégie, pas une stratégie.
+
+C'est ce partage qui décide où va chaque champ. `exitBehavior` est une règle de décision : il change ce que fait la
+stratégie, donc ce qu'un backtest en rapporte, et il la suit. L'intervalle est un contexte d'application : la même
+stratégie peut s'essayer en 15m comme en 4h, et c'est voulu (décidé le 2026-11-23, plutôt que d'en faire une seule
+source déclarée par la stratégie). Une même règle n'a pourtant pas le même sens d'un intervalle à l'autre :
+`ema(200)` couvre environ 8 jours en 1h et 33 en 4h. C'est pourquoi un résultat de backtest, le jour où il sera stocké, nommera son intervalle.
+
 ## La forme proposée
 
 ```ts
@@ -75,7 +90,6 @@ interface StrategyDefinition {
 
   // Exécution
   shortname: string; // 'advanced-rules', ou une stratégie codée en dur du catalogue
-  interval: ChartInterval; // l'intervalle pour lequel elle est écrite
   exitBehavior: ExitBehavior;
   settings?: StrategySettings;
   long?: StrategySide;
@@ -92,6 +106,8 @@ type IExchangePair = {
   name: string;
   ratio: number; // la taille reste à la paire : c'est le capital de l'utilisateur
   enabled?: boolean;
+  interval: ChartInterval; // l'intervalle reste à la paire, librement choisi
+
   strategy: StrategyDefinition; // une copie figée, qui porte sa propre identité
 };
 ```
@@ -101,10 +117,15 @@ Ce que cette forme dit, point par point :
 - **La paire garde une copie, pas une référence**, comme aujourd'hui : éditer une stratégie de la bibliothèque ne change
   pas en silence ce qu'un bot exécute. Mais la copie porte désormais `id` et `version`, donc la paire sait de quelle
   version elle vient.
-- **`exitBehavior` et `interval` quittent la paire.** Le premier change les sorties ; le second, la validité d'un
-  résultat.
+- **`exitBehavior` quitte la paire, l'intervalle y reste**, pour la raison donnée plus haut.
 - **`shortname` est gardé tel quel** : le bot aiguille dessus (`getHyperliquidStrategyData`), et le renommer ne
   rapporterait rien.
+- **`oracle-flow-reversion` reste, hors bibliothèque** (décidé le 2026-11-23). Seule stratégie codée en dur encore
+  servie, elle décide sur des relevés de marché et non sur des bougies : elle ne se backteste pas, et peut racheter
+  juste après un stop (`known-gaps.md`, « Les stratégies à relevés peuvent racheter après un stop »). Elle prend la même
+  forme — son `shortname`, ses `settings`, et par côté ses latents et ses protections, sans `signals`, puisque c'est
+  son code qui décide —, se choisit sur une paire, mais n'entre ni dans la bibliothèque ni dans la marketplace, et
+  l'app la dit non backtestable.
 - **Les enveloppes `latent.enabled` et `protective.enabled` disparaissent.** Le drapeau de chaque entrée suffit, et les
   enveloppes en faisaient deux à garder cohérents. Côté protections, le bot ignore d'ailleurs les deux aujourd'hui
   (`known-gaps.md`, « Les protections ignorent leurs drapeaux `enabled` ») — un trou à fermer avec ce chantier ; côté
@@ -141,11 +162,20 @@ La garde envisagée le 2026-11-22 n'est donc plus un concept à part : c'est une
 côté short) : aucune protection ne s'applique. Le bot doit le dire par le verdict `unprotected` existant
 (`domain/protection-outcome.ts`), pas le taire.
 
-**À trancher : ce que la garde fait des ordres manuels quand la position est à plat.** Aujourd'hui, une paire sans
-latent purge **tous** les ordres limite, stop et take-profit de son marché quand elle est à plat
-(`hl-protection.service.ts`, branche « à plat »), ceux posés depuis l'app compris. Pour une stratégie qui ne fait que
-protéger, effacer les ordres de l'utilisateur surprendrait. Les ordres du bot n'ont pas de `cloid`, donc il ne sait pas
-aujourd'hui distinguer les siens.
+**Les ordres manuels sur une paire du bot** (décidé le 2026-11-23). Les ordres du bot n'ont pas de `cloid` : il ne
+distingue pas les siens de ceux posés depuis l'app. Aujourd'hui, une paire sans latent purge donc **tous** les ordres
+limite, stop et take-profit de son marché quand elle est à plat (`hl-protection.service.ts`, branche « à plat »), et en
+position, tout SL ou TP qui ne correspond pas à son plan.
+
+- **Une stratégie qui peut entrer** (signaux ou latents) : l'approche reste permissive. On peut poser un ordre à la main
+  sur sa paire, en sachant qu'il peut être annulé au passage suivant s'il ne correspond pas à la stratégie. **L'app le
+  dit à la pose**, avec le délai du prochain passage.
+- **Une garde** (protections seules) : **à plat, elle ne touche à rien**. N'ayant aucune source d'entrée, elle n'agit
+  que lorsqu'une position existe. En position, elle remplace les SL et TP manuels par son plan, comme toute stratégie,
+  et l'app le dit aussi.
+- **Marquer les ordres du bot par `cloid`**, pour qu'il ne touche que les siens, est **reporté** : c'est un chantier du
+  gateway et du bot, avec deux points à mesurer d'abord. Voir `nest-trading-bot/docs/known-gaps.md`, « Order idempotency /
+  duplicate protection ».
 
 ---
 
@@ -206,8 +236,14 @@ seule l'adresse du wallet étant mémorisée, alors que `nest-mongo-user` exige 
 
 Le même mécanisme servira plus tard aux watchlists : il se construit une fois, pour deux collections.
 
-**À trancher : qui valide une stratégie à l'enregistrement.** `nest-mongo-user` ne connaît pas le catalogue, qui
-appartient au bot (`POST /exchanges/strategies/validate`). Le bot revalide de toute façon à l'exécution.
+**La validation** (décidé le 2026-11-23). `nest-mongo-user` ne connaît pas le catalogue, qui appartient au bot. La
+bibliothèque accepte donc les **brouillons**, comme aujourd'hui en local : le service ne contrôle que la forme et la
+taille. Le verdict du bot (`POST /exchanges/strategies/validate`) est exigé pour **attacher** une stratégie à une paire
+et pour la **publier** ; le bot revalide de toute façon chaque paire à chaque passage.
+
+**La version** est un entier, incrémenté par le serveur à chaque enregistrement, qui sert aussi à refuser une écriture
+périmée. Une empreinte du contenu n'aurait d'usage que pour rattacher des résultats stockés, ce que la phase 1 ne fait
+pas.
 
 ---
 
@@ -216,7 +252,7 @@ appartient au bot (`POST /exchanges/strategies/validate`). Le bot revalide de to
 Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
 
 - **Les paires enregistrées** : `rules.long` et `rules.short` deviennent `long.signals` et `short.signals`, activés ;
-  chaque entrée latente rejoint le côté de son `side` ; `exitBehavior` et `interval` passent dans la stratégie.
+  chaque entrée latente rejoint le côté de son `side` ; `exitBehavior` passe dans la stratégie ; l'intervalle reste.
 - **Les protections sont recopiées dans les deux côtés**, à l'identique. Le comportement est ainsi préservé
   exactement — y compris le défaut d'ancre décrit plus haut, qu'un avis de validation devra signaler sur une ancre
   directionnelle plutôt que la migration ne le corrige en devinant.
@@ -231,22 +267,12 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
 
 1. **Ce modèle**, dans les types partagés, avec sa validation et sa migration : tout le reste s'appuie dessus.
 2. **Que le bot fasse ce que le modèle promet** : respecter les drapeaux `enabled` ; refuser les latents à déclencheur ;
-   distinguer « règles désactivées » de « plus de signal ».
+   distinguer « règles désactivées » de « plus de signal » ; qu'une garde ne purge rien à plat. Côté app, prévenir à la
+   pose d'un ordre manuel sur une paire du bot.
 3. **Le backtest du bloc** : latents limite et protections.
 4. **Le builder** : éditer le bloc complet, côté par côté. Les protections se règlent aujourd'hui dans la modale de Bot
    Strategies ; ses composants se réutilisent plutôt qu'ils ne se dupliquent.
 5. **La bibliothèque sur le compte**, puis la marketplace en lecture et en import.
 6. **L'outil d'aide au placement des SL, TP et trailing stops** (une échelle de niveaux calculée par le bot).
 
----
-
-## Questions ouvertes
-
-- **L'intervalle** : la stratégie le déclare ; la paire doit-elle s'y conformer (une seule source, refus sinon), ou
-  peut-elle en choisir un autre au risque d'exécuter ce qui n'a pas été éprouvé ?
-- **`oracle-flow-reversion`**, seule stratégie codée en dur encore servie : elle décide sur des relevés et non sur des
-  bougies, donc ne se backteste pas. La garder dans ce modèle, ou la retirer ?
-- **La forme de `version`** : un entier qui croît, ou une empreinte du contenu, qui dirait aussi si deux copies sont
-  identiques.
-- **Les ordres manuels à plat** sous une garde, voir plus haut.
-- **La validation à l'enregistrement**, voir plus haut.
+Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`.
