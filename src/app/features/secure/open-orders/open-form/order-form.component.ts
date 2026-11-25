@@ -1,11 +1,13 @@
-import { CommonModule } from '@angular/common';
+import { CommonModule, formatDate } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
+  DestroyRef,
   inject,
+  LOCALE_ID,
   OnInit,
   signal,
   untracked,
@@ -24,6 +26,11 @@ import {
   IonToggle,
   ModalController,
 } from '@ionic/angular/standalone';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { BotService } from '@services/bot.service';
+import { UserService } from '@services/user.service';
+import type { IExchange } from '@syldel/trading-shared-types';
+import { interval } from 'rxjs';
 import { AvailableCapitalService } from '@services/available-capital.service';
 import { describeCapitalGap, type AvailableCapital } from '@utils/available-capital.utils';
 import { HyperliquidGatewayService } from '@services/hyperliquid-gateway.service';
@@ -97,6 +104,7 @@ import {
   type OriginalTriggerOrder,
   type TriggerOrderState,
 } from './order-limit.util';
+import { manualOrderBotNotice } from './bot-pair-notice.util';
 import { AgentExpiryNoticeComponent } from '@shared/components/agent-expiry-notice/agent-expiry-notice.component';
 import {
   MarketOrderConfirmComponent,
@@ -179,6 +187,10 @@ export class OrderFormComponent implements OnInit {
   private readonly orderToast = inject(OrderToastService);
   private readonly availableCapitalService = inject(AvailableCapitalService);
   private readonly marketOrders = inject(MarketOrderService);
+  private readonly userService = inject(UserService);
+  private readonly botService = inject(BotService);
+  private readonly locale = inject(LOCALE_ID);
+  private readonly destroyRef = inject(DestroyRef);
 
   existingOrder: HLFrontendOpenOrder | null = null;
   defaultCoin: string = '';
@@ -411,6 +423,54 @@ export class OrderFormComponent implements OnInit {
    * 2026-11-12 : short ETH 0,0343, achat de 0,006 annoncé « Needs ≈ 4.04 $ of margin »).
    */
   heldPosition = signal<OpenPosition | null>(null);
+  /**
+   * `heldPosition` vaut `null` à plat **et** quand la lecture a échoué ou n'est pas revenue :
+   * l'avertissement du bot a besoin de distinguer les deux, une purge « à plat » ne s'annonçant
+   * pas comme certaine sur une position qu'on n'a pas lue.
+   */
+  heldPositionRead = signal(false);
+
+  /**
+   * Le profil de l'utilisateur, lu une fois à l'ouverture : les paires que le bot gère et leur
+   * stratégie. `'unreadable'` si la lecture échoue — l'écran dit alors qu'il ne sait pas.
+   */
+  private readonly botSettings = signal<Record<string, IExchange> | 'unreadable' | undefined>(
+    undefined,
+  );
+  /** Le méta du bot (sa cadence) est revenu, ou a échoué : avant, rien ne s'affiche. */
+  private readonly botMetaSettled = signal(false);
+  /** L'heure de l'écran, pour « in 3 min » : rafraîchie toutes les 15 s, pas à chaque rendu. */
+  private readonly clock = signal(Date.now());
+
+  /**
+   * Ce que le bot fera de cet ordre s'il gère ce marché : annulé, remplacé, ou la position
+   * refermée sur un signal (`bot-pair-notice.util.ts`). Décidé le 2026-11-23 : dit à la pose,
+   * jamais bloqué.
+   */
+  botNotice = computed(() => {
+    if (this.isModify() || !this.botMetaSettled()) return null;
+    const position = this.heldPosition();
+    return manualOrderBotNotice({
+      coin: this.selectedCoin(),
+      tradingSettings: this.botSettings(),
+      held: !this.heldPositionRead()
+        ? null
+        : position
+          ? position.isBuy
+            ? 'LONG'
+            : 'SHORT'
+          : 'FLAT',
+      order: {
+        kind: this.orderKind(),
+        isBuy: this.isBuy(),
+        reduceOnly: this.reduceOnly(),
+        attachesProtections: this.protectiveOrders().length > 0,
+      },
+      passSchedules: this.botService.passSchedules(),
+      now: this.clock(),
+      formatTime: (ms) => formatDate(ms, 'HH:mm:ss', this.locale),
+    });
+  });
 
   /**
    * Les garde-fous (`order-guards.util.ts`) : des ordres valides, mais probablement pas voulus.
@@ -655,6 +715,7 @@ export class OrderFormComponent implements OnInit {
         }
         this.activePosition.set(null);
         this.heldPosition.set(null);
+        this.heldPositionRead.set(false);
         // Le prix, le levier et l'état de marché étaient ceux de l'actif PRÉCÉDENT
         // jusqu'à la réponse suivante — et restaient tels quels si elle échouait
         // (le prix de BTC sous un ETH choisi, mesuré le 2026-10-16).
@@ -775,10 +836,29 @@ export class OrderFormComponent implements OnInit {
         this.selectedCoin.set(coin);
         this.hlMarket.resolveCoin(coin).subscribe((name) => this.coinTitle.set(name));
       }
+      this.loadBotContext();
       this.marketOrders.loadMaxSlippage().then(() => {
         this.slippageInput.set(String(this.marketOrders.maxSlippagePct()));
       });
     }
+  }
+
+  /**
+   * Le profil (service utilisateur) et le méta du bot, chacun une fois : aucun appel à Hyperliquid.
+   * Un échec se dit à l'écran (« unknown »), il ne se tait pas.
+   */
+  private loadBotContext(): void {
+    this.userService.getMe().subscribe({
+      next: (user) => this.botSettings.set(user.tradingSettings ?? {}),
+      error: () => this.botSettings.set('unreadable'),
+    });
+    this.botService.getExchangeFormMetadata().subscribe({
+      next: () => this.botMetaSettled.set(true),
+      error: () => this.botMetaSettled.set(true),
+    });
+    interval(15_000)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.clock.set(Date.now()));
   }
 
   /** Saisie du glissement maximal : mémorisé dès qu'il est valide. */
@@ -931,8 +1011,12 @@ export class OrderFormComponent implements OnInit {
         const position = state.assetPositions.find((ap) => ap.position?.coin === coin)?.position;
         const szi = position ? Number(position.szi) : 0;
         this.heldPosition.set(szi ? { isBuy: szi > 0, sz: Math.abs(szi) } : null);
+        this.heldPositionRead.set(true);
       },
-      error: () => this.heldPosition.set(null),
+      error: () => {
+        this.heldPosition.set(null);
+        this.heldPositionRead.set(false);
+      },
     });
   }
 

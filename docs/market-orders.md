@@ -186,3 +186,12 @@ Voir [roadmap.md](roadmap.md#à-éprouver-en-réel--ce-quaucun-double-ne-peut-é
 - la forme d'un IOC rempli en partie (point 6) ;
 - un stop exécuté sous 10 $ de valeur après un gap, alors qu'il valait 10 $ ou plus à son
   déclencheur (point 9) ;
+
+## Sur une paire du bot
+
+Un ordre posé à la main sur un marché que le bot gère peut être annulé ou remplacé à son passage
+suivant : ses ordres n'ont pas de `cloid`, il ne distingue pas les siens. Le formulaire le dit
+sous les garde-fous, avec l'heure du prochain passage, sans rien bloquer (2026-11-23). Ce qui est
+annoncé, cas par cas, et d'où vient chaque phrase :
+[strategies/strategy-model.md](strategies/strategy-model.md#ce-que-désactivé-veut-dire), « Les ordres
+manuels sur une paire du bot ».

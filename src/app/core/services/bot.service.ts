@@ -140,6 +140,16 @@ export class BotService {
   );
 
   /**
+   * Quand le bot passe sur chaque intervalle (trading-shared-types 0.37.0), pour annoncer le prochain
+   * passage à la pose d'un ordre manuel sur une de ses paires.
+   *
+   * `null` tant que le méta n'est pas arrivé, **et** pour un bot antérieur à 0.37.0, qui ne l'envoie
+   * pas : le type le dit requis, le réseau ne le garantit pas. `null` se dit « inconnu » à l'écran,
+   * jamais « aucun passage ».
+   */
+  readonly passSchedules = computed(() => this.metadataCache()?.passSchedules ?? null);
+
+  /**
    * Les unités dans lesquelles une distance peut s'exprimer, avec la phrase qui
    * dit ce que la valeur multiplie. La description vient du bot pour la même
    * raison que le reste : c'est lui qui calcule, donc c'est lui qui sait.

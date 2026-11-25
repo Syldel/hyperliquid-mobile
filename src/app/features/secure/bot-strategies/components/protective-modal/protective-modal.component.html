@@ -159,6 +159,7 @@
         class="entry-card"
         [class.tp-card]="isTp(i)"
         [class.sl-card]="!isTp(i)"
+        [class.entry-card--off]="!isEnabled(i)"
       >
         <ion-card-header class="entry-header">
           <div class="entry-header-left">
@@ -168,6 +169,13 @@
             </ion-chip>
             <span class="entry-index">#{{ i + 1 }}</span>
           </div>
+          <!-- Le drapeau que le bot lit au placement : éteinte, l'entrée reste ici sans être posée. -->
+          <ion-toggle
+            formControlName="enabled"
+            class="entry-enabled"
+            [attr.aria-label]="'Protection #' + (i + 1) + ' active'"
+            (ionChange)="onEntriesChanged()"
+          />
           <ion-button
             fill="clear"
             color="medium"
@@ -180,6 +188,11 @@
         </ion-card-header>
 
         <ion-card-content class="entry-body">
+          @if (!isEnabled(i)) {
+            <p class="entry-off-note">
+              Off: the bot does not place it, and its size is not counted.
+            </p>
+          }
           <!-- Type -->
           <div class="field-group">
             <label class="field-label">Type</label>

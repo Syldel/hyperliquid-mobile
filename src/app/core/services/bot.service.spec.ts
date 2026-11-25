@@ -38,6 +38,7 @@ function buildMeta(packageVersion: string): ExchangesMetaResponse {
       },
     },
     packageVersion,
+    passSchedules: [{ interval: '15', everyMinutes: 5, atSecond: 30 }],
   };
 }
 
@@ -92,6 +93,24 @@ describe('BotService', () => {
 
       expect(service.serverPackageVersion()).toBe(serverVersion);
       expect(service.hasPackageVersionMismatch()).toBe(true);
+    });
+  });
+
+  describe('passSchedules', () => {
+    it('gives the cadence the bot serves', () => {
+      service.getExchangeFormMetadata().subscribe();
+      httpMock.expectOne('http://api.test/exchanges/meta').flush(buildMeta(PACKAGE_VERSION));
+
+      expect(service.passSchedules()).toEqual([{ interval: '15', everyMinutes: 5, atSecond: 30 }]);
+    });
+
+    // Un bot antérieur à 0.37.0 ne l'envoie pas : inconnu, jamais une liste vide.
+    it('is null when the bot does not serve it, as before 0.37.0', () => {
+      const { passSchedules: _omitted, ...older } = buildMeta('0.36.0');
+      service.getExchangeFormMetadata().subscribe();
+      httpMock.expectOne('http://api.test/exchanges/meta').flush(older);
+
+      expect(service.passSchedules()).toBeNull();
     });
   });
 

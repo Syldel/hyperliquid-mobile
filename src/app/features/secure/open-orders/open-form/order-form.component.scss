@@ -164,6 +164,19 @@
   font-weight: 500;
 }
 
+/* L'avertissement du bot : plusieurs phrases, une par paragraphe. Ionic donne à `ion-label p` sa
+   propre couleur et sa propre taille ; elles suivent ici celles du niveau, sinon une phrase
+   d'avertissement passerait en gris. */
+.bot-notice ion-label p {
+  color: inherit;
+  font-size: inherit;
+  margin: 0 0 6px;
+
+  &:last-child {
+    margin-bottom: 0;
+  }
+}
+
 /* Ce qu'il est advenu d'un ordre au marché. Texte dans la couleur « texte » du niveau, sans fond
    teinté (docs/theming.md, « Un fond teinté de la couleur de son propre texte »). */
 .market-outcome {

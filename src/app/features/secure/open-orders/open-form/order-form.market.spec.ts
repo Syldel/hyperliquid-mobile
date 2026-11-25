@@ -1,3 +1,5 @@
+import { UserService } from '@services/user.service';
+import { BotService } from '@services/bot.service';
 import { signal } from '@angular/core';
 import { toastElementStub } from '@shared/testing/ionic-stubs';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -81,6 +83,12 @@ describe('OrderFormComponent — market order', () => {
           useValue: { create: () => Promise.resolve(toastElementStub()) },
         },
         { provide: HyperliquidGatewayService, useValue: { placeOrders } },
+        // Le profil et le méta du bot : aucune paire gérée, l'avertissement du bot se tait.
+        { provide: UserService, useValue: { getMe: () => of({ tradingSettings: {} }) } },
+        {
+          provide: BotService,
+          useValue: { passSchedules: () => null, getExchangeFormMetadata: () => of({}) },
+        },
         {
           provide: HyperliquidMarketService,
           useValue: {

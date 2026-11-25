@@ -122,12 +122,16 @@
                 @if ($first) {
                 <span class="prot-side">{{ sidesLabel(row.sides) }}</span>
                 } @for (e of group; track $index) {
-                <ion-badge [color]="e.tpsl === 'tp' ? 'success' : 'danger'" class="prot-badge">
+                <!-- Éteinte : le bot ne la pose pas (depuis le 2026-11-23). En gris, et dit. -->
+                <ion-badge
+                  [color]="e.enabled === false ? 'medium' : e.tpsl === 'tp' ? 'success' : 'danger'"
+                  class="prot-badge"
+                >
                   <ion-icon
                     [name]="e.tpsl === 'tp' ? 'trending-up-outline' : 'trending-down-outline'"
                   />
                   {{ e.tpsl | uppercase }} {{ e.sizePercent }}% · {{
-                  protectiveDistanceLabel(e.distance) }}
+                  protectiveDistanceLabel(e.distance) }} @if (e.enabled === false) { · off }
                 </ion-badge>
                 }
               </div>

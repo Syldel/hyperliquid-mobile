@@ -121,11 +121,45 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
   });
 
   // Le drapeau d'un groupe a disparu avec le groupe (0.36.0) ; celui d'une
-  // entrée voyage par `carried`, et ne doit pas se rallumer en passant.
+  // entrée ne doit pas se rallumer en passant.
   it('leaves a disabled entry disabled', () => {
     mount(pairWith([{ ...HAND_TUNED, enabled: false }]));
 
     expect(savedEntries()[0].enabled).toBe(false);
+  });
+
+  // Éditable depuis le 2026-11-23, quand le bot a commencé à le respecter.
+  describe('turning an entry off and on', () => {
+    it('saves an entry switched off as disabled, and one switched back on as enabled', () => {
+      mount(pairWith([{ ...HAND_TUNED, enabled: false }, HAND_TUNED]));
+
+      component.entryGroup(0).controls.enabled.setValue(true);
+      component.entryGroup(1).controls.enabled.setValue(false);
+
+      const [first, second] = savedEntries();
+      expect(first.enabled).toBe(true);
+      expect(second.enabled).toBe(false);
+    });
+
+    // Le bot ne pose pas une entrée éteinte : elle ne prend aucune part de la
+    // position, et garder un jeu de réserve éteint ne doit pas bloquer.
+    it('leaves a disabled entry out of the size total', () => {
+      mount(
+        pairWith([
+          { ...HAND_TUNED, sizePercent: 80 },
+          { ...HAND_TUNED, sizePercent: 60, enabled: false },
+        ]),
+      );
+
+      expect(component.slSum()).toBe(80);
+      expect(component.entries.valid).toBe(true);
+
+      component.entryGroup(1).controls.enabled.setValue(true);
+      component.onEntriesChanged();
+
+      expect(component.slSum()).toBe(140);
+      expect(component.entries.errors?.['slSumExceeds100']).toBeTruthy();
+    });
   });
 
   describe('the side shown', () => {

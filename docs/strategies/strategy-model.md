@@ -1,6 +1,7 @@
 # Le modèle de stratégie : un bloc, rangé par côté
 
-**Statut : décision rédigée et tranchée le 2026-11-23. Rien n'est implémenté.** Les principes de la section
+**Statut : décision rédigée et tranchée le 2026-11-23 ; étapes 1 et 2 réalisées le même jour** (voir
+[Où en est la réalisation](#où-en-est-la-réalisation)). Les principes de la section
 [Ce qui est décidé](#ce-qui-est-décidé) ont été arrêtés avec le développeur les 2026-11-22 et 2026-11-23, et les questions
 laissées ouvertes à la rédaction ont été tranchées le 2026-11-23 (chacune porte « décidé le 2026-11-23 » là où elle
 s'applique) ; le détail des types reste une proposition. Le chantier traverse quatre dépôts : `trading-shared-types`
@@ -165,8 +166,12 @@ Et pour la stratégie entière :
 La garde envisagée le 2026-11-22 n'est donc plus un concept à part : c'est une stratégie de protections seules.
 
 **Un côté absent face à une position de ce côté** (un short ouvert à la main sur une paire dont la stratégie n'a pas de
-côté short) : aucune protection ne s'applique. Le bot doit le dire par le verdict `unprotected` existant
-(`domain/protection-outcome.ts`), pas le taire.
+côté short) : aucune protection ne s'applique, et le bot ne touche pas aux SL et TP posés à la main sur elle. Le verdict
+reste `not-required` — nue **par configuration** —, et non `unprotected` comme l'écrivait la première rédaction
+(corrigé le 2026-11-23) : `unprotected` alerterait à chaque passage et lancerait cinq reprises qui recalculeraient la
+même absence, le « refus permanent rejoué » de `known-gaps.md`. Ce qui ne se tait pas : quand **l'autre** côté est
+protégé, le bot l'écrit en avertissement à chaque passage, et l'app le dit à la pose de l'ordre — c'est le cas qu'on
+croirait couvert, puisqu'avant 0.36.0 une seule liste valait pour les deux côtés.
 
 **Les ordres manuels sur une paire du bot** (décidé le 2026-11-23). Les ordres du bot n'ont pas de `cloid` : il ne
 distingue pas les siens de ceux posés depuis l'app. Aujourd'hui, une paire sans latent purge donc **tous** les ordres
@@ -179,6 +184,23 @@ position, tout SL ou TP qui ne correspond pas à son plan.
 - **Une garde** (protections seules) : **à plat, elle ne touche à rien**. N'ayant aucune source d'entrée, elle n'agit
   que lorsqu'une position existe. En position, elle remplace les SL et TP manuels par son plan, comme toute stratégie,
   et l'app le dit aussi.
+- **Ce que l'app en dit, réalisé le 2026-11-23** (`open-orders/open-form/bot-pair-notice.util.ts`), dans le
+  formulaire d'ordre, avec l'heure du prochain passage que le bot sert (`passSchedules`, trading-shared-types
+  0.37.0) :
+
+  | situation, au passage suivant                     | ce que l'app annonce                                                          |
+  | ------------------------------------------------- | ----------------------------------------------------------------------------- |
+  | à plat, la stratégie peut entrer, sans latent     | l'ordre limite ou stop est annulé s'il n'a pas été rempli                     |
+  | à plat, avec des latents actifs                   | il **peut** l'être, s'il ne correspond à aucun                                |
+  | à plat, une garde                                 | rien n'est touché                                                             |
+  | une position, au moins une protection active      | tous ses SL et TP sont remplacés par le plan, ceux attachés à l'ordre compris |
+  | une position, aucune protection active de ce côté | aucun SL ni TP n'est touché ; avertissement si l'autre côté est protégé       |
+  | un côté qui décide                                | la position se ferme sur signal, selon `exitBehavior` (rien pour `NEVER`)     |
+
+  Le profil illisible ou une position non lue se disent (« unknown », « if no position is open by then ») ; une
+  paire de l'ancienne forme est dite refusée. Un ordre qui ne fait que réduire la position ne reçoit rien, et le
+  trailing stop natif non plus : le bot le laisse dans `unmanaged`.
+
 - **Marquer les ordres du bot par `cloid`**, pour qu'il ne touche que les siens, est **reporté** : c'est un chantier du
   gateway et du bot, avec deux points à mesurer d'abord. Voir `nest-trading-bot/docs/known-gaps.md`, « Order idempotency /
   duplicate protection ».
@@ -336,13 +358,14 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`.
 
 ### Où en est la réalisation
 
-⚠️ État au 2026-11-23 — rien n'est encore committé ni tagué ; trading-shared-types 0.36.0 reste à publier.
+⚠️ État au 2026-11-23 — l'étape 1 est committée et trading-shared-types 0.36.0 publié ; l'étape 2 ne l'est pas, et
+demande trading-shared-types 0.37.0 (`passSchedules`, `nextPassAt`).
 
-| étape                        | état                                                                                                                                                                                                                                                                                                                                                                                         |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 — le modèle                | **fait** : types, validation par côté (`LEGACY_STRATEGY_SHAPE`, `UNKNOWN_EXIT_BEHAVIOR`, `INVALID_SIDE_SIGNALS`, `SIGNALS_ON_CODED_STRATEGY`, `NOTHING_CAN_ACT`, `RETIRED_LATENT_SIDE`, `UNSUPPORTED_LATENT_ORDER_TYPE`), `migrateLegacyPair`. Le bot lit la forme par côté ; l'app l'écrit et fait migrer                                                                                   |
-| 2 — le bot tient la promesse | **en partie, avancé avec l'étape 1** : latents à déclencheur refusés ; « règles désactivées » ne fait plus sortir (`decidingSides`, éprouvé sur le faux gateway) ; une garde ne touche à rien à plat ; une position prend les protections de **son** côté. **Reste** : respecter le drapeau `enabled` d'une protection (`known-gaps.md`), et prévenir dans l'app à la pose d'un ordre manuel |
-| 3 à 6                        | à faire                                                                                                                                                                                                                                                                                                                                                                                      |
+| étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 — le modèle                | **fait** : types, validation par côté (`LEGACY_STRATEGY_SHAPE`, `UNKNOWN_EXIT_BEHAVIOR`, `INVALID_SIDE_SIGNALS`, `SIGNALS_ON_CODED_STRATEGY`, `NOTHING_CAN_ACT`, `RETIRED_LATENT_SIDE`, `UNSUPPORTED_LATENT_ORDER_TYPE`), `migrateLegacyPair`. Le bot lit la forme par côté ; l'app l'écrit et fait migrer                                                                                                                      |
+| 2 — le bot tient la promesse | **fait** : latents à déclencheur refusés ; « règles désactivées » ne fait plus sortir (`decidingSides`, éprouvé sur le faux gateway) ; une garde ne touche à rien à plat ; une position prend les protections de **son** côté ; le placement respecte le drapeau `enabled` d'une protection, que l'app montre et rend éditable ; l'app prévient à la pose d'un ordre manuel, avec l'heure du prochain passage servie par le bot |
+| 3 à 6                        | à faire                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ⚠️ **Une garde sans aucune règle ne s'enregistre pas encore depuis l'app** : la modale de paire exige des règles pour
 une stratégie à règles, puis permet d'éteindre les deux côtés. Une garde s'obtient donc aujourd'hui en éteignant les

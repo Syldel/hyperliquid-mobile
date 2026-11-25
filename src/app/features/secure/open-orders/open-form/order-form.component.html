@@ -269,6 +269,20 @@
           </ion-label>
         </ion-item>
       }
+      <!-- Ce que le bot fera de cet ordre s'il gère ce marché : dit à la pose, jamais bloqué. -->
+      @if (botNotice(); as notice) {
+        <ion-item
+          lines="none"
+          class="guard-notice bot-notice"
+          [class.guard-notice--warning]="notice.tone === 'warning'"
+        >
+          <ion-label class="ion-text-wrap" [attr.role]="notice.tone === 'warning' ? 'alert' : null">
+            @for (line of notice.lines; track $index) {
+              <p>{{ line }}</p>
+            }
+          </ion-label>
+        </ion-item>
+      }
     </ion-list>
   </div>
 

@@ -67,6 +67,16 @@ export interface ProtectiveEntryFormValue {
   anchor: PriceAnchor;
   followMode: FollowMode;
   boundedByEntry: boolean;
+  /**
+   * Éditable depuis le 2026-11-23 : le bot respecte désormais le drapeau au placement, et une
+   * entrée désactivée qu'on ne pouvait ni voir ni réactiver depuis l'app aurait été un réglage
+   * invisible. La migration de 0.36.0 en écrit (`enabled: false` sur les entrées d'un groupe
+   * désactivé). Absent vaut actif, comme pour le bot.
+   *
+   * Le drapeau stocké voyage aussi dans `carried` : c'est lui qui permet de rendre une entrée
+   * active **sans** drapeau telle quelle (voir `toProtectiveEntry`).
+   */
+  enabled: boolean;
   carried: CarriedProtectiveFields;
 }
 
@@ -183,6 +193,7 @@ export function toProtectiveEntryForm(entry?: StoredProtectiveEntry): Protective
     anchor: anchor ?? IMPLICIT_ANCHOR,
     followMode: followMode ?? DEFAULT_FOLLOW_MODE,
     boundedByEntry: boundedByEntry === true,
+    enabled: entry?.enabled !== false,
     carried: withoutRetiredFields({ ...rest }),
   };
 }
@@ -196,8 +207,9 @@ export function toProtectiveEntry(value: ProtectiveEntryFormValue): ProtectiveOr
   // Écrits explicitement, même à leur valeur par défaut : une configuration
   // doit continuer à produire le même prix si les défauts du bot changent.
   // Même règle que les paramètres d'indicateur de l'éditeur d'opérande.
+  const { enabled: storedFlag, ...carried } = value.carried;
   return {
-    ...value.carried,
+    ...carried,
     tpsl: value.tpsl,
     anchor: value.anchor,
     distance: {
@@ -207,6 +219,10 @@ export function toProtectiveEntry(value: ProtectiveEntryFormValue): ProtectiveOr
     sizePercent: Number(value.sizePercent),
     followMode: value.followMode,
     boundedByEntry: value.boundedByEntry,
+    // Éteinte, elle porte `false`. Active, elle garde le drapeau qu'elle avait, et n'en reçoit pas
+    // si elle n'en avait pas : absent vaut actif pour le bot, et ouvrir puis enregistrer sans rien
+    // toucher doit rendre l'entrée telle quelle.
+    ...(value.enabled ? (storedFlag === undefined ? {} : { enabled: true }) : { enabled: false }),
   };
 }
 

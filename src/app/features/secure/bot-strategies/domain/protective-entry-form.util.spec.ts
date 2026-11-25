@@ -184,6 +184,7 @@ describe('toProtectiveEntryForm / toProtectiveEntry', () => {
       anchor: IMPLICIT_ANCHOR,
       followMode: 'FIXED',
       boundedByEntry: false,
+      enabled: true,
       carried: {},
     });
   });
@@ -286,11 +287,34 @@ describe('migration of the retired atrMultiplier', () => {
 
 describe('toProtectiveEntries', () => {
   // Depuis trading-shared-types 0.36.0, un côté porte sa liste directement :
-  // le drapeau du groupe a disparu, celui de chaque entrée survit par `carried`.
+  // le drapeau du groupe a disparu. Celui de chaque entrée est un champ du
+  // formulaire depuis le 2026-11-23, quand le bot a commencé à le respecter.
   it('keeps a disabled entry disabled', () => {
     const [saved] = toProtectiveEntries([toProtectiveEntryForm({ ...HAND_TUNED, enabled: false })]);
 
     expect(saved.enabled).toBe(false);
+  });
+
+  // Absent vaut actif pour le bot : rien n'oblige à l'écrire, et l'écrire
+  // ferait d'une relecture sans retouche une modification.
+  it('reads a missing flag as enabled, and leaves it missing while enabled', () => {
+    const { enabled: _absent, ...withoutFlag } = HAND_TUNED;
+    const form = toProtectiveEntryForm(withoutFlag);
+
+    expect(form.enabled).toBe(true);
+    expect('enabled' in toProtectiveEntry(form)).toBe(false);
+  });
+
+  it('writes the flag the form sets over the one stored', () => {
+    const form = toProtectiveEntryForm({ ...HAND_TUNED, enabled: true });
+
+    expect(toProtectiveEntry({ ...form, enabled: false }).enabled).toBe(false);
+    expect(
+      toProtectiveEntry({
+        ...toProtectiveEntryForm({ ...HAND_TUNED, enabled: false }),
+        enabled: true,
+      }).enabled,
+    ).toBe(true);
   });
 
   it('gives exactly the entries of the form, in order', () => {

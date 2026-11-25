@@ -99,12 +99,16 @@ export interface ProtectiveModalResult {
 /**
  * Vérifie que la somme des sizePercent pour un type donné (tp|sl) ≤ 100.
  * Appliqué sur le FormArray global.
+ *
+ * Les entrées désactivées n'y comptent pas : le bot ne les pose pas, elles ne
+ * prennent donc aucune part de la position (`hl-protection.service.ts`, depuis
+ * le 2026-11-23). Les compter interdirait de garder un jeu de réserve éteint.
  */
 function sizePercentSumValidator(type: TpslType): ValidatorFn {
   return (control: AbstractControl): ValidationErrors | null => {
     if (!(control instanceof FormArray)) return null;
     const sum = (control.controls as FormGroup[])
-      .filter((g) => g.get('tpsl')?.value === type)
+      .filter((g) => g.get('tpsl')?.value === type && g.get('enabled')?.value !== false)
       .reduce((acc, g) => acc + (Number(g.get('sizePercent')?.value) || 0), 0);
     return sum > 100 ? { [`${type}SumExceeds100`]: { sum: Math.round(sum * 10) / 10 } } : null;
   };
@@ -131,6 +135,7 @@ type ProtectiveEntryGroup = FormGroup<{
   anchor: FormControl<PriceAnchor>;
   followMode: FormControl<FollowMode>;
   boundedByEntry: FormControl<boolean>;
+  enabled: FormControl<boolean>;
   carried: FormControl<CarriedProtectiveFields>;
 }>;
 
@@ -318,6 +323,7 @@ export class ProtectiveModalComponent implements OnInit {
       anchor: [value.anchor],
       followMode: [value.followMode, Validators.required],
       boundedByEntry: [value.boundedByEntry],
+      enabled: [value.enabled],
       // Ce qui reste sans champ à l'écran — condition, drapeaux, champs d'un
       // build plus récent : le formulaire le rend tel quel.
       carried: [value.carried],
@@ -348,13 +354,18 @@ export class ProtectiveModalComponent implements OnInit {
     const rows = this.entries.getRawValue();
     const sum = (type: TpslType) =>
       rows
-        .filter((row) => row.tpsl === type)
+        .filter((row) => row.tpsl === type && row.enabled)
         .reduce((s, row) => s + (Number(row.sizePercent) || 0), 0);
     this.tpSum.set(sum('tp'));
     this.slSum.set(sum('sl'));
   }
 
   // ── Template helpers ──────────────────────────────────────────────────────
+
+  /** L'entrée est-elle posée par le bot ? Une entrée désactivée reste au formulaire, sans effet. */
+  isEnabled(i: number): boolean {
+    return this.entryGroup(i).controls.enabled.value;
+  }
 
   isTp(i: number): boolean {
     return this.entryGroup(i).get('tpsl')?.value === 'tp';
