@@ -155,8 +155,9 @@ main. Le modèle doit donc distinguer deux états qui se ressemblent, et un test
 | règles **désactivées** (`enabled: false`) | non               | **non, jamais**               | oui     | oui         |
 | côté **absent**                           | non               | non                           | non     | non         |
 
-⚠️ La deuxième ligne change avec la décision du 2026-11-26, à réaliser : un côté dont le signal est retombé ne ferme
-plus que sur un changement d'avis survenu après l'ouverture. Voir
+⚠️ La deuxième ligne a changé le 2026-11-26, pour une stratégie à règles (réalisé dans le bot) : un côté dont le signal
+est retombé ne ferme plus que sur un changement d'avis survenu après l'ouverture. Une stratégie codée en dur garde la
+règle de la table. Voir
 [Le bot prioritaire, et la sortie sur un changement d'avis](#le-bot-prioritaire-et-la-sortie-sur-un-changement-davis).
 
 Et pour la stratégie entière :
@@ -219,8 +220,9 @@ ouverte par un latent laissait les autres latents au carnet »). Une garde n'y t
 
 ## Le bot prioritaire, et la sortie sur un changement d'avis
 
-Décidé le 2026-11-26, **à réaliser** (étape 3 bis de [l'ordre de réalisation](#lordre-de-réalisation)). Ce qui suit
-décrit la cible ; le bot fait encore ce que dit [Ce que « désactivé » veut dire](#ce-que--désactivé--veut-dire).
+Décidé le 2026-11-26 (étape 3 bis de [l'ordre de réalisation](#lordre-de-réalisation)). **La règle de sortie est
+réalisée dans le bot le même jour** ; la confirmation dans l'app, et le texte de l'avis d'ordre manuel qui décrit encore
+l'ancienne règle, restent à faire.
 
 ### Ce que la simulation a montré
 
@@ -485,7 +487,7 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`.
 | 1 — le modèle                | **fait** : types, validation par côté (`LEGACY_STRATEGY_SHAPE`, `UNKNOWN_EXIT_BEHAVIOR`, `INVALID_SIDE_SIGNALS`, `SIGNALS_ON_CODED_STRATEGY`, `NOTHING_CAN_ACT`, `RETIRED_LATENT_SIDE`, `UNSUPPORTED_LATENT_ORDER_TYPE`), `migrateLegacyPair`. Le bot lit la forme par côté ; l'app l'écrit et fait migrer                                                                                                                      |
 | 2 — le bot tient la promesse | **fait** : latents à déclencheur refusés ; « règles désactivées » ne fait plus sortir (`decidingSides`, éprouvé sur le faux gateway) ; une garde ne touche à rien à plat ; une position prend les protections de **son** côté ; le placement respecte le drapeau `enabled` d'une protection, que l'app montre et rend éditable ; l'app prévient à la pose d'un ordre manuel, avec l'heure du prochain passage servie par le bot |
 | 3 — le backtest du bloc      | **fait** : `POST /analysis` reçoit le bloc entier (`strategy`) et le bot le rejoue avec les fonctions du réel (latents limite en maker sur traversée stricte, stops et cibles en taker, le pire d'abord dans une bougie, une position à la fois) ; en position, il annule les ordres limite non `reduceOnly`. L'app envoie le bloc, dessine les positions simulées, et backtest une paire depuis Bot Strategies                 |
-| 3 bis — la sortie            | **décidé, à réaliser** : les règles ne ferment plus que sur un changement d'avis après l'ouverture ; l'app demande une confirmation avant d'ouvrir à la main sur une paire activée                                                                                                                                                                                                                                              |
+| 3 bis — la sortie            | **le bot : fait, non committé** — les règles ne ferment plus que sur un changement d'avis après l'ouverture. **L'app : à faire** — la confirmation avant d'ouvrir à la main sur une paire activée, et l'avis d'ordre manuel                                                                                                                                                                                                     |
 | 4 à 6                        | à faire                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et
