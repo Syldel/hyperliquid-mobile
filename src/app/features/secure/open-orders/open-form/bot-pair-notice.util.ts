@@ -267,7 +267,11 @@ function positionEffects(pair: IExchangePair, input: ManualOrderBotNoticeInput):
  * Ce qui ferme la position sur un signal, selon `judgeExit` puis `exitBehavior` ; `null` quand aucun
  * signal ne la ferme (`NEVER`, ou aucun côté qui décide).
  */
-function signalExit(strategy: IExchangeStrategy | undefined, side: PerpSide): string | null {
+function signalExit(
+  strategy: IExchangeStrategy | undefined,
+  side: PerpSide,
+  owner: 'its' | 'the' = 'its',
+): string | null {
   if (!strategy) return null;
   const deciding = decidingSides(strategy);
   if (!deciding[side] && !deciding[OTHER[side]]) return null;
@@ -276,21 +280,34 @@ function signalExit(strategy: IExchangeStrategy | undefined, side: PerpSide): st
   let reasons: string;
   if (isCoded(strategy)) {
     // Sans timeline datée, le bot garde pour elle l'état du passage (`rule: 'state'`).
-    reasons = 'its code decides to exit';
+    reasons = `${owner} code decides to exit`;
   } else {
     const parts: string[] = [];
     // Un `EXIT` survenu après l'ouverture, et non plus l'absence de signal (2026-11-26). Une sortie
     // antérieure ne compte pas : une position ouverte à la main ou par un latent est tenue.
     if (deciding[side]) {
-      parts.push(`its ${lower(side)} rules signal an exit after the position opened`);
+      parts.push(`${owner} ${lower(side)} rules signal an exit after the position opened`);
     }
-    if (deciding[OTHER[side]]) parts.push(`its ${lower(OTHER[side])} rules signal an entry`);
+    if (deciding[OTHER[side]]) parts.push(`${owner} ${lower(OTHER[side])} rules signal an entry`);
     reasons = parts.join(' or ');
   }
 
   // `EXIT_ON_PROFIT_ONLY` laisse passer un PnL nul : le bot compare `>= 0`.
   const unless = strategy.exitBehavior === 'EXIT_ON_PROFIT_ONLY' ? ', unless it is at a loss' : '';
   return `${reasons}${unless}`;
+}
+
+/**
+ * Ce qui ferme une position de ce côté sur un signal, en fin de phrase (« its long rules signal an
+ * exit after the position opened… ») ; `null` quand aucun signal ne la ferme.
+ *
+ * Exporté pour le builder, qui le montre sous les règles de chaque côté : une seule rédaction de la
+ * règle de sortie, celle que l'avis d'ordre manuel et la confirmation emploient déjà.
+ */
+export function signalExitOf(strategy: IExchangeStrategy, side: StrategySideKey): string | null {
+  // « the » et non « its » : dans « A signal closes a long position when its short rules… », le
+  // possessif se rapporterait à la position (mesuré à l'écran le 2026-11-26).
+  return signalExit(strategy, side === 'long' ? 'LONG' : 'SHORT', 'the');
 }
 
 function isCoded(strategy: IExchangeStrategy): boolean {

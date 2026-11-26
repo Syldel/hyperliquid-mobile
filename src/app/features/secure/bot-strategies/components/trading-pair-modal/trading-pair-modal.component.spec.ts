@@ -12,7 +12,11 @@ import type {
   StrategyMeta,
 } from '@syldel/trading-shared-types';
 import { NEVER, of, type Observable } from 'rxjs';
-import { toStrategyDocument } from '../../../strategies/models/strategy-document.model';
+import {
+  documentRules,
+  toStrategyDocument,
+  type StrategyDocument,
+} from '../../../strategies/models/strategy-document.model';
 import {
   TradingPairModalComponent,
   type TradingPairModalResult,
@@ -165,7 +169,7 @@ describe('TradingPairModalComponent prefill', () => {
     component.ruleDocument.set({
       id: 'st_picked',
       name: 'Picked',
-      rules: {},
+      block: { exitBehavior: 'STRATEGY_SIGNAL' },
       createdAt: 1,
       updatedAt: 1,
       schemaVersion: 1,
@@ -214,7 +218,7 @@ describe('TradingPairModalComponent prefill', () => {
     );
 
     expect(component.ruleDocument()?.name).toBe('Breakout');
-    expect(component.ruleDocument()?.rules).toEqual({
+    expect(documentRules(component.ruleDocument()!)).toEqual({
       long: { entry: { type: 'logical', operator: 'AND', conditions: [] } },
     });
   });
@@ -681,7 +685,7 @@ describe('TradingPairModalComponent — what saving writes', () => {
     mount(off);
 
     expect(component.form.getRawValue().longActive).toBe(false);
-    expect(component.ruleDocument()?.rules).toEqual({ long: { entry: ABOVE_100 } });
+    expect(documentRules(component.ruleDocument()!)).toEqual({ long: { entry: ABOVE_100 } });
   });
 
   // Le filet de la page, qui fait migrer avant d'ouvrir cette modale : sur
@@ -697,10 +701,127 @@ describe('TradingPairModalComponent — what saving writes', () => {
       },
     } as unknown as TradingPair);
     component.ruleDocument.set(
-      toStrategyDocument({ name: 'Breakout', rules: { long: { entry: ABOVE_100 } } }, 'st_x'),
+      toStrategyDocument(
+        {
+          name: 'Breakout',
+          exitBehavior: 'STRATEGY_SIGNAL',
+          long: { signals: { enabled: true, entry: ABOVE_100 } },
+        },
+        'st_x',
+      ),
     );
 
     await expect(component.submit()).rejects.toThrow('pre-0.36.0 shape');
     expect(modalCtrl.dismissed).toHaveLength(0);
+  });
+
+  describe('the block of a library document (schema 2)', () => {
+    /** Le builder ouvert depuis la paire : rend ce qu'il a reçu, et ce qu'il renverra. */
+    function builderReturning(returned: StrategyDocument | null): { opened?: StrategyDocument } {
+      const seen: { opened?: StrategyDocument } = {};
+      vi.spyOn(TestBed.inject(ModalController), 'create').mockImplementation((async (options: {
+        componentProps: { initialDocument: () => StrategyDocument };
+      }) => {
+        seen.opened = options.componentProps.initialDocument();
+        return {
+          present: async () => {},
+          onDidDismiss: async () => ({ data: returned, role: returned ? 'confirm' : 'cancel' }),
+        };
+      }) as never);
+      return seen;
+    }
+
+    const libraryDocument = (block: StrategyDocument['block']): StrategyDocument => ({
+      id: 'st_lib',
+      name: 'From the library',
+      block,
+      createdAt: 1,
+      updatedAt: 1,
+      schemaVersion: 2,
+    });
+
+    // Le formulaire est ce qui s'enregistre : le builder doit s'ouvrir sur ce qu'il montre, pas sur
+    // l'état du document au moment où la paire a été ouverte.
+    it('opens the builder on the switches and exit behaviour the form shows', async () => {
+      mount(sidedPair());
+      component.form.patchValue({ longActive: false, exitBehavior: 'NEVER' });
+      const seen = builderReturning(null);
+
+      await component.editRules();
+
+      expect(seen.opened?.block.exitBehavior).toBe('NEVER');
+      expect(seen.opened?.block.long?.signals?.enabled).toBe(false);
+    });
+
+    // Depuis le schéma 2, ils font partie de la stratégie : le formulaire qui les enregistre doit
+    // montrer ceux du document qu'on vient d'éditer.
+    it('takes the switches and exit behaviour of the document the builder returns', async () => {
+      mount(sidedPair());
+      builderReturning(
+        libraryDocument({
+          exitBehavior: 'NEVER',
+          long: { signals: { enabled: false, entry: ABOVE_100 } },
+          short: { signals: { enabled: true, entry: ABOVE_100 } },
+        }),
+      );
+
+      await component.editRules();
+
+      expect(component.form.getRawValue()).toMatchObject({
+        exitBehavior: 'NEVER',
+        longActive: false,
+        shortActive: true,
+      });
+      const pair = await saved();
+      expect(pair.strategy?.long?.signals?.enabled).toBe(false);
+      expect(pair.strategy?.exitBehavior).toBe('NEVER');
+    });
+
+    // La paire possède encore ses latents et protections jusqu'à l'étape 4d : un document qui en
+    // porterait d'autres ne les remplace pas en silence.
+    it('keeps the protections of the edited pair over those of the document', async () => {
+      mount(sidedPair());
+      builderReturning(
+        libraryDocument({
+          exitBehavior: 'EXIT_ON_PROFIT_ONLY',
+          long: { signals: { enabled: true, entry: ABOVE_100 }, protective: [] },
+        }),
+      );
+
+      await component.editRules();
+      const pair = await saved();
+
+      expect(pair.strategy?.long?.protective).toEqual([STOP]);
+    });
+
+    // La garde sans règles : la paire porte ses protections, elle agit sans aucune règle.
+    it('saves a guard with no rule at all when the pair carries protections', async () => {
+      mount(sidedPair());
+      builderReturning(libraryDocument({ exitBehavior: 'EXIT_ON_PROFIT_ONLY' }));
+
+      await component.editRules();
+
+      expect(component.isValid()).toBe(true);
+      const pair = await saved();
+      expect(pair.strategy?.long).toEqual({ latent: [LATENT], protective: [STOP] });
+      expect(pair.strategy?.long?.signals).toBeUndefined();
+    });
+
+    // `NOTHING_CAN_ACT`, dit avant le bot : rien n'ouvre ni ne protège.
+    it('refuses rules that are all off on a pair with nothing else', () => {
+      const bare = sidedPair();
+      bare.strategy = {
+        name: 'Breakout',
+        shortname: 'advanced-rules',
+        exitBehavior: 'STRATEGY_SIGNAL',
+        long: { signals: { enabled: true, entry: ABOVE_100 } },
+      };
+      mount(bare);
+      expect(component.isValid()).toBe(true);
+
+      component.form.patchValue({ longActive: false });
+
+      expect(component.isValid()).toBe(false);
+    });
   });
 });

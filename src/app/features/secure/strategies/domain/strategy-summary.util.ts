@@ -1,5 +1,10 @@
 import type { StrategyRules } from '@syldel/trading-shared-types';
-import { DEFAULT_STRATEGY_BRANCHES, type StrategyBranch } from '../models/strategy-document.model';
+import {
+  DEFAULT_STRATEGY_BRANCHES,
+  documentRules,
+  type StrategyBranch,
+  type StrategyDocument,
+} from '../models/strategy-document.model';
 import { getAtPath, isLogicalGroup } from './strategy-tree.ops';
 
 /**
@@ -90,4 +95,21 @@ export function branchSummary(
 ): string {
   const used = filledBranches(rules, branches);
   return used.length > 0 ? used.map((branch) => branch.label).join(' · ') : emptyLabel;
+}
+
+/**
+ * Le résumé d'un document de la bibliothèque : ses branches renseignées, et chaque côté **éteint**
+ * nommé à la suite (« Short rules off »).
+ *
+ * Un côté éteint garde ses règles, qui ne décident pourtant de rien : les lister sans le dire ferait
+ * lire une stratégie longue comme une stratégie des deux côtés.
+ */
+export function documentSummary(document: StrategyDocument): string {
+  const rules = documentRules(document);
+  const off = (['long', 'short'] as const)
+    .filter((key) => document.block[key]?.signals?.enabled === false)
+    .filter((key) => filledBranches(rules).some((branch) => branch.id.startsWith(`${key}.`)))
+    .map((key) => `${key === 'long' ? 'Long' : 'Short'} rules off`);
+  const summary = branchSummary(rules);
+  return off.length > 0 ? [summary, ...off].join(' · ') : summary;
 }

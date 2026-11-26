@@ -7,7 +7,10 @@ import {
 } from '../domain/strategy-node.factory';
 import { getAtPath } from '../domain/strategy-tree.ops';
 import {
+  documentRules,
+  emptyBlock,
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
+  withBlockRules,
   type StrategyDocument,
 } from '../models/strategy-document.model';
 import { StrategyBuilderStore } from './strategy-builder.store';
@@ -16,7 +19,7 @@ function document(rules: StrategyRules = {}): StrategyDocument {
   return {
     id: 'st_1',
     name: 'Draft',
-    rules,
+    block: withBlockRules(emptyBlock(), rules),
     createdAt: 1,
     updatedAt: 1,
     schemaVersion: STRATEGY_DOCUMENT_SCHEMA_VERSION,
@@ -42,7 +45,7 @@ describe('StrategyBuilderStore', () => {
     store.open(doc);
 
     expect(store.name()).toBe('Draft');
-    expect(store.rules()).toBe(doc.rules);
+    expect(store.rules()).toEqual(documentRules(doc));
     expect(store.editedPaths()).toEqual([]);
     expect(store.canUndo()).toBe(false);
   });
@@ -132,7 +135,7 @@ describe('StrategyBuilderStore', () => {
 
       store.undo();
 
-      expect(store.rules()).toBe(doc.rules);
+      expect(store.rules()).toEqual(documentRules(doc));
       expect(store.editedPaths()).toEqual([]);
       expect(store.canUndo()).toBe(false);
     });
@@ -142,7 +145,7 @@ describe('StrategyBuilderStore', () => {
       store.open(doc);
       store.undo();
 
-      expect(store.rules()).toBe(doc.rules);
+      expect(store.rules()).toEqual(documentRules(doc));
     });
   });
 
@@ -196,7 +199,7 @@ describe('StrategyBuilderStore', () => {
       const result = store.toDocument()!;
 
       expect(result.name).toBe('Renamed');
-      expect(result.rules.short).toBeUndefined();
+      expect(result.block.short).toBeUndefined();
       expect(result.id).toBe('st_1');
       expect(result.createdAt).toBe(1);
     });
@@ -478,5 +481,105 @@ describe('StrategyBuilderStore - local verdict', () => {
     store.open(document({ long: { entry: createLogicalGroup(), exit: filledEntry } }));
 
     expect(store.localIssues()).toEqual([]);
+  });
+
+  describe('the block: switches and exit behaviour', () => {
+    function stored(block: StrategyDocument['block']): StrategyDocument {
+      return { ...document(), block };
+    }
+
+    it('opens on the switches and exit behaviour the document stores', () => {
+      store.open(
+        stored({
+          exitBehavior: 'NEVER',
+          long: { signals: { enabled: false, entry: filledEntry } },
+        }),
+      );
+
+      expect(store.exitBehavior()).toBe('NEVER');
+      expect(store.active()).toEqual({ long: false, short: true });
+    });
+
+    // Un côté éteint garde ses règles : l'arbre les montre, pour pouvoir le rallumer.
+    it('edits the rules of a side that is off', () => {
+      store.open(
+        stored({
+          exitBehavior: 'NEVER',
+          long: { signals: { enabled: false, entry: filledEntry } },
+        }),
+      );
+
+      expect(store.rules()).toEqual({ long: { entry: filledEntry } });
+    });
+
+    it('saves the switch and the exit behaviour set during the session', () => {
+      store.open(document({ long: { entry: filledEntry } }));
+
+      store.setSideActive('long', false);
+      store.setExitBehavior('EXIT_ON_PROFIT_ONLY');
+
+      expect(store.toDocument()!.block).toEqual({
+        exitBehavior: 'EXIT_ON_PROFIT_ONLY',
+        long: { signals: { enabled: false, entry: filledEntry } },
+      });
+    });
+
+    // Le builder ne les édite pas encore (étapes 4b et 4c) : les perdre à l'enregistrement
+    // changerait en silence ce qu'une paire exécute.
+    it('keeps the latents and protections of the document it does not edit', () => {
+      const protective = [{ tpsl: 'sl', sizePercent: 100 }] as unknown as NonNullable<
+        StrategyDocument['block']['long']
+      >['protective'];
+      store.open(
+        stored({
+          exitBehavior: 'NEVER',
+          long: { signals: { enabled: true, entry: filledEntry }, protective },
+        }),
+      );
+
+      store.setBranch('rules.long.entry', undefined);
+
+      expect(store.toDocument()!.block.long).toEqual({ protective });
+    });
+
+    // La règle `NOTHING_CAN_ACT` du bot : des règles éteintes des deux côtés n'ouvrent ni ne
+    // protègent rien, il n'y a pas de quoi interroger le bot.
+    it('cannot be attached when every side with rules is off', () => {
+      store.open(document({ long: { entry: filledEntry } }));
+      expect(store.canAttach()).toBe(true);
+
+      store.setSideActive('long', false);
+
+      expect(store.canAttach()).toBe(false);
+    });
+
+    it('can be attached with its rules off when a protection still acts: the guard', () => {
+      const protective = [{ tpsl: 'sl', sizePercent: 100 }] as unknown as NonNullable<
+        StrategyDocument['block']['long']
+      >['protective'];
+      store.open(
+        stored({
+          exitBehavior: 'NEVER',
+          long: { signals: { enabled: false, entry: filledEntry }, protective },
+        }),
+      );
+
+      expect(store.canAttach()).toBe(true);
+    });
+
+    // Le bot valide aussi un côté éteint, qu'on rallume d'un geste.
+    it('still blocks on an issue in the rules of a side that is off', () => {
+      store.open(
+        document({ long: { entry: filledEntry }, short: { entry: createLogicalGroup() } }),
+      );
+      store.setBranch('rules.short.entry', {
+        type: 'logical',
+        operator: 'AND',
+        conditions: [{ type: 'comparison' } as unknown as RuleNode],
+      });
+      store.setSideActive('short', false);
+
+      expect(store.canAttach()).toBe(false);
+    });
   });
 });

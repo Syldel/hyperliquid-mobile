@@ -173,7 +173,7 @@ function isEmptyLogicalGroup(node: unknown): boolean {
  * être persistée. Trois cas, et un seul est subtil :
  *
  * - `exit` vide → retirée ;
- * - `entry` vide **et** pas d'`exit` → le côté entier est retiré ;
+ * - `entry` vide ou absente, **et** pas d'`exit` → le côté entier est retiré ;
  * - `entry` vide mais `exit` renseigné → **les deux sont conservés**. `entry`
  *   est obligatoire dans `SideRules` : le retirer forcerait à jeter aussi le
  *   travail fait sur `exit`. Un groupe `entry` vide reste un `LogicalGroup`
@@ -193,7 +193,11 @@ export function pruneEmptyRuleBranches(rules: StrategyRules): StrategyRules {
 
     const hasUsefulExit = config.exit !== undefined && !isEmptyLogicalGroup(config.exit);
 
-    if (isEmptyLogicalGroup(config.entry) && !hasUsefulExit) {
+    // Une `entry` absente compte pour vide : « Remove » sur l'entrée d'un côté sans sortie laisse
+    // un côté `{}`, que le bloc lisait comme des signaux sans entrée — refusés par le bot.
+    const entryIsEmpty = config.entry === undefined || isEmptyLogicalGroup(config.entry);
+
+    if (entryIsEmpty && !hasUsefulExit) {
       delete next[side];
       changed = true;
       continue;

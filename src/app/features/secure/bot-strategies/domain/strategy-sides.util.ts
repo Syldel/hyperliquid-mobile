@@ -15,8 +15,10 @@ import type {
  * `enabled`), ses entrées latentes et ses protections, et `exitBehavior` vit
  * dans la stratégie. La décision : `docs/strategies/strategy-model.md`.
  *
- * La bibliothèque locale, elle, garde sa forme (`StrategyDocument.rules`)
- * jusqu'à l'étape du builder : ce fichier fait le pont entre les deux, sans
+ * La bibliothèque locale range le même bloc depuis son schéma 2
+ * (`StrategyDocument.block`). La modale de paire garde jusqu'à l'étape 4d ses
+ * propres contrôles (comportement de sortie, interrupteurs) et ses latents et
+ * protections : ce fichier recompose les côtés depuis les règles éditées, sans
  * que la modale de paire ni celle des protections aient à relire une
  * stratégie à leur façon.
  *
@@ -65,7 +67,8 @@ export function sideSignalsActive(
 export function composeSides(params: {
   rules: StrategyRules | null;
   active: Readonly<Record<StrategySideKey, boolean>>;
-  previous: IExchangeStrategy | undefined;
+  /** D'où reconduire latents et protections : la stratégie de la paire, ou un bloc. */
+  previous: Pick<IExchangeStrategy, StrategySideKey> | undefined;
 }): Pick<IExchangeStrategy, StrategySideKey> {
   const sides: Pick<IExchangeStrategy, StrategySideKey> = {};
   for (const key of SIDE_KEYS) {

@@ -213,6 +213,16 @@ describe('pruneEmptyRuleBranches', () => {
     expect(next.short).toBe(rules.short);
   });
 
+  // « Remove » sur l'entrée d'un côté sans sortie : le côté restait `{}`, lu ensuite comme des
+  // signaux sans entrée (`{ enabled: true }`), que le bot refuse.
+  it('drops a side left with no branch at all', () => {
+    const rules = { long: {}, short: { entry: filled } } as unknown as StrategyRules;
+    const next = pruneEmptyRuleBranches(rules);
+
+    expect(next.long).toBeUndefined();
+    expect(next.short).toBe(rules.short);
+  });
+
   // Le cas subtil : jeter le côté ferait perdre le travail fait sur `exit`.
   it('keeps an empty entry when the exit carries conditions', () => {
     const rules: StrategyRules = { long: { entry: empty, exit: filled } };

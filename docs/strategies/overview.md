@@ -36,17 +36,30 @@ chart est **littéralement** ce que le bot exécutera.
 
 ## `StrategyDocument` (`models/strategy-document.model.ts`)
 
-Une stratégie telle que la bibliothèque la conserve : `id`, `name`, `rules`, horodatages,
+Une stratégie telle que la bibliothèque la conserve : `id`, `name`, `block`, horodatages,
 et `schemaVersion`.
 
-`rules` est **exactement** le type partagé, sans conversion. Les deux adaptateurs
-n'emballent que :
+`block` (schéma 2, depuis le 2026-11-26) est **exactement** la partie exécutable du type
+partagé : `IExchangeStrategy` sans son nom, son `shortname` ni ses `settings` — le
+comportement de sortie, et pour chaque côté ses signaux avec leur interrupteur, ses latents
+et ses protections. Les deux adaptateurs n'emballent que :
 
 - `toAnalysisRequest(document)` — pour un backtest, l'`id` du document servant d'id de
   série de signaux ;
-- `toExchangeStrategy(document)` — pour la validation serveur **et** pour l'écriture d'une
-  paire du bot. Un seul adaptateur pour les deux, afin que ce qui est validé soit
-  littéralement ce qui sera exécuté.
+- `toExchangeStrategy(document)` — pour la validation serveur, et sous la même forme que le
+  backtest : ce qui est validé et mesuré est littéralement le bloc rangé.
+
+L'arbre de règles, lui, s'édite sous la forme `StrategyRules` que toutes les opérations et
+tous les chemins (`rules.long.entry…`) connaissent : `documentRules` la lit dans le bloc
+(côtés éteints compris), `withBlockRules` l'y remet en reconduisant interrupteurs, latents et
+protections. `activeDocumentRules` ne garde que les côtés allumés : c'est ce que le chart
+évalue.
+
+Un document du schéma 1 portait `rules` seules. `migrateStrategyDocument` le lit comme le bloc
+sous lequel il était déjà backtesté et posé sur une paire — règles allumées,
+`STRATEGY_SIGNAL`, ni latent ni protection —, à la lecture de la bibliothèque comme à
+l'import. Lire n'écrit rien : la forme 2 atteint le stockage à la prochaine écriture. Une
+entrée sans `block` ni `rules` fait **lever** `load`, sans rien réécrire.
 
 `schemaVersion` sert aussi de marqueur de provenance : une valeur supérieure à
 `STRATEGY_DOCUMENT_SCHEMA_VERSION` signale un document écrit par un build plus récent,

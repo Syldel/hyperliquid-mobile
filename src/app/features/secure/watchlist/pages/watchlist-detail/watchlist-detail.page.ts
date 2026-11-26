@@ -86,7 +86,10 @@ import {
   strategyColorAvoiding,
 } from '../../../strategies/domain/strategy-color.util';
 import { partitionAttachedStrategies } from '../../utils/attached-strategies.util';
-import { toAnalysisRequest } from '../../../strategies/models/strategy-document.model';
+import {
+  activeDocumentRules,
+  toAnalysisRequest,
+} from '../../../strategies/models/strategy-document.model';
 import {
   collectStrategyOperands,
   type StrategyExpression,
@@ -494,7 +497,9 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       const document = this.strategyLibrary.getById(ref.strategyId);
       if (!document) continue;
 
-      for (const expression of collectStrategyOperands(document.rules, catalogue)) {
+      // Les seuls côtés allumés : ceux que le backtest évalue. Tracer les opérandes de règles
+      // éteintes montrerait des courbes qu'aucun signal du chart n'utilise.
+      for (const expression of collectStrategyOperands(activeDocumentRules(document), catalogue)) {
         const source = `${document.name} · ${expression.branches.join(', ')}`;
         const existing = collected.get(expression.id);
 

@@ -55,36 +55,97 @@
           (ionInput)="store.setName($event.detail.value ?? '')"
         />
       </ion-item>
+      <ion-item>
+        <ion-select
+          label="Exit behavior"
+          labelPlacement="stacked"
+          interface="action-sheet"
+          placeholder="Select an exit behavior"
+          [value]="store.exitBehavior()"
+          (ionChange)="store.setExitBehavior($event.detail.value)"
+        >
+          @for (option of exitBehaviors(); track option.value) {
+            <ion-select-option [value]="option.value">{{ option.label }}</ion-select-option>
+          }
+        </ion-select>
+      </ion-item>
+      @if (exitBehaviorDescription()) {
+        <ion-item lines="none" class="exit-behavior-item">
+          <ion-note class="exit-behavior">{{ exitBehaviorDescription() }}</ion-note>
+        </ion-item>
+      }
     </ion-list>
 
-    @for (branch of branches(); track branch.id) {
-      <div class="branch">
-        <div class="branch-head">
-          <h2>{{ branch.label }}</h2>
-          @if (branchGroup(branch)) {
-            <ion-button fill="clear" size="small" color="medium" (click)="disableBranch(branch)">
-              Remove
-            </ion-button>
-          } @else {
-            <ion-button fill="clear" size="small" (click)="enableBranch(branch)">Add</ion-button>
-          }
-        </div>
-
-        @if (branchGroup(branch)) {
-          <app-rule-tree [path]="branchPath(branch)" [depth]="0" />
-        } @else if (!hasImplicitExit(branch)) {
-          <p class="empty">Not used by this strategy.</p>
+    @for (side of sides(); track side.key) {
+      <section class="side">
+        <!-- Un interrupteur par côté qui porte des règles (signals.enabled). Éteint, le côté
+             n'entre plus et ses règles ne ferment plus jamais sa position ; latents et
+             protections continuent. Ses règles restent dans le document, pour le rallumer. -->
+        @if (sideHasRules(side.key)) {
+          <ion-item lines="none" class="side-toggle">
+            <ion-toggle
+              justify="space-between"
+              [checked]="store.active()[side.key]"
+              (ionChange)="store.setSideActive(side.key, $event.detail.checked)"
+            >
+              <ion-label class="ion-text-wrap">
+                {{ side.label }} rules on
+                @if (!store.active()[side.key]) {
+                  <p>
+                    Off: these rules open no {{ side.key }} position and never close one. They stay
+                    saved, to turn them back on.
+                  </p>
+                }
+              </ion-label>
+            </ion-toggle>
+          </ion-item>
         }
 
-        <!-- Le moteur ne lit pas une sortie absente comme « jamais » : il sort
-             dès que l'entrée cesse d'être vraie. Voir implicitExitBranchIds. -->
-        @if (hasImplicitExit(branch)) {
-          <p class="implicit-exit">
-            No exit rules: the position closes on the first candle where the entry rules are no
-            longer true. With a one-candle event such as a crossover, that is the very next candle.
-          </p>
+        @for (branch of side.branches; track branch.id) {
+          <div class="branch">
+            <div class="branch-head">
+              <h2>{{ branch.label }}</h2>
+              @if (branchGroup(branch)) {
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="medium"
+                  (click)="disableBranch(branch)"
+                >
+                  Remove
+                </ion-button>
+              } @else {
+                <ion-button fill="clear" size="small" (click)="enableBranch(branch)">
+                  Add
+                </ion-button>
+              }
+            </div>
+
+            @if (branchGroup(branch)) {
+              <app-rule-tree [path]="branchPath(branch)" [depth]="0" />
+            } @else if (!hasImplicitExit(branch)) {
+              <p class="empty">Not used by this strategy.</p>
+            }
+
+            <!-- Le moteur ne lit pas une sortie absente comme « jamais » : il sort
+                 dès que l'entrée cesse d'être vraie. Voir implicitExitBranchIds. -->
+            @if (hasImplicitExit(branch)) {
+              <p class="implicit-exit">
+                No exit rules: the rules exit on the first candle where the entry rules are no
+                longer true. With a one-candle event such as a crossover, that is the very next
+                candle.
+              </p>
+            }
+          </div>
         }
-      </div>
+
+        <!-- La règle de sortie de l'étape 3 bis, lue sur le bloc qui serait enregistré : une
+             position que les règles n'ont pas ouverte n'est fermée que par leur changement
+             d'avis, et cette phrase est le seul endroit du builder où ça se lit. -->
+        @if (sideHasRules(side.key)) {
+          <p class="closing-rule">{{ closingRule(side) }}</p>
+        }
+      </section>
     }
 
     @if (store.newerBuildIssues().length > 0) {

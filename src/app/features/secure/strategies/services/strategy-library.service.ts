@@ -2,10 +2,14 @@ import { inject, Injectable, signal } from '@angular/core';
 import { AuthService } from '@auth/auth.service';
 import { StorageService } from '@storage/storage.service';
 import { filter, firstValueFrom } from 'rxjs';
-import type { StrategyRules } from '@syldel/trading-shared-types';
 import { pruneEmptyRuleBranches } from '../domain/strategy-tree.ops';
 import {
+  documentRules,
+  emptyBlock,
+  migrateStrategyDocument,
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
+  withBlockRules,
+  type StrategyBlock,
   type StrategyDocument,
 } from '../models/strategy-document.model';
 
@@ -26,7 +30,8 @@ import {
  * ============================================================================
  */
 
-type StrategyLibraryStorage = Record<string, StrategyDocument[]>;
+/** Rangé tel quel : un document 1 y dort jusqu'à sa prochaine écriture, voir `readDocuments`. */
+type StrategyLibraryStorage = Record<string, unknown[]>;
 
 @Injectable({ providedIn: 'root' })
 export class StrategyLibraryService {
@@ -64,7 +69,7 @@ export class StrategyLibraryService {
     // Pas de wallet : il n'y a pas de bibliothèque à montrer, et surtout pas
     // celle du wallet précédent — sortir sans toucher à `_documents` la
     // laissait affichée, et `getById` continuait de la servir à la watchlist.
-    const documents = address ? (all[address] ?? []) : [];
+    const documents = address ? readDocuments(all[address] ?? []) : [];
     this._documents.set(documents);
     return documents;
   }
@@ -92,12 +97,12 @@ export class StrategyLibraryService {
   }
 
   /** Crée et persiste une stratégie neuve, éventuellement pré-remplie. */
-  async create(name: string, rules: StrategyRules = {}): Promise<StrategyDocument> {
+  async create(name: string, block: StrategyBlock = emptyBlock()): Promise<StrategyDocument> {
     const now = Date.now();
     const document: StrategyDocument = {
       id: generateStrategyId(),
       name: name.trim(),
-      rules,
+      block,
       createdAt: now,
       updatedAt: now,
       schemaVersion: STRATEGY_DOCUMENT_SCHEMA_VERSION,
@@ -120,7 +125,7 @@ export class StrategyLibraryService {
     const updated: StrategyDocument = {
       ...document,
       name: document.name.trim(),
-      rules: pruneEmptyRuleBranches(document.rules),
+      block: withBlockRules(document.block, pruneEmptyRuleBranches(documentRules(document))),
       updatedAt: Date.now(),
       schemaVersion: Math.max(document.schemaVersion, STRATEGY_DOCUMENT_SCHEMA_VERSION),
     };
@@ -143,7 +148,7 @@ export class StrategyLibraryService {
   }
 
   /**
-   * Copie une stratégie sous un nouvel `id`. Les règles sont partagées par
+   * Copie une stratégie sous un nouvel `id`. Le bloc est partagé par
    * référence : elles ne sont jamais mutées en place (voir strategy-tree.ops.ts),
    * donc éditer la copie ne touchera pas l'originale.
    */
@@ -210,4 +215,28 @@ export function generateStrategyId(): string {
 
   idSequence += 1;
   return `st_${Date.now().toString(36)}_${idSequence}`;
+}
+
+/**
+ * Les documents rangés pour un wallet, dans la forme courante (`migrateStrategyDocument`).
+ *
+ * La migration d'un document 1 se fait **à la lecture**, en mémoire ; il est réécrit en 2 à la
+ * prochaine écriture de la bibliothèque, qui réécrit toute la liste. Rien n'est écrit pendant une
+ * lecture.
+ *
+ * Une entrée illisible fait **lever**, sans rien réécrire : l'écarter, c'était l'effacer du stockage
+ * à la prochaine écriture, sans que personne l'ait vue. La bibliothèque n'écrit que des documents
+ * qu'elle sait relire ; une telle entrée est un défaut à montrer, pas un cas à contourner.
+ */
+function readDocuments(stored: readonly unknown[]): StrategyDocument[] {
+  return stored.map((raw, index) => {
+    const document = migrateStrategyDocument(raw);
+    if (document) return document;
+
+    const name = (raw as { name?: unknown } | null)?.name;
+    throw new Error(
+      `Strategy library entry ${index + 1}${typeof name === 'string' ? ` ("${name}")` : ''} ` +
+        'has neither a block nor rules: the library was left untouched.',
+    );
+  });
 }

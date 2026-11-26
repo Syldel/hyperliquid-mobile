@@ -51,10 +51,14 @@ describe('migrateLegacyWatchlistStrategies', () => {
       {
         id: 's1',
         name: 'Breakout',
-        rules,
+        // Règles allumées, sortie par défaut : le bloc sous lequel ce chart évaluait la copie.
+        block: {
+          exitBehavior: 'STRATEGY_SIGNAL',
+          long: { signals: { enabled: true, ...rules.long! } },
+        },
         createdAt: 1000,
         updatedAt: 1000,
-        schemaVersion: 1,
+        schemaVersion: 2,
       },
     ]);
     expect(result.items[0].strategyRefs).toEqual([{ strategyId: 's1', visible: true }]);

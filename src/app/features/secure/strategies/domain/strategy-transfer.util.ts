@@ -1,5 +1,5 @@
-import type { StrategyRules } from '@syldel/trading-shared-types';
 import {
+  migrateStrategyDocument,
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
   type StrategyDocument,
 } from '../models/strategy-document.model';
@@ -40,7 +40,11 @@ import {
  */
 
 export const STRATEGY_TRANSFER_FORMAT = 'hyperliquid-mobile/strategy-library';
-export const STRATEGY_TRANSFER_VERSION = 1;
+/**
+ * 2 depuis le 2026-11-26 : l'enveloppe porte des documents 2 (`block`). Une enveloppe 1, ou un
+ * document 1 seul (`rules`), se lit toujours : chaque document passe par `migrateStrategyDocument`.
+ */
+export const STRATEGY_TRANSFER_VERSION = 2;
 
 /** L'enveloppe écrite à l'export. */
 export interface StrategyTransfer {
@@ -120,10 +124,15 @@ function entriesOf(parsed: unknown): unknown[] | null {
 /**
  * Lit un texte collé.
  *
- * `rules` et `name` sont **exigés** : sans règles il n'y a pas de stratégie, et
- * une stratégie sans nom est introuvable dans une liste. Le reste est complété,
- * et les valeurs retenues sont celles qui ne changent le sens de rien — un `id`
- * absent en fait un document neuf, des dates absentes valent maintenant.
+ * `name` est **exigé**, avec `block` (document 2) ou `rules` (document 1, migré
+ * explicitement par `migrateStrategyDocument`) : sans l'un ni l'autre il n'y a
+ * pas de stratégie, et une stratégie sans nom est introuvable dans une liste.
+ * Le reste est complété, et les valeurs retenues sont celles qui ne changent le
+ * sens de rien — un `id` absent en fait un document neuf, des dates absentes
+ * valent maintenant.
+ *
+ * Le contenu du bloc n'est pas jugé ici (voir l'en-tête) : un `exitBehavior`
+ * absent, par exemple, est signalé par le verdict du bot, pas deviné.
  */
 export function parseStrategyTransfer(
   text: string,
@@ -160,23 +169,24 @@ export function parseStrategyTransfer(
       return;
     }
 
-    if (!asRecord(record['rules'])) {
-      problems.push(`${position} ("${name}") carries no rules.`);
+    const migrated = migrateStrategyDocument(record);
+    if (!migrated) {
+      problems.push(`${position} ("${name}") carries neither a block nor rules.`);
       return;
     }
 
     const id = typeof record['id'] === 'string' && record['id'] ? record['id'] : newId();
     const createdAt = typeof record['createdAt'] === 'number' ? record['createdAt'] : now;
     const schemaVersion =
-      typeof record['schemaVersion'] === 'number'
-        ? record['schemaVersion']
+      typeof migrated.schemaVersion === 'number'
+        ? migrated.schemaVersion
         : STRATEGY_DOCUMENT_SCHEMA_VERSION;
 
     documents.push({
       id,
       name,
       ...(typeof record['description'] === 'string' ? { description: record['description'] } : {}),
-      rules: record['rules'] as StrategyRules,
+      block: migrated.block,
       createdAt,
       updatedAt: typeof record['updatedAt'] === 'number' ? record['updatedAt'] : now,
       schemaVersion,
@@ -220,7 +230,7 @@ export function planImport(
     // horloge a tourné.
     const identical =
       clash.name === document.name &&
-      JSON.stringify(clash.rules) === JSON.stringify(document.rules);
+      JSON.stringify(clash.block) === JSON.stringify(document.block);
 
     if (identical) {
       decisions.push({ document: clash, outcome: 'already-present', originalName: document.name });

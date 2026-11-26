@@ -3,6 +3,7 @@ import { AuthService } from '@auth/auth.service';
 import { BehaviorSubject } from 'rxjs';
 import { StorageService } from '@storage/storage.service';
 import type { LogicalGroup, StrategyRules } from '@syldel/trading-shared-types';
+import { documentRules, withBlockRules } from '../models/strategy-document.model';
 import { StrategyLibraryService } from './strategy-library.service';
 
 /** Preferences en mémoire — le comportement testé est celui du service, pas du plugin. */
@@ -62,7 +63,7 @@ describe('StrategyLibraryService', () => {
     const created = await service.create('Breakout');
 
     expect(created.id).toMatch(/^st_/);
-    expect(created.schemaVersion).toBe(1);
+    expect(created.schemaVersion).toBe(2);
     expect(service.documents()).toEqual([created]);
 
     const reloaded = await service.load();
@@ -154,11 +155,15 @@ describe('StrategyLibraryService', () => {
     const created = await service.create('Draft');
     const rules: StrategyRules = { long: { entry: filledGroup } };
 
-    const saved = await service.save({ ...created, name: '  Renamed  ', rules });
+    const saved = await service.save({
+      ...created,
+      name: '  Renamed  ',
+      block: withBlockRules(created.block, rules),
+    });
 
     expect(service.documents()).toHaveLength(1);
     expect(saved.name).toBe('Renamed');
-    expect(saved.rules).toEqual(rules);
+    expect(documentRules(saved)).toEqual(rules);
     expect(saved.updatedAt).toBeGreaterThanOrEqual(created.updatedAt);
     expect(saved.createdAt).toBe(created.createdAt);
   });
@@ -170,12 +175,15 @@ describe('StrategyLibraryService', () => {
 
     const saved = await service.save({
       ...created,
-      rules: { long: { entry: filledGroup, exit: emptyGroup }, short: { entry: emptyGroup } },
+      block: withBlockRules(created.block, {
+        long: { entry: filledGroup, exit: emptyGroup },
+        short: { entry: emptyGroup },
+      }),
     });
 
-    expect(saved.rules.short).toBeUndefined();
-    expect(saved.rules.long!.entry).toBe(filledGroup);
-    expect('exit' in saved.rules.long!).toBe(false);
+    expect(saved.block.short).toBeUndefined();
+    expect(saved.block.long!.signals!.entry).toBe(filledGroup);
+    expect('exit' in saved.block.long!.signals!).toBe(false);
   });
 
   it('never lowers a schemaVersion written by a newer build', async () => {
@@ -188,7 +196,7 @@ describe('StrategyLibraryService', () => {
   it('duplicates under a fresh id without touching the source', async () => {
     const source = await service.save({
       ...(await service.create('Original')),
-      rules: { long: { entry: filledGroup } },
+      block: { exitBehavior: 'NEVER', long: { signals: { enabled: true, entry: filledGroup } } },
     });
 
     const copy = await service.duplicate(source.id);
@@ -196,7 +204,7 @@ describe('StrategyLibraryService', () => {
     expect(copy).not.toBeNull();
     expect(copy!.id).not.toBe(source.id);
     expect(copy!.name).toBe('Original (copy)');
-    expect(copy!.rules).toEqual(source.rules);
+    expect(copy!.block).toEqual(source.block);
     expect(service.getById(source.id)!.name).toBe('Original');
   });
 
@@ -226,6 +234,64 @@ describe('StrategyLibraryService', () => {
     expect(all[WALLET_A]).toHaveLength(1);
     expect(all[WALLET_B]).toHaveLength(1);
   });
+
+  describe('documents of schema version 1', () => {
+    const V1 = {
+      id: 'st_v1',
+      name: 'HMA 9X21',
+      rules: { long: { entry: filledGroup } },
+      createdAt: 1,
+      updatedAt: 2,
+      schemaVersion: 1,
+    };
+
+    it('reads a version 1 document as its block, its rules switched on', async () => {
+      storage.store.set('strategy_library', { [WALLET_A]: [V1] });
+
+      const [document] = await service.load();
+
+      expect(document?.block).toEqual({
+        exitBehavior: 'STRATEGY_SIGNAL',
+        long: { signals: { enabled: true, entry: filledGroup } },
+      });
+      expect(document?.schemaVersion).toBe(2);
+    });
+
+    // Lire n'est pas écrire : la forme 2 n'atteint le stockage qu'à la prochaine écriture.
+    it('writes nothing while reading', async () => {
+      storage.store.set('strategy_library', { [WALLET_A]: [V1] });
+
+      await service.load();
+
+      expect(
+        (storage.store.get('strategy_library') as Record<string, unknown[]>)[WALLET_A],
+      ).toEqual([V1]);
+    });
+
+    it('stores it in the current shape at the next write', async () => {
+      storage.store.set('strategy_library', { [WALLET_A]: [V1] });
+      await service.load();
+
+      await service.create('Another');
+
+      const stored = (storage.store.get('strategy_library') as Record<string, unknown[]>)[WALLET_A];
+      expect(stored?.[0]).toMatchObject({ id: 'st_v1', schemaVersion: 2 });
+      expect('rules' in (stored?.[0] as object)).toBe(false);
+    });
+
+    // L'écarter, c'était l'effacer du stockage à la prochaine écriture, sans que personne l'ait vu.
+    it('refuses loudly an entry it cannot read, and leaves the library untouched', async () => {
+      const unreadable = { id: 'st_x', name: 'Mangled' };
+      storage.store.set('strategy_library', { [WALLET_A]: [V1, unreadable] });
+
+      await expect(service.load()).rejects.toThrow(
+        'Strategy library entry 2 ("Mangled") has neither a block nor rules',
+      );
+      expect(
+        (storage.store.get('strategy_library') as Record<string, unknown[]>)[WALLET_A],
+      ).toEqual([V1, unreadable]);
+    });
+  });
 });
 
 describe('StrategyLibraryService.importMissing', () => {
@@ -252,10 +318,10 @@ describe('StrategyLibraryService.importMissing', () => {
   const imported = {
     id: 's1',
     name: 'Recovered',
-    rules: { long: { entry: filledGroup } },
+    block: { exitBehavior: 'STRATEGY_SIGNAL' as const },
     createdAt: 1,
     updatedAt: 1,
-    schemaVersion: 1,
+    schemaVersion: 2,
   };
 
   it('adds documents that are not there yet', async () => {

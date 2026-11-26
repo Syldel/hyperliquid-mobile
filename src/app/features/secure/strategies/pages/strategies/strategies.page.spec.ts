@@ -17,7 +17,7 @@ import { StrategiesPage, importSummary } from './strategies.page';
 const document: StrategyDocument = {
   id: 'st_1',
   name: 'Breakout',
-  rules: {},
+  block: { exitBehavior: 'STRATEGY_SIGNAL' },
   createdAt: 1,
   updatedAt: 1,
   schemaVersion: 1,
@@ -220,7 +220,7 @@ describe('StrategiesPage importing from the clipboard', () => {
   const stored: StrategyDocument = {
     id: 'st_1',
     name: 'Breakout',
-    rules: {},
+    block: { exitBehavior: 'STRATEGY_SIGNAL' },
     createdAt: 1,
     updatedAt: 1,
     schemaVersion: 1,
@@ -307,7 +307,7 @@ describe('StrategiesPage importing from the clipboard', () => {
     await page.pasteImport();
 
     expect(toastCtrl.messages.at(-1)).toContain('1 imported');
-    expect(toastCtrl.messages.at(-1)).toContain('carries no rules');
+    expect(toastCtrl.messages.at(-1)).toContain('carries neither a block nor rules');
   });
 
   it('says the clipboard held no JSON rather than staying quiet', async () => {
@@ -370,7 +370,14 @@ describe('StrategiesPage importing from the clipboard', () => {
 
 describe('importSummary', () => {
   const decision = (outcome: 'added' | 'copied' | 'already-present') => ({
-    document: { id: 'x', name: 'n', rules: {}, createdAt: 0, updatedAt: 0, schemaVersion: 1 },
+    document: {
+      id: 'x',
+      name: 'n',
+      block: { exitBehavior: 'NEVER' as const },
+      createdAt: 0,
+      updatedAt: 0,
+      schemaVersion: 1,
+    },
     outcome,
     originalName: 'n',
   });

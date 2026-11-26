@@ -1,9 +1,11 @@
 import { computed, Injectable, signal } from '@angular/core';
 import type {
+  ExitBehavior,
   LogicalGroup,
   PublicStrategyValidationIssue,
   RuleNode,
   StrategyRules,
+  StrategySideKey,
 } from '@syldel/trading-shared-types';
 import {
   collectEditorIssues,
@@ -26,13 +28,26 @@ import {
   removeAtPath,
   replaceAtPath,
 } from '../domain/strategy-tree.ops';
-import type { StrategyDocument } from '../models/strategy-document.model';
+import {
+  blockCanAct,
+  DEFAULT_EXIT_BEHAVIOR,
+  documentRules,
+  withBlockRules,
+  type StrategyBlock,
+  type StrategyDocument,
+} from '../models/strategy-document.model';
 
 /**
  * ============================================================================
  * 🗃️ STRATEGY BUILDER STORE
  * État d'une session d'édition : le brouillon, ce qui y a été touché, et le
  * verdict local qui en découle.
+ *
+ * Le brouillon est le **bloc** du document (schéma 2) : l'arbre de règles,
+ * l'interrupteur de chaque côté et le comportement de sortie. L'arbre se garde
+ * à part, sous la forme `StrategyRules` que toutes les opérations et tous les
+ * chemins (`rules.long.entry…`) connaissent ; le bloc se recompose à la
+ * lecture (`block`), latents et protections du document reconduits tels quels.
  *
  * Fourni **par modale** (`providers: [StrategyBuilderStore]`), pas en racine :
  * deux éditions simultanées ne doivent pas partager un brouillon.
@@ -48,6 +63,12 @@ export class StrategyBuilderStore {
   private readonly _document = signal<StrategyDocument | null>(null);
   private readonly _name = signal('');
   private readonly _rules = signal<StrategyRules>({});
+  /**
+   * Les règles de chaque côté décident-elles (`signals.enabled`) ? Hors de l'historique
+   * d'annulation, comme le nom : ce sont des réglages directs, pas des éditions de l'arbre.
+   */
+  private readonly _active = signal<Record<StrategySideKey, boolean>>({ long: true, short: true });
+  private readonly _exitBehavior = signal<ExitBehavior>(DEFAULT_EXIT_BEHAVIOR);
   /** Sous-arbres modifiés pendant CETTE session — voir `partitionStrategyIssues`. */
   private readonly _editedPaths = signal<string[]>([]);
   private readonly _history = signal<{ rules: StrategyRules; editedPaths: string[] }[]>([]);
@@ -80,6 +101,21 @@ export class StrategyBuilderStore {
   readonly document = this._document.asReadonly();
   readonly name = this._name.asReadonly();
   readonly rules = this._rules.asReadonly();
+  readonly active = this._active.asReadonly();
+  readonly exitBehavior = this._exitBehavior.asReadonly();
+
+  /**
+   * Le bloc tel qu'il serait enregistré : règles élaguées, interrupteurs, comportement de sortie,
+   * et les latents et protections du document reconduits. C'est lui que le bot valide et que les
+   * notes de sortie décrivent — pas l'arbre à l'écran.
+   */
+  readonly block = computed<StrategyBlock>(() =>
+    withBlockRules(
+      { ...(this._document()?.block ?? {}), exitBehavior: this._exitBehavior() },
+      pruneEmptyRuleBranches(this._rules()),
+      this._active(),
+    ),
+  );
   readonly editedPaths = this._editedPaths.asReadonly();
   readonly focusedPath = this._focusedPath.asReadonly();
   readonly canUndo = computed(() => this._history().length > 0);
@@ -186,26 +222,36 @@ export class StrategyBuilderStore {
 
   /**
    * `true` si la stratégie peut être backtestée ou envoyée au bot : aucune
-   * anomalie bloquante, et au moins un côté à évaluer. Le verdict serveur
-   * (`BotService.validateStrategy`) reste requis par-dessus.
+   * anomalie bloquante, et quelque chose qui puisse agir — des règles allumées,
+   * un latent ou une protection actifs (la règle `NOTHING_CAN_ACT` du bot). Le
+   * verdict serveur (`BotService.validateStrategy`) reste requis par-dessus.
+   *
+   * Des règles éteintes ne suffisent pas, mais leurs anomalies bloquent quand
+   * même : le bot valide aussi un côté éteint, qu'on rallume d'un geste.
    */
   readonly canAttach = computed(() => {
-    const rules = pruneEmptyRuleBranches(this._rules());
-
     // Le verdict porte sur les règles élaguées de bout en bout. Juger l'arbre
     // à l'écran refusait une stratégie longue parfaitement valide parce qu'un
     // « Add » resté vide traînait du côté short — branche que l'enregistrement
     // retire, et que le bot ne verrait donc jamais.
+    const rules = pruneEmptyRuleBranches(this._rules());
     return (
       collectEditorIssues(rules, this._editedPaths()).blocking.length === 0 &&
-      (!!rules.long || !!rules.short)
+      blockCanAct(this.block())
     );
   });
 
   open(document: StrategyDocument): void {
     this._document.set(document);
     this._name.set(document.name);
-    this._rules.set(document.rules);
+    this._rules.set(documentRules(document));
+    // Un côté sans signaux s'affiche allumé : s'il reçoit des règles, c'est pour qu'elles
+    // décident. Un côté éteint l'a été explicitement — même règle que la modale de paire.
+    this._active.set({
+      long: document.block.long?.signals?.enabled ?? true,
+      short: document.block.short?.signals?.enabled ?? true,
+    });
+    this._exitBehavior.set(document.block.exitBehavior);
     this._editedPaths.set([]);
     this._history.set([]);
     this._focusedPath.set(null);
@@ -220,6 +266,14 @@ export class StrategyBuilderStore {
 
   setName(name: string): void {
     this._name.set(name);
+  }
+
+  setSideActive(side: StrategySideKey, active: boolean): void {
+    this._active.update((current) => ({ ...current, [side]: active }));
+  }
+
+  setExitBehavior(exitBehavior: ExitBehavior): void {
+    this._exitBehavior.set(exitBehavior);
   }
 
   /** Crée ou remplace une branche entière (`rules.long.entry`, `rules.short.exit`...). */
@@ -315,7 +369,7 @@ export class StrategyBuilderStore {
     this._editedPaths.set(previous.editedPaths);
   }
 
-  /** Document prêt à être enregistré : nom courant, règles élaguées. */
+  /** Document prêt à être enregistré : nom courant, bloc recomposé (`block`). */
   toDocument(): StrategyDocument | null {
     const document = this._document();
     if (!document) return null;
@@ -323,7 +377,7 @@ export class StrategyBuilderStore {
     return {
       ...document,
       name: this._name().trim(),
-      rules: pruneEmptyRuleBranches(this._rules()),
+      block: this.block(),
     };
   }
 

@@ -18,24 +18,34 @@ import {
   IonLabel,
   IonList,
   IonNote,
+  IonSelect,
+  IonSelectOption,
   IonSpinner,
   IonText,
   IonTitle,
+  IonToggle,
   IonToolbar,
   ModalController,
   ToastController,
 } from '@ionic/angular/standalone';
 import { BotService } from '@services/bot.service';
-import type { LogicalGroup, PublicStrategyValidationIssue } from '@syldel/trading-shared-types';
+import type {
+  ExitBehaviorMeta,
+  LogicalGroup,
+  PublicStrategyValidationIssue,
+  StrategySideKey,
+} from '@syldel/trading-shared-types';
 import { addIcons } from 'ionicons';
 import { arrowBackOutline, arrowUndoOutline, chevronForwardOutline } from 'ionicons/icons';
 import { firstValueFrom } from 'rxjs';
+import { signalExitOf } from '../../../open-orders/open-form/bot-pair-notice.util';
 import { locateIssue } from '../../domain/strategy-issues.util';
 import { createLogicalGroup } from '../../domain/strategy-node.factory';
 import { toLocalIssuePath } from '../../domain/strategy-path.util';
 import { implicitExitBranchIds } from '../../domain/strategy-summary.util';
 import { getAtPath, isLogicalGroup } from '../../domain/strategy-tree.ops';
 import {
+  ADVANCED_RULES_SHORTNAME,
   DEFAULT_STRATEGY_BRANCHES,
   toExchangeStrategy,
   type StrategyBranch,
@@ -45,8 +55,16 @@ import { StrategyBuilderStore } from '../../services/strategy-builder.store';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
 import { RuleTreeComponent } from '../rule-tree/rule-tree.component';
 
+/** Les branches d'un côté, et ce qui s'y règle d'un geste. */
+interface SideSection {
+  key: StrategySideKey;
+  label: string;
+  branches: StrategyBranch[];
+}
+
 /**
- * Éditeur d'une stratégie : son nom, et ses branches de règles.
+ * Éditeur d'une stratégie : son nom, son comportement de sortie, et pour chaque
+ * côté ses branches de règles et leur interrupteur (le bloc du document 2).
  *
  * Le store est fourni ici (`providers`) et pas en racine : chaque ouverture
  * repart d'un brouillon propre, et l'arbre récursif y accède par injection
@@ -72,6 +90,9 @@ import { RuleTreeComponent } from '../rule-tree/rule-tree.component';
     IonNote,
     IonText,
     IonSpinner,
+    IonSelect,
+    IonSelectOption,
+    IonToggle,
     RuleTreeComponent,
   ],
   templateUrl: './strategy-builder-modal.component.html',
@@ -92,6 +113,29 @@ export class StrategyBuilderModalComponent implements OnInit {
   readonly metaLoading = signal(true);
   readonly metaFailed = signal(false);
   readonly saving = signal(false);
+
+  /** Les comportements de sortie, tels que le bot les déclare (`globalOptions.exitBehaviors`). */
+  readonly exitBehaviors = signal<ExitBehaviorMeta[]>([]);
+
+  readonly exitBehaviorDescription = computed(
+    () =>
+      this.exitBehaviors().find((option) => option.value === this.store.exitBehavior())
+        ?.description ?? '',
+  );
+
+  /**
+   * Les branches regroupées par côté, dans l'ordre où elles sont déclarées : c'est un côté qui
+   * s'allume ou s'éteint, et la phrase de sortie parle d'un côté, pas d'une branche.
+   */
+  readonly sides = computed<SideSection[]>(() =>
+    (['long', 'short'] as const)
+      .map((key) => ({
+        key,
+        label: key === 'long' ? 'Long' : 'Short',
+        branches: this.branches().filter((branch) => branch.id.startsWith(`${key}.`)),
+      }))
+      .filter((side) => side.branches.length > 0),
+  );
 
   /**
    * Anomalies renvoyées par le bot au dernier enregistrement — il fait autorité.
@@ -117,7 +161,10 @@ export class StrategyBuilderModalComponent implements OnInit {
     if (document) this.store.open(document);
 
     this.bot.getExchangeFormMetadata().subscribe({
-      next: () => this.metaLoading.set(false),
+      next: (meta) => {
+        this.exitBehaviors.set(meta.globalOptions?.exitBehaviors ?? []);
+        this.metaLoading.set(false);
+      },
       error: () => {
         this.metaLoading.set(false);
         this.metaFailed.set(true);
@@ -144,6 +191,27 @@ export class StrategyBuilderModalComponent implements OnInit {
 
   hasImplicitExit(branch: StrategyBranch): boolean {
     return this.implicitExitBranches().has(branch.id);
+  }
+
+  /** Le côté porte-t-il des règles ? Sans elles, son interrupteur n'aurait aucun effet. */
+  sideHasRules(side: StrategySideKey): boolean {
+    return this.store.block()[side]?.signals !== undefined;
+  }
+
+  /**
+   * Ce qui ferme une position de ce côté, en une phrase — la règle de l'étape 3 bis
+   * (`docs/strategies/strategy-model.md`), lue sur le bloc qui serait enregistré, avec la
+   * rédaction de l'avis d'ordre manuel (`signalExitOf`).
+   */
+  closingRule(side: SideSection): string {
+    const exit = signalExitOf(
+      { name: '', shortname: ADVANCED_RULES_SHORTNAME, ...this.store.block() },
+      side.key,
+    );
+    const position = `a ${side.key} position`;
+    return exit
+      ? `A signal closes ${position} when ${exit}.`
+      : `No signal closes ${position}: only a protection, or closing it yourself.`;
   }
 
   /**
@@ -191,21 +259,22 @@ export class StrategyBuilderModalComponent implements OnInit {
         return;
       }
 
-      // Pas de rapport à lire, juste un fait : aucun côté à évaluer. On le dit
-      // et on ferme, plutôt que de retenir l'utilisateur devant une liste vide.
+      // Pas de rapport à lire, juste un fait : rien qui puisse agir — aucun
+      // côté allumé, ni latent ni protection. On le dit et on ferme, plutôt que
+      // de retenir l'utilisateur devant une liste vide.
       if (!this.store.canAttach()) {
-        await this.toast('Saved as a draft — no side to evaluate yet.', 'medium');
+        await this.toast(
+          'Saved as a draft — nothing in it can open or protect a position yet.',
+          'medium',
+        );
         await this.modalCtrl.dismiss(saved, 'confirm');
         return;
       }
 
       try {
-        // Le comportement de sortie par défaut du bot : un document de la
-        // bibliothèque n'en porte pas encore, et seules ses règles sont jugées
-        // ici. La paire choisit le sien (`TradingPairModalComponent`).
-        const result = await firstValueFrom(
-          this.bot.validateStrategy(toExchangeStrategy(saved, 'STRATEGY_SIGNAL')),
-        );
+        // Le bloc tel qu'il vient d'être écrit : interrupteurs et comportement
+        // de sortie compris, ce que le bot jugerait sur une paire.
+        const result = await firstValueFrom(this.bot.validateStrategy(toExchangeStrategy(saved)));
 
         if (result.valid) {
           await this.modalCtrl.dismiss(saved, 'confirm');

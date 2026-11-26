@@ -1,6 +1,8 @@
 import type { StrategyRules } from '@syldel/trading-shared-types';
 import {
+  emptyBlock,
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
+  withBlockRules,
   type StrategyDocument,
 } from '../../strategies/models/strategy-document.model';
 import { partitionAttachedStrategies } from './attached-strategies.util';
@@ -16,7 +18,7 @@ function document(id: string, rules: StrategyRules): StrategyDocument {
   return {
     id,
     name: id,
-    rules,
+    block: withBlockRules(emptyBlock(), rules),
     createdAt: 1,
     updatedAt: 1,
     schemaVersion: STRATEGY_DOCUMENT_SCHEMA_VERSION,
@@ -114,5 +116,17 @@ describe('partitionAttachedStrategies', () => {
 
   it('answers on an empty chart without inventing anything', () => {
     expect(partitionAttachedStrategies([])).toEqual({ evaluated: [], skipped: [] });
+  });
+
+  // Des règles éteintes des deux côtés font une garde, que `POST /analysis` refuse — et avec elle
+  // toute la requête, indicateurs compris.
+  it('keeps back a strategy whose rules are all off, rather than losing the whole chart', () => {
+    const off = document('off', complete);
+    off.block.long!.signals!.enabled = false;
+
+    const { evaluated, skipped } = partitionAttachedStrategies([document('on', complete), off]);
+
+    expect(evaluated.map((d) => d.id)).toEqual(['on']);
+    expect(skipped.map((d) => d.id)).toEqual(['off']);
   });
 });

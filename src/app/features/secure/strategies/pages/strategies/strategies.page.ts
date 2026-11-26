@@ -16,7 +16,7 @@ import {
 import { RefreshableLayoutComponent } from '@shared/components/refreshable-layout/refreshable-layout.component';
 import { addIcons } from 'ionicons';
 import { addOutline, clipboardOutline, copyOutline, ellipsisHorizontal } from 'ionicons/icons';
-import { branchSummary as summariseBranches } from '../../domain/strategy-summary.util';
+import { documentSummary } from '../../domain/strategy-summary.util';
 import { StrategyBuilderModalComponent } from '../../components/strategy-builder-modal/strategy-builder-modal.component';
 import { type StrategyDocument } from '../../models/strategy-document.model';
 import {
@@ -95,7 +95,7 @@ export class StrategiesPage {
 
   /** Libellés des branches réellement renseignées — résumé tenant sur une ligne. */
   branchSummary(document: StrategyDocument): string {
-    return summariseBranches(document.rules);
+    return documentSummary(document);
   }
 
   /**

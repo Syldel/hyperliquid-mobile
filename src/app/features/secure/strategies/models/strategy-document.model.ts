@@ -4,29 +4,51 @@ import type {
   IExchangeStrategy,
   StrategyParameter,
   StrategyRules,
+  StrategySideKey,
 } from '@syldel/trading-shared-types';
 
 /**
  * ============================================================================
  * 📄 STRATEGY DOCUMENT
- * Une stratégie telle que la bibliothèque la conserve : les règles, plus ce
- * qu'il faut pour la retrouver et la rouvrir.
+ * Une stratégie telle que la bibliothèque la conserve : le **bloc** complet
+ * qu'une paire du bot exécute, plus ce qu'il faut pour le retrouver et le
+ * rouvrir.
  *
- * `rules` est **exactement** le type partagé, sans conversion : le même objet
- * est backtesté par `POST /analysis`, validé par
- * `POST /exchanges/strategies/validate` et exécuté par le bot. Les adaptateurs
- * ci-dessous ne font qu'emballer, jamais transformer.
+ * `block` est **exactement** la partie exécutable du type partagé
+ * (`IExchangeStrategy` sans son nom, son `shortname` ni ses `settings`) : le
+ * même objet est backtesté par `POST /analysis`, validé par
+ * `POST /exchanges/strategies/validate` et posé sur une paire. Les adaptateurs
+ * ci-dessous ne font qu'emballer, jamais transformer — c'est ce qui garantit
+ * qu'un backtest depuis la bibliothèque mesure ce qu'une paire exécutera
+ * (étape 4, `docs/strategies/strategy-model.md`).
  * ============================================================================
  */
 
-/** Incrémenter uniquement si la forme du document change de façon non rétrocompatible. */
-export const STRATEGY_DOCUMENT_SCHEMA_VERSION = 1;
+/**
+ * Incrémenter uniquement si la forme du document change de façon non rétrocompatible.
+ *
+ * - **1** : `rules` seules (`StrategyRules`). Le comportement de sortie, l'interrupteur de chaque
+ *   côté, les latents et les protections se réglaient sur la paire.
+ * - **2** (2026-11-26) : `block`, le bloc complet. Un document 1 se migre par
+ *   `migrateStrategyDocument`, explicitement, à la lecture de la bibliothèque comme à l'import.
+ */
+export const STRATEGY_DOCUMENT_SCHEMA_VERSION = 2;
+
+/** Ce qu'une stratégie exécute : `IExchangeStrategy` sans son identité ni ses réglages codés. */
+export type StrategyBlock = Pick<IExchangeStrategy, 'exitBehavior' | StrategySideKey>;
+
+/**
+ * Le comportement de sortie d'un bloc neuf, ou d'un document 1 migré : celui que le formulaire
+ * d'une paire propose par défaut, et sous lequel un document 1 était déjà backtesté et validé — la
+ * migration ne change donc le sens de rien.
+ */
+export const DEFAULT_EXIT_BEHAVIOR: ExitBehavior = 'STRATEGY_SIGNAL';
 
 export interface StrategyDocument {
   id: string;
   name: string;
   description?: string;
-  rules: StrategyRules;
+  block: StrategyBlock;
   createdAt: number;
   updatedAt: number;
   /**
@@ -58,50 +80,107 @@ export function isFromNewerSchema(document: StrategyDocument): boolean {
 }
 
 /**
+ * Les règles de chaque côté d'un bloc, **actives ou non** : ce que l'arbre du builder édite, ce
+ * que les résumés décrivent. Un côté éteint garde ses règles, qu'il faut pouvoir relire et
+ * rallumer.
+ */
+export function blockRules(block: StrategyBlock | undefined): StrategyRules {
+  const rules: StrategyRules = {};
+  for (const key of ['long', 'short'] as const) {
+    const signals = block?.[key]?.signals;
+    if (!signals) continue;
+    rules[key] = signals.exit
+      ? { entry: signals.entry, exit: signals.exit }
+      : { entry: signals.entry };
+  }
+  return rules;
+}
+
+/** Les règles d'un document, actives ou non — voir `blockRules`. */
+export function documentRules(document: StrategyDocument): StrategyRules {
+  return blockRules(document.block);
+}
+
+/**
+ * Les règles des seuls côtés **actifs** : celles que le bot évalue.
+ *
+ * C'est ce qu'un chart doit évaluer. Des règles éteintes n'ouvrent ni ne ferment rien ; dessiner
+ * leurs signaux montrerait des entrées que ni le bot ni le backtest ne prennent.
+ */
+export function activeDocumentRules(document: StrategyDocument): StrategyRules {
+  const rules = documentRules(document);
+  for (const key of ['long', 'short'] as const) {
+    if (document.block[key]?.signals?.enabled !== true) delete rules[key];
+  }
+  return rules;
+}
+
+/**
  * Emballage pour un backtest (`POST /analysis`) — l'`id` du document sert d'`id` de série de signaux.
  *
  * Depuis trading-shared-types 0.38.0, le bot backteste un **bloc** entier, comme il le ferait tourner
- * sur une paire. Un document de la bibliothèque n'a que des règles : il part donc comme le bloc qu'il
- * deviendrait posé sur une paire sans rien d'autre — ses règles en signaux de chaque côté, sans latent
- * ni protection, avec `STRATEGY_SIGNAL`, le comportement de sortie que le formulaire d'une paire
- * propose par défaut. La même enveloppe que la validation (`toExchangeStrategy`), pour qu'un document
- * soit validé et mesuré sous la même forme.
+ * sur une paire. Depuis le document 2, c'est exactement celui de la bibliothèque : interrupteurs,
+ * comportement de sortie, latents et protections compris.
  */
 export function toAnalysisRequest(document: StrategyDocument): AnalysisStrategyRequest {
   return {
     id: document.id,
     name: document.name,
-    strategy: toExchangeStrategy(document, 'STRATEGY_SIGNAL'),
+    strategy: toExchangeStrategy(document),
   };
 }
 
 /**
- * Emballage pour la validation serveur : chaque côté des règles devient les
- * `signals` de ce côté, **activés** — la forme par côté de
- * trading-shared-types 0.36.0, celle que le bot exécute.
- *
- * `exitBehavior` est demandé à l'appelant : un document de la bibliothèque
- * n'en porte pas encore (c'est l'étape 5 du modèle,
- * `docs/strategies/strategy-model.md`), et le bot refuse une stratégie qui
- * n'en dit rien.
- *
- * L'écriture d'une paire ne passe plus par ici : elle compose aussi les
- * latents, les protections et l'interrupteur de chaque côté
- * (`bot-strategies/domain/strategy-sides.util.ts`).
+ * Emballage pour la validation serveur et le backtest : le bloc, avec l'identité d'une stratégie à
+ * règles. Rien n'est recomposé — un document est validé et mesuré sous la forme où il est rangé.
  */
-export function toExchangeStrategy(
-  document: StrategyDocument,
-  exitBehavior: ExitBehavior,
-): IExchangeStrategy {
-  const { long, short } = document.rules;
+export function toExchangeStrategy(document: StrategyDocument): IExchangeStrategy {
   return {
     name: document.name,
     shortname: ADVANCED_RULES_SHORTNAME,
     ...(document.description ? { description: document.description } : {}),
-    exitBehavior,
-    ...(long ? { long: { signals: { enabled: true, ...long } } } : {}),
-    ...(short ? { short: { signals: { enabled: true, ...short } } } : {}),
+    ...document.block,
   };
+}
+
+/**
+ * Lecture d'un document rangé ou importé, dans la forme courante.
+ *
+ * - un document qui porte `block` (2, ou plus récent) est rendu tel quel ;
+ * - un document **1** porte `rules` : chaque côté devient ses signaux, **activés**, sans latent ni
+ *   protection, avec `DEFAULT_EXIT_BEHAVIOR`. C'est exactement le bloc sous lequel il était déjà
+ *   backtesté, validé et posé sur une paire : la migration ne change le sens de rien ;
+ * - autre chose : `null`, que l'appelant **dit** — une entrée illisible n'est jamais écartée sans
+ *   un mot.
+ *
+ * Fonction pure, sans horloge : `updatedAt` n'est pas touché, une migration n'est pas une édition.
+ * Les autres champs ne sont pas contrôlés ici : la bibliothèque n'écrit qu'eux, et l'import les
+ * complète lui-même (`parseStrategyTransfer`).
+ */
+export function migrateStrategyDocument(raw: unknown): StrategyDocument | null {
+  if (!isRecord(raw)) return null;
+  if (isRecord(raw['block'])) return raw as unknown as StrategyDocument;
+
+  const rules = raw['rules'];
+  if (!isRecord(rules)) return null;
+
+  const { rules: _rules, ...rest } = raw;
+  const block: StrategyBlock = { exitBehavior: DEFAULT_EXIT_BEHAVIOR };
+  for (const key of ['long', 'short'] as const) {
+    const side = (rules as StrategyRules)[key];
+    if (side) block[key] = { signals: { enabled: true, ...side } };
+  }
+
+  const version = typeof rest['schemaVersion'] === 'number' ? rest['schemaVersion'] : 1;
+  return {
+    ...(rest as Omit<StrategyDocument, 'block' | 'schemaVersion'>),
+    block,
+    schemaVersion: Math.max(version, STRATEGY_DOCUMENT_SCHEMA_VERSION),
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Une branche éditable de l'arbre : son chemin relatif et son libellé. */
@@ -151,9 +230,9 @@ export function ruleBranchesOf(
 
 /**
  * Document de travail bâti sur la stratégie déjà enregistrée pour une paire du
- * bot, afin de la rouvrir dans le builder. Les règles arrivent déjà extraites
- * des côtés de la stratégie (`sideRulesOf`, actives ou non) : ce modèle ne
- * connaît que la forme de la bibliothèque.
+ * bot, afin de la rouvrir dans le builder. Le bloc est repris **entier** —
+ * interrupteurs, comportement de sortie, latents et protections — et rien
+ * d'autre : ni `shortname` ni `settings`, que la bibliothèque ne connaît pas.
  *
  * L'`id` vient de l'appelant : `IExchangeStrategy` n'en porte pas, une paire ne
  * peut donc pas se souvenir du document dont elle est issue. Ce que la paire
@@ -162,10 +241,10 @@ export function ruleBranchesOf(
  * exécute déjà.
  *
  * `schemaVersion` repart de la version courante pour la même raison : rien
- * dans `IExchangeStrategy` ne dit quel build a écrit ces règles.
+ * dans `IExchangeStrategy` ne dit quel build a écrit ce bloc.
  */
 export function toStrategyDocument(
-  source: { name: string; description?: string; rules: StrategyRules },
+  source: Pick<IExchangeStrategy, 'name' | 'description' | 'exitBehavior' | StrategySideKey>,
   id: string,
 ): StrategyDocument {
   const now = Date.now();
@@ -174,9 +253,60 @@ export function toStrategyDocument(
     id,
     name: source.name,
     ...(source.description ? { description: source.description } : {}),
-    rules: source.rules,
+    block: {
+      exitBehavior: source.exitBehavior,
+      ...(source.long ? { long: source.long } : {}),
+      ...(source.short ? { short: source.short } : {}),
+    },
     createdAt: now,
     updatedAt: now,
     schemaVersion: STRATEGY_DOCUMENT_SCHEMA_VERSION,
   };
+}
+
+/**
+ * Le bloc peut-il agir : des signaux allumés, un latent ou une protection actifs, d'un côté ou de
+ * l'autre. Sinon le bot le refuse (`NOTHING_CAN_ACT`, `collectStrategyIssuesOf` dans
+ * trading-shared-types), dont c'est la règle recopiée — un pré-contrôle seulement : son verdict
+ * fait autorité.
+ */
+export function blockCanAct(block: StrategyBlock): boolean {
+  return (['long', 'short'] as const).some((key) => {
+    const side = block[key];
+    return (
+      side?.signals?.enabled === true ||
+      (side?.latent ?? []).some((entry) => entry.enabled !== false) ||
+      (side?.protective ?? []).some((entry) => entry.enabled !== false)
+    );
+  });
+}
+
+/** Le bloc d'une stratégie neuve : aucun côté, le comportement de sortie par défaut. */
+export function emptyBlock(): StrategyBlock {
+  return { exitBehavior: DEFAULT_EXIT_BEHAVIOR };
+}
+
+/**
+ * Le bloc avec les règles de chaque côté remplacées.
+ *
+ * L'interrupteur d'un côté vient de `active` quand il est donné, sinon du bloc ; un côté qui
+ * reçoit ses premières règles s'allume — s'il en reçoit, c'est pour qu'elles décident, et un côté
+ * éteint l'a été explicitement. Latents et protections sont **reconduits** : changer de règles ne
+ * doit pas effacer en silence ce qui protège une position. Un côté qui ne porte plus rien est
+ * omis.
+ */
+export function withBlockRules(
+  block: StrategyBlock,
+  rules: StrategyRules,
+  active: Partial<Readonly<Record<StrategySideKey, boolean>>> = {},
+): StrategyBlock {
+  const next: StrategyBlock = { exitBehavior: block.exitBehavior };
+  for (const key of ['long', 'short'] as const) {
+    const sideRules = rules[key];
+    const { signals: previous, ...kept } = block[key] ?? {};
+    const enabled = active[key] ?? previous?.enabled ?? true;
+    const side = { ...(sideRules ? { signals: { enabled, ...sideRules } } : {}), ...kept };
+    if (Object.keys(side).length > 0) next[key] = side;
+  }
+  return next;
 }

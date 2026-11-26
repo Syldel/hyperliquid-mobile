@@ -263,8 +263,10 @@ et il vaut mieux qu'une bibliothèque partagée tant qu'il n'y a qu'un utilisate
 ### Produire une stratégie exploitable
 
 Le format est un `StrategyDocument` (voir
-[strategies/overview.md](strategies/overview.md)), dont `rules` est **exactement**
-`StrategyRules` du paquet partagé — aucune conversion, aucun format intermédiaire. Les
+[strategies/overview.md](strategies/overview.md)), dont `block` est **exactement** le bloc
+d'une `IExchangeStrategy` du paquet partagé — aucune conversion, aucun format intermédiaire.
+Depuis le 2026-11-26 (schéma 2) ; un document 1, qui portait `rules` seules, s'importe
+toujours et se migre en règles allumées, `STRATEGY_SIGNAL`, sans latent ni protection. Les
 contraintes à respecter sont dans [strategies/rule-model.md](strategies/rule-model.md) ;
 les deux qui se ratent le plus souvent :
 

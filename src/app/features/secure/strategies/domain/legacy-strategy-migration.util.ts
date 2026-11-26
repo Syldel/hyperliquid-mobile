@@ -1,7 +1,9 @@
 import type { StrategyRules } from '@syldel/trading-shared-types';
 import type { StrategyRef, WatchlistItem } from '../../watchlist/models/watchlist-item.model';
 import {
+  emptyBlock,
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
+  withBlockRules,
   type StrategyDocument,
 } from '../models/strategy-document.model';
 
@@ -72,7 +74,9 @@ export function migrateLegacyWatchlistStrategies(
       recovered.set(activeStrategy.id, {
         id: activeStrategy.id,
         name: activeStrategy.name,
-        rules: activeStrategy.rules,
+        // Règles allumées, comportement de sortie par défaut : le bloc sous lequel ce chart
+        // évaluait déjà la copie (voir `migrateStrategyDocument`).
+        block: withBlockRules(emptyBlock(), activeStrategy.rules),
         createdAt: now,
         updatedAt: now,
         schemaVersion: STRATEGY_DOCUMENT_SCHEMA_VERSION,

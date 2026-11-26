@@ -1,4 +1,5 @@
-import type { StrategyDocument } from '../models/strategy-document.model';
+import type { StrategyRules } from '@syldel/trading-shared-types';
+import type { StrategyBlock, StrategyDocument } from '../models/strategy-document.model';
 import { STRATEGY_DOCUMENT_SCHEMA_VERSION } from '../models/strategy-document.model';
 import {
   STRATEGY_TRANSFER_FORMAT,
@@ -22,12 +23,18 @@ const RULES = {
   long: {
     entry: { type: 'comparison', left: { type: 'price', field: 'close' }, operator: 'GT' },
   },
-} as unknown as StrategyDocument['rules'];
+} as unknown as StrategyRules;
+
+/** `RULES` tel qu'un document 1 le portait, une fois migré : allumé, sortie par défaut. */
+const BLOCK: StrategyBlock = {
+  exitBehavior: 'STRATEGY_SIGNAL',
+  long: { signals: { enabled: true, ...RULES.long! } },
+};
 
 const DOCUMENT: StrategyDocument = {
   id: 'st_1',
   name: 'Breakout',
-  rules: RULES,
+  block: BLOCK,
   createdAt: 1_000,
   updatedAt: 2_000,
   schemaVersion: STRATEGY_DOCUMENT_SCHEMA_VERSION,
@@ -46,7 +53,7 @@ describe('exportStrategies', () => {
     const parsed = JSON.parse(exportStrategies([DOCUMENT], 1_700));
 
     expect(parsed.format).toBe(STRATEGY_TRANSFER_FORMAT);
-    expect(parsed.version).toBe(1);
+    expect(parsed.version).toBe(2);
     expect(parsed.exportedAt).toBe(1_700);
     expect(parsed.strategies).toEqual([DOCUMENT]);
   });
@@ -103,7 +110,7 @@ describe('parseStrategyTransfer', () => {
 
     expect(documents).toEqual([DOCUMENT]);
     expect(problems).toEqual([
-      'Entry 1 ("No rules here") carries no rules.',
+      'Entry 1 ("No rules here") carries neither a block nor rules.',
       'Entry 2 has no name.',
       'Entry 3 is not an object.',
     ]);
@@ -121,9 +128,9 @@ describe('parseStrategyTransfer', () => {
 
   it('fills what is missing with values that change no meaning', () => {
     // Un `id` absent fait un document neuf, des dates absentes valent
-    // maintenant. Rien là-dedans ne touche aux règles.
+    // maintenant. Rien là-dedans ne touche au bloc.
     const [document] = parseStrategyTransfer(
-      JSON.stringify({ name: 'From an AI', rules: RULES }),
+      JSON.stringify({ name: 'From an AI', block: BLOCK }),
       ids(),
       9_999,
     ).documents;
@@ -131,11 +138,25 @@ describe('parseStrategyTransfer', () => {
     expect(document).toEqual({
       id: 'st_new_1',
       name: 'From an AI',
-      rules: RULES,
+      block: BLOCK,
       createdAt: 9_999,
       updatedAt: 9_999,
       schemaVersion: STRATEGY_DOCUMENT_SCHEMA_VERSION,
     });
+  });
+
+  // Un export d'avant le 2026-11-26, ou ce qu'une IA écrit d'après un ancien exemple : des règles
+  // seules. Migrées explicitement, jamais refusées — elles restent sans ambiguïté.
+  it('reads a version 1 document as its block, its rules switched on', () => {
+    const [document] = parseStrategyTransfer(
+      JSON.stringify({ name: 'From an old export', rules: RULES, schemaVersion: 1 }),
+      ids(),
+      9_999,
+    ).documents;
+
+    expect(document?.block).toEqual(BLOCK);
+    expect(document?.schemaVersion).toBe(2);
+    expect('rules' in document!).toBe(false);
   });
 
   it('keeps an id it was given, rather than minting a new one', () => {
@@ -213,7 +234,11 @@ describe('planImport', () => {
      * Écraser perdrait le travail de l'utilisateur ; sauter en silence lui
      * ferait croire que l'import a tout pris.
      */
-    const incoming = { ...DOCUMENT, name: 'Breakout v2', rules: {} as StrategyDocument['rules'] };
+    const incoming = {
+      ...DOCUMENT,
+      name: 'Breakout v2',
+      block: { exitBehavior: 'NEVER' as const },
+    };
 
     const [decision] = planImport([incoming], [DOCUMENT], ids(), 5_000);
 

@@ -12,6 +12,37 @@ ion-item {
   padding: 2rem 0;
 }
 
+// Le gris d'`ion-note` (#777777) tient 4,47:1 sur le fond clair, pour 4,5 exigés : le cran
+// `step-350` du `p` d'`ion-label` et du message d'alerte (docs/theming.md, « Deux gris d'Ionic à
+// 1 % du seuil »).
+.exit-behavior {
+  font-size: 0.8rem;
+  color: var(--ion-text-color-step-350);
+}
+
+// Les 48 px minimum d'un `ion-item` autour d'une note de deux lignes creusaient 50 px de vide
+// avant le premier interrupteur (mesuré à 360 px le 2026-11-26).
+.exit-behavior-item {
+  --min-height: 0;
+}
+
+// Un côté, ses branches et sa phrase de sortie, séparés du côté suivant. Le premier suit la liste
+// `inset` du nom, qui porte déjà sa marge basse.
+.side + .side {
+  margin-top: 1.5rem;
+}
+
+// L'interrupteur s'aligne sur les titres de branche (voir `.branch`).
+.side-toggle {
+  margin: 0 1rem;
+}
+
+.closing-rule {
+  margin: 0.75rem 1rem 0;
+  font-size: 0.8rem;
+  color: var(--ion-color-medium);
+}
+
 // Les branches ne sont pas des `ion-list` : elles s'alignent donc à la main
 // sur le retrait horizontal d'une liste `inset` (16px), pour que les titres
 // tombent sur la même verticale que les champs au-dessus.

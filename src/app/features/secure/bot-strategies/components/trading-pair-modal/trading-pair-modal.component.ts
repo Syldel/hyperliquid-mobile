@@ -80,8 +80,12 @@ import { pruneEmptyRuleBranches } from '../../../strategies/domain/strategy-tree
 import { isLegacyPair } from '@syldel/trading-shared-types';
 import { composeSides, sideRulesOf, sideSignalsActive } from '../../domain/strategy-sides.util';
 import {
+  blockCanAct,
+  documentRules,
+  emptyBlock,
   ruleBranchesOf,
   toStrategyDocument,
+  withBlockRules,
   type StrategyDocument,
 } from '../../../strategies/models/strategy-document.model';
 import {
@@ -208,9 +212,16 @@ export class TradingPairModalComponent implements OnInit {
    * Règles de la paire, sous la forme d'un document de bibliothèque.
    *
    * La paire en conserve un **instantané** : ce qui est enregistré côté compte
-   * utilisateur est `IExchangeStrategy.rules`, pas une référence au document.
-   * Éditer ensuite la stratégie dans la bibliothèque ne change donc pas ce que
-   * le bot exécute tant que la paire n'a pas été rouverte et réenregistrée.
+   * utilisateur est le bloc de `IExchangeStrategy`, pas une référence au
+   * document. Éditer ensuite la stratégie dans la bibliothèque ne change donc
+   * pas ce que le bot exécute tant que la paire n'a pas été rouverte et
+   * réenregistrée.
+   *
+   * ⚠️ Jusqu'à l'étape 4d, deux endroits portent le comportement de sortie et
+   * les interrupteurs : ce document et le formulaire. Ils se recopient aux
+   * frontières — le formulaire reprend ceux du document choisi ou édité
+   * (`adoptDocument`), le builder reçoit ceux du formulaire (`editRules`) — et
+   * c'est le **formulaire** qui s'enregistre.
    */
   readonly ruleDocument = signal<StrategyDocument | null>(null);
 
@@ -401,7 +412,8 @@ export class TradingPairModalComponent implements OnInit {
    * effet laisserait croire le contraire.
    */
   readonly ruleSides = computed(() => {
-    const rules = this.ruleDocument()?.rules;
+    const document = this.ruleDocument();
+    const rules = document ? documentRules(document) : undefined;
     return (['long', 'short'] as const)
       .filter((key) => !!rules?.[key])
       .map((key) => ({
@@ -411,22 +423,47 @@ export class TradingPairModalComponent implements OnInit {
       }));
   });
 
-  readonly rulesSummary = computed(() =>
-    branchSummary(this.ruleDocument()?.rules, this.ruleBranches(), 'No rule yet'),
-  );
+  readonly rulesSummary = computed(() => {
+    const document = this.ruleDocument();
+    return branchSummary(
+      document ? documentRules(document) : undefined,
+      this.ruleBranches(),
+      'No rule yet',
+    );
+  });
 
   /**
-   * `true` si les règles peuvent être confiées au bot : au moins un côté à
-   * évaluer, et aucune anomalie dont ce build soit certain. Le verdict serveur
+   * `true` si la stratégie peut être confiée au bot : aucune anomalie dont ce
+   * build soit certain dans ses règles, et quelque chose qui puisse agir — un
+   * côté allumé, ou un latent ou une protection reconduits (la règle
+   * `NOTHING_CAN_ACT` du bot, `blockCanAct`). Une garde sans aucune règle est
+   * donc acceptée quand la paire porte déjà ses protections. Le verdict serveur
    * reste demandé par-dessus à l'enregistrement — voir `submit`.
    */
   readonly rulesReady = computed(() => {
     const document = this.ruleDocument();
-    if (!document) return false;
+    const rules = document ? pruneEmptyRuleBranches(documentRules(document)) : {};
+    if ((rules.long || rules.short) && !isLocallyExecutable(rules)) return false;
 
-    const rules = pruneEmptyRuleBranches(document.rules);
-    return (!!rules.long || !!rules.short) && isLocallyExecutable(rules);
+    const { longActive, shortActive } = this.formValue();
+    return blockCanAct({
+      ...emptyBlock(),
+      ...composeSides({
+        rules,
+        active: { long: longActive ?? true, short: shortActive ?? true },
+        previous: this.carriedSides(),
+      }),
+    });
   });
+
+  /**
+   * D'où viennent les latents et protections de la paire enregistrée : la paire
+   * éditée, qui les possède (la modale Protective les règle) ; à la création, le
+   * document choisi, qui peut en porter depuis le schéma 2.
+   */
+  private carriedSides(): StrategyDocument['block'] | IExchangeStrategy | undefined {
+    return this.editPair()?.strategy ?? this.ruleDocument()?.block;
+  }
 
   // ------------------------------------------------------------------
   //  Form
@@ -754,12 +791,12 @@ export class TradingPairModalComponent implements OnInit {
       shortActive: !pair.strategy?.short?.signals || sideSignalsActive(pair.strategy, 'short'),
     });
 
-    // Les règles des deux côtés, actifs ou non : désactiver un côté ne doit
-    // pas effacer ses règles au prochain enregistrement.
+    // Le bloc entier, règles des deux côtés actives ou non : désactiver un
+    // côté ne doit pas effacer ses règles au prochain enregistrement.
     const rules = sideRulesOf(pair.strategy);
     this.ruleDocument.set(
       pair.strategy && (rules.long || rules.short)
-        ? toStrategyDocument({ ...pair.strategy, rules }, generateStrategyId())
+        ? toStrategyDocument(pair.strategy, generateStrategyId())
         : null,
     );
   }
@@ -823,8 +860,7 @@ export class TradingPairModalComponent implements OnInit {
     const document = this.library.getById(data[0]);
     if (!document) return;
 
-    this.ruleDocument.set(document);
-    this.serverIssues.set([]);
+    this.adoptDocument(document);
   }
 
   /**
@@ -838,9 +874,19 @@ export class TradingPairModalComponent implements OnInit {
    * modifier un arbre hors bibliothèque.
    */
   async editRules(): Promise<void> {
-    const current =
+    const base =
       this.ruleDocument() ??
-      toStrategyDocument({ name: this.draftRuleName(), rules: {} }, generateStrategyId());
+      toStrategyDocument({ name: this.draftRuleName(), ...emptyBlock() }, generateStrategyId());
+    // Le builder s'ouvre sur ce que le formulaire montre : un interrupteur basculé ou un
+    // comportement de sortie changé ici ne doit pas revenir à celui du document.
+    const { exitBehavior, longActive, shortActive } = this.form.getRawValue();
+    const current: StrategyDocument = {
+      ...base,
+      block: withBlockRules({ ...base.block, exitBehavior }, documentRules(base), {
+        long: longActive,
+        short: shortActive,
+      }),
+    };
 
     const modal = await this.modalCtrl.create({
       component: StrategyBuilderModalComponent,
@@ -856,8 +902,23 @@ export class TradingPairModalComponent implements OnInit {
     const { data, role } = await modal.onDidDismiss<StrategyDocument>();
     if (role !== 'confirm' || !data) return;
 
-    this.ruleDocument.set(data);
+    this.adoptDocument(data);
+  }
+
+  /**
+   * Prend un document choisi ou édité comme règles de la paire, **avec** son comportement de
+   * sortie et ses interrupteurs : depuis le schéma 2, ils font partie de la stratégie, et le
+   * formulaire qui les enregistre doit les montrer. Un côté sans signaux s'affiche allumé, comme
+   * à l'ouverture d'une paire.
+   */
+  private adoptDocument(document: StrategyDocument): void {
+    this.ruleDocument.set(document);
     this.serverIssues.set([]);
+    this.form.patchValue({
+      exitBehavior: document.block.exitBehavior,
+      longActive: document.block.long?.signals?.enabled ?? true,
+      shortActive: document.block.short?.signals?.enabled ?? true,
+    });
   }
 
   /**
@@ -923,7 +984,8 @@ export class TradingPairModalComponent implements OnInit {
    *
    * `latent` et `protective` appartiennent à la paire et non au choix de
    * stratégie : les reconduire évite que changer de stratégie efface en
-   * silence les TP/SL réglés dans la modale Protective.
+   * silence les TP/SL réglés dans la modale Protective. À la création, ils
+   * viennent du document choisi (`carriedSides`).
    */
   private buildStrategy(meta: StrategyMeta, settings: StrategySettings): IExchangeStrategy {
     const editPair = this.editPair();
@@ -946,9 +1008,10 @@ export class TradingPairModalComponent implements OnInit {
       exitBehavior: formValue.exitBehavior,
       ...(Object.keys(settings).length > 0 ? { settings } : {}),
       ...composeSides({
-        rules: this.usesRules() && document ? pruneEmptyRuleBranches(document.rules) : null,
+        rules:
+          this.usesRules() && document ? pruneEmptyRuleBranches(documentRules(document)) : null,
         active: { long: formValue.longActive, short: formValue.shortActive },
-        previous: editPair?.strategy,
+        previous: this.carriedSides(),
       }),
     };
   }

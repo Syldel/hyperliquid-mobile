@@ -469,9 +469,10 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
 - **Les protections sont recopiées dans les deux côtés**, à l'identique. Le comportement est ainsi préservé
   exactement — y compris le défaut d'ancre décrit plus haut, qu'un avis de validation devra signaler sur une ancre
   directionnelle plutôt que la migration ne le corrige en devinant.
-- **La bibliothèque locale** (`StrategyDocument`, `schemaVersion` 1) **garde sa forme jusqu'au builder** (étape 4),
-  décidé le 2026-11-23 : elle ne contient que des règles, et l'app les range dans les `signals` de chaque côté au moment
-  de les poser sur une paire (`bot-strategies/domain/strategy-sides.util.ts`). Elle rejoindra le compte à l'étape 5.
+- **La bibliothèque locale** (`StrategyDocument`) **a gardé sa forme jusqu'au builder**, décidé le 2026-11-23 : des
+  règles seules (`schemaVersion` 1), rangées dans les `signals` de chaque côté au moment de les poser sur une paire.
+  **Depuis l'étape 4a (2026-11-26), elle range le bloc complet** (`schemaVersion` 2, `block`) ; un document 1 se migre
+  explicitement à la lecture (`migrateStrategyDocument`). Elle rejoindra le compte à l'étape 5.
 - **Le geste de migration est dans l'app** : une paire de l'ancienne forme s'affiche « Saved in the previous format »
   dans Bot Strategies, aucune modale d'édition ne s'ouvre dessus, et la migration (`migrateLegacyPair`, partagée) se
   montre phrase par phrase avant d'être écrite par `PATCH /auth/strategy`. Le bot, lui, refuse l'ancienne forme
@@ -491,7 +492,16 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
    - **3 bis — le bot prioritaire et la sortie sur un changement d'avis** (décidé le 2026-11-26, voir
      [la décision](#le-bot-prioritaire-et-la-sortie-sur-un-changement-davis)) : avant le builder, qui la montrera.
 4. **Le builder** : éditer le bloc complet, côté par côté. Les protections se règlent aujourd'hui dans la modale de Bot
-   Strategies ; ses composants se réutilisent plutôt qu'ils ne se dupliquent.
+   Strategies ; ses composants se réutilisent plutôt qu'ils ne se dupliquent. Décidé le 2026-11-26 : **la bibliothèque
+   range le bloc complet, et un seul builder l'édite** — pour un document de la bibliothèque comme pour la copie que
+   garde une paire (l'option A ; écartée, l'édition dans la bibliothèque seule puis la réapplication sur la paire, qui
+   demande deux gestes pour régler un stop et n'aurait de garantie de version qu'à l'étape 5). En quatre temps :
+   - **4a — le format et la migration** : le document 2, l'interrupteur de chaque côté et le comportement de sortie dans
+     le builder, la règle de sortie de 3 bis écrite sous chaque côté ;
+   - **4b — les protections dans le builder**, le formulaire de la modale Protective extrait en composant ;
+   - **4c — l'éditeur de latents** : limite seulement, ancre, distance, taille, interrupteur. La `condition` d'un latent
+     en est exclue tant qu'il n'est pas vérifié que le bot l'applique en réel et que le backtest la rejoue ;
+   - **4d — Bot Strategies ouvre le builder sur la copie de la paire**, et la modale Protective est retirée.
 5. **La bibliothèque sur le compte** (le module `strategies` de `nest-mongo-user` et sa synchronisation), puis le rôle
    `admin` et ses droits, puis la marketplace : publier, lire, importer.
 6. **L'outil d'aide au placement des SL, TP et trailing stops** (une échelle de niveaux calculée par le bot).
@@ -503,13 +513,14 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`.
 ⚠️ État au 2026-11-26 — les étapes 1 à 3 sont committées ; le bot et l'app sont épinglés sur trading-shared-types
 **0.38.0** (le rapport bâti sur les positions simulées, `backtestabilityOf`).
 
-| étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 — le modèle                | **fait** : types, validation par côté (`LEGACY_STRATEGY_SHAPE`, `UNKNOWN_EXIT_BEHAVIOR`, `INVALID_SIDE_SIGNALS`, `SIGNALS_ON_CODED_STRATEGY`, `NOTHING_CAN_ACT`, `RETIRED_LATENT_SIDE`, `UNSUPPORTED_LATENT_ORDER_TYPE`), `migrateLegacyPair`. Le bot lit la forme par côté ; l'app l'écrit et fait migrer                                                                                                                      |
-| 2 — le bot tient la promesse | **fait** : latents à déclencheur refusés ; « règles désactivées » ne fait plus sortir (`decidingSides`, éprouvé sur le faux gateway) ; une garde ne touche à rien à plat ; une position prend les protections de **son** côté ; le placement respecte le drapeau `enabled` d'une protection, que l'app montre et rend éditable ; l'app prévient à la pose d'un ordre manuel, avec l'heure du prochain passage servie par le bot |
-| 3 — le backtest du bloc      | **fait** : `POST /analysis` reçoit le bloc entier (`strategy`) et le bot le rejoue avec les fonctions du réel (latents limite en maker sur traversée stricte, stops et cibles en taker, le pire d'abord dans une bougie, une position à la fois) ; en position, il annule les ordres limite non `reduceOnly`. L'app envoie le bloc, dessine les positions simulées, et backtest une paire depuis Bot Strategies                 |
-| 3 bis — la sortie            | **fait** — le bot : les règles ne ferment plus que sur un changement d'avis après l'ouverture. L'app : la confirmation avant d'ouvrir à la main sur une paire activée, et l'avis d'ordre manuel qui décrit la nouvelle règle                                                                                                                                                                                                    |
-| 4 à 6                        | à faire                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 — le modèle                | **fait** : types, validation par côté (`LEGACY_STRATEGY_SHAPE`, `UNKNOWN_EXIT_BEHAVIOR`, `INVALID_SIDE_SIGNALS`, `SIGNALS_ON_CODED_STRATEGY`, `NOTHING_CAN_ACT`, `RETIRED_LATENT_SIDE`, `UNSUPPORTED_LATENT_ORDER_TYPE`), `migrateLegacyPair`. Le bot lit la forme par côté ; l'app l'écrit et fait migrer                                                                                                                                                                      |
+| 2 — le bot tient la promesse | **fait** : latents à déclencheur refusés ; « règles désactivées » ne fait plus sortir (`decidingSides`, éprouvé sur le faux gateway) ; une garde ne touche à rien à plat ; une position prend les protections de **son** côté ; le placement respecte le drapeau `enabled` d'une protection, que l'app montre et rend éditable ; l'app prévient à la pose d'un ordre manuel, avec l'heure du prochain passage servie par le bot                                                 |
+| 3 — le backtest du bloc      | **fait** : `POST /analysis` reçoit le bloc entier (`strategy`) et le bot le rejoue avec les fonctions du réel (latents limite en maker sur traversée stricte, stops et cibles en taker, le pire d'abord dans une bougie, une position à la fois) ; en position, il annule les ordres limite non `reduceOnly`. L'app envoie le bloc, dessine les positions simulées, et backtest une paire depuis Bot Strategies                                                                 |
+| 3 bis — la sortie            | **fait** — le bot : les règles ne ferment plus que sur un changement d'avis après l'ouverture. L'app : la confirmation avant d'ouvrir à la main sur une paire activée, et l'avis d'ordre manuel qui décrit la nouvelle règle                                                                                                                                                                                                                                                    |
+| 4a — le format               | **fait (non committé)** : `StrategyDocument` 2 (`block`) et sa migration, à la lecture comme à l'import (enveloppe de transfert 2) ; le builder règle le comportement de sortie et l'interrupteur de chaque côté, et écrit sous chaque côté ce qui ferme une position (`signalExitOf`) ; backtest et validation reçoivent le bloc rangé ; le chart n'évalue que les côtés allumés ; la modale de paire reprend le comportement et les interrupteurs du document choisi ou édité |
+| 4b à 6                       | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et
 `nest-trading-bot/docs/trading/analysis-api.md` ; l'écran dans [chart-overlays.md](../watchlist/chart-overlays.md#le-rapport-de-backtest),
@@ -528,6 +539,16 @@ La ligne de l'avis d'ordre manuel ajoutée avec l'étape 3 (« en position, un o
 vue dans le navigateur : elle ne paraît que sur une paire **activée** avec une position **ouverte** sur son marché.
 Les tests de `bot-pair-notice.util.spec.ts` la couvrent.
 
-⚠️ **Une garde sans aucune règle ne s'enregistre pas encore depuis l'app** : la modale de paire exige des règles pour
-une stratégie à règles, puis permet d'éteindre les deux côtés. Une garde s'obtient donc aujourd'hui en éteignant les
-règles des deux côtés ; la saisir sans règles du tout viendra avec le builder (étape 4).
+⚠️ **Une garde sans aucune règle ne se crée pas encore d'un seul geste.** Depuis 4a, la modale de paire accepte une
+stratégie à règles qui n'en a aucune quand la paire porte déjà ses protections (`rulesReady`, la règle `NOTHING_CAN_ACT`
+du bot recopiée en pré-contrôle) : vider les règles d'une paire protégée en fait une garde. Mais une paire **neuve** n'a
+pas encore de protections — elles se règlent après coup dans la modale Protective — : la créer sans règles est refusé,
+et c'est attendu. Le geste complet arrive avec 4b et 4d.
+
+⚠️ **Jusqu'à 4d, deux endroits portent le comportement de sortie et les interrupteurs d'une paire** : le formulaire de la
+modale de paire et le document qu'elle garde. Ils se recopient aux frontières — le formulaire reprend ceux du document
+choisi ou rendu par le builder, le builder s'ouvre sur ceux du formulaire — et c'est le formulaire qui s'enregistre. Les
+latents et protections d'une paire éditée restent les siens, même si le document en porte d'autres.
+
+⚠️ **Le chart retient un document fait de latents seuls** : `partitionAttachedStrategies` exige encore des règles
+(`isLocallyExecutable`). Sans effet tant qu'aucun écran ne crée de latent ; à revoir avec 4c.

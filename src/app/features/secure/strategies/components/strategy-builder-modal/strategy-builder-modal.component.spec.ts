@@ -10,7 +10,9 @@ import type {
 } from '@syldel/trading-shared-types';
 import { of, throwError } from 'rxjs';
 import {
+  emptyBlock,
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
+  withBlockRules,
   type StrategyDocument,
 } from '../../models/strategy-document.model';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
@@ -39,7 +41,7 @@ function document(rules: StrategyRules): StrategyDocument {
   return {
     id: 'st_1',
     name: 'Breakout',
-    rules,
+    block: withBlockRules(emptyBlock(), rules),
     createdAt: 1,
     updatedAt: 1,
     schemaVersion: STRATEGY_DOCUMENT_SCHEMA_VERSION,

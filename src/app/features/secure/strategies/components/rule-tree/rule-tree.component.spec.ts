@@ -3,7 +3,9 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { BotService } from '@services/bot.service';
 import type { RuleNode, StrategyRules } from '@syldel/trading-shared-types';
 import {
+  emptyBlock,
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
+  withBlockRules,
   type StrategyDocument,
 } from '../../models/strategy-document.model';
 import { StrategyBuilderStore } from '../../services/strategy-builder.store';
@@ -29,7 +31,7 @@ function document(rules: StrategyRules): StrategyDocument {
   return {
     id: 'st_1',
     name: 'Test',
-    rules,
+    block: withBlockRules(emptyBlock(), rules),
     createdAt: 1,
     updatedAt: 1,
     schemaVersion: STRATEGY_DOCUMENT_SCHEMA_VERSION,

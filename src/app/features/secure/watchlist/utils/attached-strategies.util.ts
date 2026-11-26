@@ -1,5 +1,10 @@
+import { backtestabilityOf } from '@syldel/trading-shared-types';
 import { isLocallyExecutable } from '../../strategies/domain/strategy-issues.util';
-import type { StrategyDocument } from '../../strategies/models/strategy-document.model';
+import {
+  documentRules,
+  toExchangeStrategy,
+  type StrategyDocument,
+} from '../../strategies/models/strategy-document.model';
 
 /**
  * ============================================================================
@@ -30,9 +35,15 @@ export interface AttachedStrategyPartition {
 }
 
 /**
- * Le prédicat est `isLocallyExecutable`, donc **la partition du paquet
- * partagé** : seules les anomalies dont ce build est certain retiennent une
- * stratégie. Une valeur qui dépend du catalogue — un indicateur que le bot
+ * Deux prédicats, les deux du paquet partagé. `isLocallyExecutable` sur les
+ * règles, actives ou non (le bot valide aussi un côté éteint) : seules les
+ * anomalies dont ce build est certain retiennent une stratégie. Et
+ * `backtestabilityOf` sur le bloc : depuis le document 2, des règles éteintes
+ * des deux côtés font une garde, que `POST /analysis` refuse — et avec elle
+ * toute la requête.
+ *
+ * ⚠️ `isLocallyExecutable` exige des règles d'au moins un côté : un document
+ * fait de latents seuls (étape 4c) serait retenu à tort. À revoir avec 4c. Une valeur qui dépend du catalogue — un indicateur que le bot
  * connaît peut-être et pas nous — part quand même : se taire ici reviendrait à
  * décider à la place du serveur, qui est le seul à faire autorité.
  *
@@ -46,7 +57,10 @@ export function partitionAttachedStrategies(
   const skipped: StrategyDocument[] = [];
 
   for (const document of documents) {
-    (isLocallyExecutable(document.rules) ? evaluated : skipped).push(document);
+    const runs =
+      isLocallyExecutable(documentRules(document)) &&
+      backtestabilityOf(toExchangeStrategy(document)).state === 'backtestable';
+    (runs ? evaluated : skipped).push(document);
   }
 
   return { evaluated, skipped };

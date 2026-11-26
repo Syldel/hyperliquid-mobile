@@ -1,6 +1,11 @@
 import type { LogicalGroup, RuleNode, StrategyRules } from '@syldel/trading-shared-types';
-import type { StrategyBranch } from '../models/strategy-document.model';
-import { branchSummary, filledBranches, implicitExitBranchIds } from './strategy-summary.util';
+import type { StrategyBranch, StrategyDocument } from '../models/strategy-document.model';
+import {
+  branchSummary,
+  documentSummary,
+  filledBranches,
+  implicitExitBranchIds,
+} from './strategy-summary.util';
 
 function comparison(value: number): RuleNode {
   return {
@@ -129,5 +134,55 @@ describe('implicitExitBranchIds', () => {
     expect(implicitExitBranchIds(undefined)).toEqual([]);
     expect(implicitExitBranchIds(null)).toEqual([]);
     expect(implicitExitBranchIds({})).toEqual([]);
+  });
+});
+
+describe('documentSummary', () => {
+  const GROUP: LogicalGroup = {
+    type: 'logical',
+    operator: 'AND',
+    conditions: [{ type: 'constant', value: true } as unknown as RuleNode],
+  };
+
+  function summaryOf(block: StrategyDocument['block']): string {
+    return documentSummary({
+      id: 'st',
+      name: 'S',
+      block,
+      createdAt: 1,
+      updatedAt: 1,
+      schemaVersion: 2,
+    });
+  }
+
+  it('lists the filled branches when every side is on', () => {
+    expect(
+      summaryOf({
+        exitBehavior: 'NEVER',
+        long: { signals: { enabled: true, entry: GROUP } },
+        short: { signals: { enabled: true, entry: GROUP } },
+      }),
+    ).toBe('Long entry · Short entry');
+  });
+
+  // Lister les règles d'un côté éteint sans le dire ferait lire une stratégie longue comme une
+  // stratégie des deux côtés.
+  it('names a side whose rules are off', () => {
+    expect(
+      summaryOf({
+        exitBehavior: 'NEVER',
+        long: { signals: { enabled: true, entry: GROUP } },
+        short: { signals: { enabled: false, entry: GROUP } },
+      }),
+    ).toBe('Long entry · Short entry · Short rules off');
+  });
+
+  it('says nothing of a side that is off but has no condition to show', () => {
+    expect(
+      summaryOf({
+        exitBehavior: 'NEVER',
+        long: { signals: { enabled: false, entry: { ...GROUP, conditions: [] } } },
+      }),
+    ).toBe('Draft — no rule yet');
   });
 });
