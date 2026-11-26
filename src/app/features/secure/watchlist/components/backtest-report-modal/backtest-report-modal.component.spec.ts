@@ -1,15 +1,20 @@
 import { Component, input } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ModalController } from '@ionic/angular/standalone';
-import type { BacktestReport, BacktestStats } from '@syldel/trading-shared-types';
+import type {
+  BacktestExitLeg,
+  BacktestReport,
+  BacktestStats,
+  BacktestTrade,
+} from '@syldel/trading-shared-types';
 import { EquityCurveComponent } from '../equity-curve/equity-curve.component';
 import { BacktestReportModalComponent } from './backtest-report-modal.component';
 
 /**
  * La modale n'a qu'un enchaînement à risque — toucher un trade doit recentrer
- * le chart sur **ce** trade — et deux règles d'affichage qui, cassées, feraient
- * lire un chiffre que le bot n'a pas donné : pas de total quand il le refuse,
- * et les anomalies jamais escamotées.
+ * le chart sur **ce** trade — et des règles d'affichage qui, cassées, feraient
+ * lire un chiffre que le bot n'a pas donné : les anomalies et les décisions par
+ * convention jamais escamotées, le net jamais remplacé par le brut.
  *
  * La courbe est remplacée par un double : lightweight-charts dessine sur un
  * canvas que jsdom ne sait pas fournir, et ce n'est pas ce qui est testé ici.
@@ -24,6 +29,9 @@ const H = 3_600_000;
 function stats(overrides: Partial<BacktestStats> = {}): BacktestStats {
   return {
     trades: 0,
+    latentEntries: 0,
+    exitsByReason: { signal: 0, 'stop-loss': 0, 'take-profit': 0 },
+    decidedByConvention: 0,
     wins: 0,
     losses: 0,
     breakeven: 0,
@@ -53,42 +61,61 @@ function holdFixture(): NonNullable<BacktestReport['hold']> {
   };
 }
 
+const NONE = { limitEntries: false, stopLosses: false, takeProfits: false };
+
+function leg(
+  time: number,
+  price: number,
+  reason: BacktestExitLeg['reason'] = 'signal',
+): BacktestExitLeg {
+  return { time, price, fraction: 1, reason, role: 'taker', decidedByConvention: false };
+}
+
+/** Un trade entré et sorti sur signal, en entier : la forme la plus courante. */
+function trade(
+  entryTime: number,
+  exitTime: number,
+  exitPrice: number,
+  returns: { gross: number; net: number },
+  overrides: Partial<BacktestTrade> = {},
+): BacktestTrade {
+  return {
+    side: 'LONG',
+    entryTime,
+    entryPrice: 100,
+    entryKind: 'signal',
+    entryRole: 'taker',
+    size: 1,
+    exits: [leg(exitTime, exitPrice)],
+    exitTime,
+    exitPrice,
+    grossReturnPercent: returns.gross,
+    netReturnPercent: returns.net,
+    decidedByConvention: false,
+    ...overrides,
+  };
+}
+
 function report(overrides: Partial<BacktestReport> = {}): BacktestReport {
   return {
     from: H,
     to: 10 * H,
-    // Palier taker de base, écrit en clair : un test ne gagne rien à relire
-    // la constante du paquet, et il dirait alors la même chose qu'elle.
-    feePerSide: 0.00045,
+    // Paliers de base, écrits en clair : un test ne gagne rien à relire la
+    // constante du paquet, et il dirait alors la même chose qu'elle.
+    fees: { maker: 0.00015, taker: 0.00045 },
+    simulation: { blockedExits: 0 },
     long: stats({ trades: 2 }),
     short: stats(),
     total: stats({ trades: 2 }),
     hold: holdFixture(),
     exposurePercent: 0,
     trades: [
-      {
-        side: 'LONG',
-        entryTime: 2 * H,
-        entryPrice: 100,
-        exitTime: 3 * H,
-        exitPrice: 101,
-        grossReturnPercent: 1,
-        netReturnPercent: 1,
-      },
-      {
-        side: 'LONG',
-        entryTime: 5 * H,
-        entryPrice: 100,
-        exitTime: 7 * H,
-        exitPrice: 98,
-        grossReturnPercent: -2,
-        netReturnPercent: -2,
-      },
+      trade(2 * H, 3 * H, 101, { gross: 1, net: 1 }),
+      trade(5 * H, 7 * H, 98, { gross: -2, net: -2 }),
     ],
     openPositions: [],
     carriedIn: [],
     equity: [{ time: H, long: 0, short: 0, total: 0, hold: 0 }],
-    overlap: { candles: 0, firstTime: null },
     anomalies: [],
     ...overrides,
   };
@@ -101,12 +128,14 @@ describe('BacktestReportModalComponent', () => {
   function mount(
     value: BacktestReport,
     sides: ('LONG' | 'SHORT')[] = ['LONG', 'SHORT'],
+    orders = NONE,
   ): HTMLElement {
     fixture = TestBed.createComponent(BacktestReportModalComponent);
     fixture.componentRef.setInput('name', 'EMA cross');
     fixture.componentRef.setInput('color', '#4dd0e1');
     fixture.componentRef.setInput('report', value);
     fixture.componentRef.setInput('sides', sides);
+    fixture.componentRef.setInput('orders', orders);
     fixture.detectChanges();
     return fixture.nativeElement as HTMLElement;
   }
@@ -170,7 +199,7 @@ describe('BacktestReportModalComponent', () => {
       report({
         long: stats({ maxDrawdown: { depthPercent: 0.004, peakTime: H, troughTime: 2 * H } }),
         short: stats(),
-        total: null,
+        total: stats(),
       }),
     );
 
@@ -217,7 +246,7 @@ describe('BacktestReportModalComponent', () => {
       report({
         long: stats({ maxDrawdown: { depthPercent: 8, peakTime: null, troughTime: 4 * H } }),
         short: stats(),
-        total: null,
+        total: stats(),
       }),
     );
 
@@ -295,7 +324,7 @@ describe('BacktestReportModalComponent', () => {
       report({
         long: stats({ payoffRatio: 2.37 }),
         short: stats({ payoffRatio: null }),
-        total: null,
+        total: stats(),
       }),
     );
 
@@ -303,7 +332,7 @@ describe('BacktestReportModalComponent', () => {
       .find((tr) => tr.querySelector('th')?.textContent?.includes('Payoff ratio'))
       ?.querySelectorAll('td');
 
-    expect([...(cells ?? [])].map((td) => td.textContent?.trim())).toEqual(['2.37', '—']);
+    expect([...(cells ?? [])].map((td) => td.textContent?.trim())).toEqual(['2.37', '—', '—']);
   });
 
   /**
@@ -321,7 +350,7 @@ describe('BacktestReportModalComponent', () => {
           currentDrawdown: { depthPercent: 3.2, peakTime: 7 * H },
         }),
         short: stats(),
-        total: null,
+        total: stats(),
       }),
     );
 
@@ -341,7 +370,7 @@ describe('BacktestReportModalComponent', () => {
       report({
         long: stats({ currentDrawdown: { depthPercent: 3.2, peakTime: 6 * H } }),
         short: stats(),
-        total: null,
+        total: stats(),
       }),
     );
 
@@ -382,7 +411,7 @@ describe('BacktestReportModalComponent', () => {
       report({
         long: stats({ maxDrawdown: { depthPercent: 0.045, peakTime: null, troughTime: H } }),
         short: stats(),
-        total: null,
+        total: stats(),
       }),
     );
 
@@ -408,7 +437,7 @@ describe('BacktestReportModalComponent', () => {
           unrealizedNetPercent: 3.9,
         }),
         short: stats(),
-        total: null,
+        total: stats(),
       }),
     );
 
@@ -426,21 +455,7 @@ describe('BacktestReportModalComponent', () => {
   it('shows a trade return net of fees, never gross', () => {
     // Un trade a +1 brut et -0,2 net est une **perte** : l'afficher en vert a
     // +1 dirait l'inverse de ce que le compte a fait.
-    const host = mount(
-      report({
-        trades: [
-          {
-            side: 'LONG',
-            entryTime: 2 * H,
-            entryPrice: 100,
-            exitTime: 3 * H,
-            exitPrice: 101,
-            grossReturnPercent: 1,
-            netReturnPercent: -0.2,
-          },
-        ],
-      }),
-    );
+    const host = mount(report({ trades: [trade(2 * H, 3 * H, 101, { gross: 1, net: -0.2 })] }));
 
     expect(host.textContent).toContain('-0.20%');
     expect(host.textContent).not.toContain('+1.00%');
@@ -454,7 +469,8 @@ describe('BacktestReportModalComponent', () => {
     expect(host.textContent).toContain('net of the trading fees');
   });
 
-  it('shows a total column when the report gives one', () => {
+  // Une position à la fois, comme le bot : le total existe toujours depuis les types partagés 0.38.0.
+  it('always shows a total column', () => {
     const host = mount(report());
 
     expect([...host.querySelectorAll('thead th')].map((th) => th.textContent?.trim())).toEqual([
@@ -465,34 +481,133 @@ describe('BacktestReportModalComponent', () => {
     ]);
   });
 
-  // Le bot ne tient qu'une position par paire : le rapport refuse le total, et
-  // l'écran doit dire pourquoi plutôt que de laisser une colonne manquer.
-  it('shows no total, and says why, when the sides overlap', () => {
-    const host = mount(
-      report({ total: null, overlap: { candles: 3, firstTime: 4 * H }, equity: [] }),
-    );
-
-    expect(
-      [...host.querySelectorAll('thead th')].map((th) => th.textContent?.trim()),
-    ).not.toContain('Total');
-    expect(host.querySelector('.warning')?.textContent).toContain('cannot get both');
-  });
-
-  it('lists every anomaly the bot reported', () => {
+  it('lists every anomaly the simulation reported', () => {
+    const message =
+      'The LONG position opened at 7200000 could not get its protections at 10800000: the ATR of the entry is unknown.';
     const host = mount(
       report({
-        anomalies: [
-          {
-            code: 'EXIT_WITHOUT_ENTRY',
-            time: H,
-            side: 'LONG',
-            message: 'LONG EXIT ignored: no LONG position is open.',
-          },
+        anomalies: [{ code: 'PROTECTION_UNAVAILABLE', time: 3 * H, side: 'LONG', message }],
+      }),
+    );
+
+    expect(host.textContent).toContain(message);
+  });
+
+  // L'OHLC ne dit pas l'ordre des prix dans une bougie : un trade tranché par la
+  // convention n'est pas un fait mesuré, et l'écran le dit avant les chiffres.
+  it('says how many trades were decided by convention, before the figures', () => {
+    const host = mount(report({ total: stats({ trades: 2, decidedByConvention: 2 }) }));
+
+    expect(host.querySelector('.warning')?.textContent).toContain(
+      '2 trades were decided by convention',
+    );
+  });
+
+  it('says how many positions the exit behaviour held past their exit signal', () => {
+    const host = mount(report({ simulation: { blockedExits: 1 } }));
+
+    expect(host.querySelector('.warning')?.textContent).toContain('1 position was held past');
+  });
+
+  it('shows no warning when the simulation decided nothing alone', () => {
+    expect(mount(report()).querySelector('.warning')).toBeNull();
+  });
+
+  // Un trade refermé par son stop et un autre par son signal se lisaient pareil.
+  it('says how each trade entered and left', () => {
+    const host = mount(
+      report({
+        trades: [
+          trade(
+            2 * H,
+            3 * H,
+            98,
+            { gross: -2, net: -2.1 },
+            { exits: [leg(3 * H, 98, 'stop-loss')] },
+          ),
         ],
       }),
     );
 
-    expect(host.textContent).toContain('LONG EXIT ignored: no LONG position is open.');
+    expect(host.querySelector('.how')?.textContent?.trim()).toBe('Signal entry · stop-loss');
+  });
+
+  // Le cas courant ne se dit pas, et la liste le dit pour une stratégie qui pose des ordres.
+  it('leaves a signal-in, signal-out trade without a note, and says what that means', () => {
+    const plain = report({ trades: [trade(2 * H, 3 * H, 101, { gross: 1, net: 0.9 })] });
+
+    expect(mount(plain).querySelector('.how')).toBeNull();
+    expect(mount(plain, ['LONG'], { ...NONE, stopLosses: true }).textContent).toContain(
+      'A trade without a note entered and left on a signal.',
+    );
+    expect(mount(plain, ['LONG'], NONE).textContent).not.toContain('without a note');
+  });
+
+  it('says an exit price is an average when the trade left in several steps', () => {
+    const host = mount(
+      report({
+        trades: [
+          trade(
+            2 * H,
+            4 * H,
+            103,
+            { gross: 3, net: 2.9 },
+            {
+              exits: [
+                { ...leg(3 * H, 102, 'take-profit'), fraction: 0.5 },
+                { ...leg(4 * H, 104, 'take-profit'), fraction: 0.5 },
+              ],
+            },
+          ),
+        ],
+      }),
+    );
+
+    expect(host.textContent?.replace(/\s+/g, ' ')).toContain('→ avg 103');
+  });
+
+  const row = (host: HTMLElement, label: string) =>
+    [...host.querySelectorAll('tbody tr')]
+      .find((tr) => tr.querySelector('th')?.textContent?.trim() === label)
+      ?.querySelectorAll('td');
+
+  /**
+   * Un stop qui ne s'est jamais déclenché est une information : la ligne reste, à zéro,
+   * pour une stratégie qui en pose. Une stratégie à signaux seuls n'a pas ces lignes.
+   */
+  it('counts limit entries and protection exits, zero included, for a strategy that places orders', () => {
+    const guarded = mount(
+      report({
+        long: stats({
+          latentEntries: 1,
+          exitsByReason: { signal: 0, 'stop-loss': 2, 'take-profit': 0 },
+        }),
+        total: stats({
+          latentEntries: 1,
+          exitsByReason: { signal: 0, 'stop-loss': 2, 'take-profit': 0 },
+        }),
+      }),
+      ['LONG'],
+      { limitEntries: true, stopLosses: true, takeProfits: true },
+    );
+    expect(
+      [...(row(guarded, 'Stop-loss exits') ?? [])].map((td) => td.textContent?.trim()),
+    ).toEqual(['2', '2']);
+    expect(
+      [...(row(guarded, 'Take-profit exits') ?? [])].map((td) => td.textContent?.trim()),
+    ).toEqual(['0', '0']);
+    expect(row(guarded, 'Limit entries')?.length).toBe(2);
+
+    expect(row(mount(report(), ['LONG'], NONE), 'Stop-loss exits')).toBeUndefined();
+  });
+
+  // Mesuré le 2026-11-26 : une paire à stop et à cible, sans latent, affichait `Limit entries 0 0 0`.
+  it('leaves out the row of an order kind the strategy does not place', () => {
+    const host = mount(report(), ['LONG'], { ...NONE, stopLosses: true, takeProfits: true });
+
+    expect(row(host, 'Limit entries')).toBeUndefined();
+    expect(row(host, 'Stop-loss exits')).toBeDefined();
+    expect(row(host, 'Take-profit exits')).toBeDefined();
   });
 
   it('only shows the sides the strategy evaluates', () => {

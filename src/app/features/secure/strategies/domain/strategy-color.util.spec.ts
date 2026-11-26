@@ -1,4 +1,4 @@
-import { STRATEGY_COLORS, strategyColor } from './strategy-color.util';
+import { STRATEGY_COLORS, strategyColor, strategyColorAvoiding } from './strategy-color.util';
 
 describe('strategyColor', () => {
   // La stabilité est le point : une couleur qui changerait d'un rendu à
@@ -206,5 +206,28 @@ describe('the palette, measured', () => {
         );
       }
     }
+  });
+});
+
+/**
+ * La paire du bot s'affiche par-dessus les stratégies attachées : mesuré le 2026-11-26, elle
+ * partageait `#5b7009` avec la Basic HMA 9X21, et ses marqueurs ne se distinguaient plus.
+ */
+describe('strategyColorAvoiding', () => {
+  const id = 'pair:hyperliquid:xyz:BRENTOIL';
+
+  it('keeps the colour of the id when nothing takes it', () => {
+    expect(strategyColorAvoiding(id, [])).toBe(strategyColor(id));
+  });
+
+  it('moves to the next free colour of the palette when its own is taken', () => {
+    const own = STRATEGY_COLORS.indexOf(strategyColor(id));
+    const next = STRATEGY_COLORS[(own + 1) % STRATEGY_COLORS.length];
+
+    expect(strategyColorAvoiding(id, [strategyColor(id)])).toBe(next);
+  });
+
+  it('falls back on its own colour when the whole palette is taken', () => {
+    expect(strategyColorAvoiding(id, STRATEGY_COLORS)).toBe(strategyColor(id));
   });
 });

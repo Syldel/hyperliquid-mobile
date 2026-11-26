@@ -222,6 +222,56 @@ describe('manualOrderBotNotice', () => {
     });
   });
 
+  // Depuis le 2026-11-25, le bot annule en position les ordres limite qui ne sont pas reduce-only :
+  // un latent resté au carnet faisait grandir ou retournait la position.
+  describe('a resting order while a position is open', () => {
+    const limit = (isBuy: boolean, reduceOnly = false) => ({
+      order: { kind: 'limit' as const, isBuy, reduceOnly, attachesProtections: false },
+    });
+
+    it('is cancelled when it would add to the held position', () => {
+      const notice = manualOrderBotNotice(input({ held: 'LONG', ...limit(true) }));
+
+      expect(notice?.tone).toBe('warning');
+      expect(notice?.lines[1]).toBe(
+        'While your long position is open, it cancels every limit order on xyz:BRENTOIL that is not reduce-only: this one is cancelled if it has not filled.',
+      );
+    });
+
+    // De l'autre côté, l'intention est souvent une sortie : la phrase dit comment la garder.
+    it('is cancelled on the other side too, and says how to keep it as an exit', () => {
+      expect(lines({ held: 'LONG', ...limit(false) })).toContain(
+        'While your long position is open, it cancels every limit order on xyz:BRENTOIL that is not reduce-only: this one is cancelled if it has not filled. Mark it reduce-only to keep it as an exit.',
+      );
+    });
+
+    it('is left alone by a guard, which only protects', () => {
+      const guard = strategy({ long: { protective: [stop()] }, short: { protective: [stop()] } });
+
+      expect(text({ ...withStrategy(guard), held: 'LONG', ...limit(true) })).not.toContain(
+        'it cancels every limit order',
+      );
+    });
+
+    // Un déclencheur relève des protections, pas de cette règle.
+    it('leaves a trigger order to the protection sentence', () => {
+      const all = text({
+        held: 'LONG',
+        order: { kind: 'trigger', isBuy: false, reduceOnly: false, attachesProtections: false },
+      });
+
+      expect(all).not.toContain('it cancels every limit order');
+      expect(all).toContain('this order included');
+    });
+
+    // Position illisible : à plat, la purge ; en position, l'annulation. Les deux se disent.
+    it('says it is cancelled in position too when the position could not be read', () => {
+      expect(lines({ held: null, ...limit(true) })).toContain(
+        'If a position is open by then, it cancels every limit order that is not reduce-only, this one included.',
+      );
+    });
+  });
+
   describe('the protections of the position', () => {
     const market = (isBuy: boolean, attachesProtections = false) => ({
       order: { kind: 'market' as const, isBuy, reduceOnly: false, attachesProtections },

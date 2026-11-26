@@ -40,6 +40,7 @@ import {
   alertCircleOutline,
   pencilOutline,
   shieldCheckmarkOutline,
+  statsChartOutline,
   swapHorizontalOutline,
   trashOutline,
   trendingDownOutline,
@@ -58,6 +59,7 @@ import {
   LegacyMigrationModalComponent,
   LegacyMigrationResult,
 } from './components/legacy-migration-modal/legacy-migration-modal.component';
+import { botPairBacktestOf } from '../watchlist/utils/bot-pair-backtest.util';
 import {
   protectionSummary,
   SIDE_KEYS,
@@ -143,6 +145,7 @@ export class BotStrategiesPage extends MenuBasePage {
       swapHorizontalOutline,
       trendingUpOutline,
       trendingDownOutline,
+      statsChartOutline,
     });
 
     this.botService.getExchangeFormMetadata().subscribe();
@@ -535,6 +538,37 @@ export class BotStrategiesPage extends MenuBasePage {
       label: SIDE_LABELS[side],
       active: sideSignalsActive(pair.strategy, side),
     }));
+  }
+
+  // ------------------------------------------------------------------ //
+  //  Backtest
+  // ------------------------------------------------------------------ //
+
+  /**
+   * Ouvre le chart de la paire, à l'intervalle où le bot la fait passer, avec le backtest de **ce
+   * qu'il exécute** — latents et protections compris, ce que la bibliothèque ne porte pas.
+   *
+   * Une paire qui ne le permet pas (forme ancienne, stratégie codée en dur ou qui ne fait que
+   * protéger) le dit ici, au toucher : un chart ouvert sans backtest se lirait comme « aucun
+   * trade sur la fenêtre ». Le chart relit la paire dans le compte, et refuse à son tour ce qui
+   * aurait changé entre-temps.
+   */
+  async openBacktest(exchangeKey: string, pair: TradingPair): Promise<void> {
+    const resolution = botPairBacktestOf(exchangeKey, pair);
+    if (resolution.kind === 'refused') {
+      const toast = await this.toastCtrl.create({
+        message: `Not backtested — ${resolution.reason}`,
+        color: 'warning',
+        duration: 6000,
+      });
+      await toast.present();
+      return;
+    }
+
+    await this.router.navigate(['/secure/watchlist/detail', pair.name], {
+      queryParams: { interval: resolution.backtest.interval, botPair: exchangeKey },
+      state: { backHref: '/secure/bot-strategies' },
+    });
   }
 
   // ------------------------------------------------------------------ //

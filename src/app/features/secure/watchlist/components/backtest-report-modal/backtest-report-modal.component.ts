@@ -35,7 +35,11 @@ import {
   formatDuration,
   formatPercent,
   formatPriceForDisplay,
+  NO_ORDERS,
   percentTone,
+  positionHow,
+  type BlockOrderKinds,
+  simulationNotes,
   statsOf,
   underwaterWindow,
 } from '../../utils/backtest-display.util';
@@ -129,14 +133,24 @@ export class BacktestReportModalComponent implements OnInit {
   readonly name = input.required<string>();
   readonly color = input.required<string>();
   readonly report = input.required<BacktestReport>();
-  /** Côtés que la stratégie évalue — voir `definedSides`. */
+  /** Côtés sur lesquels la stratégie peut tenir une position — voir `blockSides`. */
   readonly sides = input.required<readonly PositionSide[]>();
+  /**
+   * Les ordres que la stratégie pose, par sorte (`blockOrderKinds`). Chaque sorte posée a sa ligne
+   * dans le tableau, **même à zéro** : un stop qui ne s'est jamais déclenché est une information, et
+   * l'absence de la ligne se lirait comme un stop que la simulation ne connaît pas. Une sorte que le
+   * bloc ne pose pas n'a pas de ligne, qui ne dirait que zéro.
+   */
+  readonly orders = input<BlockOrderKinds>(NO_ORDERS);
+  readonly placesOrders = computed(() => Object.values(this.orders()).some(Boolean));
   /** Ouverture de la bougie encore en cours au moment du calcul, s'il y en avait une. */
   readonly formingOpenTime = input<number | null>(null);
 
   private readonly modalCtrl = inject(ModalController);
 
-  readonly limits = computed(() => backtestLimits([this.report().feePerSide]));
+  readonly limits = computed(() => backtestLimits([this.report().fees]));
+  readonly notes = computed(() => simulationNotes(this.report()));
+  readonly positionHow = positionHow;
   readonly formatPercent = formatPercent;
   readonly formatDuration = formatDuration;
   readonly formatPriceForDisplay = formatPriceForDisplay;
@@ -163,9 +177,11 @@ export class BacktestReportModalComponent implements OnInit {
     const report = this.report();
     const sides = this.sides().length > 0 ? this.sides() : (['LONG', 'SHORT'] as const);
 
+    // Le total est toujours là depuis les types partagés 0.38.0 : la simulation tient une position
+    // à la fois, comme le bot, et un long et un short ne se chevauchent plus.
     const columns: StatsColumn[] = [
       ...sides.map((side) => ({ label: SIDE_LABELS[side], stats: statsOf(report, side) })),
-      ...(report.total ? [{ label: 'Total', stats: report.total }] : []),
+      { label: 'Total', stats: report.total },
     ];
     this.columns.set(columns);
 
@@ -212,9 +228,8 @@ export class BacktestReportModalComponent implements OnInit {
       equityLines(report, sides).map((line) => ({
         id: line.id,
         points: line.points,
-        // `emphasis` décide du trait plein : la référence reste en pointillés,
-        // même quand il n'y a pas de total pour lui voler la vedette.
-        emphasis: line.id === 'total' || (report.total === null && line.id !== 'hold'),
+        // `emphasis` décide du trait plein : le total, la référence restant en pointillés.
+        emphasis: line.id === 'total',
         color:
           line.id === 'total'
             ? this.color()

@@ -1,5 +1,10 @@
 import { CANDLE_INTERVALS, type CandleInterval } from '@syldel/hl-shared-types';
-import { candleDurationMs, chartIntervalFor, snapToCandleGrid } from './hl-interval.utils';
+import {
+  candleDurationMs,
+  candleIntervalOf,
+  chartIntervalFor,
+  snapToCandleGrid,
+} from './hl-interval.utils';
 
 /**
  * La règle que ce fichier garde : **ne jamais rendre un intervalle que
@@ -137,5 +142,31 @@ describe('snapToCandleGrid', () => {
     expect(candleDurationMs('4h')).toBe(4 * 3_600_000);
     expect(candleDurationMs('3d')).toBe(3 * 86_400_000);
     expect(candleDurationMs('1w')).toBe(7 * 86_400_000);
+  });
+});
+
+/**
+ * Le chemin inverse sert à ouvrir le backtest d'une paire du bot à l'intervalle où il la fait passer.
+ * Un code sans bougies chez Hyperliquid n'a pas d'équivalent, et le plus proche n'en est pas un.
+ */
+describe('candleIntervalOf', () => {
+  it('finds the candles the bot pair intervals run on', () => {
+    expect(candleIntervalOf('15')).toBe('15m');
+    expect(candleIntervalOf('60')).toBe('1h');
+    expect(candleIntervalOf('240')).toBe('4h');
+    expect(candleIntervalOf('1D')).toBe('1d');
+  });
+
+  it('refuses a code Hyperliquid serves no candles for, rather than the nearest one', () => {
+    expect(candleIntervalOf('45')).toBeNull();
+    expect(candleIntervalOf('180')).toBeNull();
+    expect(candleIntervalOf('3M')).toBeNull();
+  });
+
+  it('undoes chartIntervalFor for every interval it answers', () => {
+    for (const interval of CANDLE_INTERVALS) {
+      const code = chartIntervalFor(interval);
+      if (code !== null) expect(candleIntervalOf(code)).toBe(interval);
+    }
   });
 });

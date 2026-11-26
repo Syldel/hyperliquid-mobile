@@ -25,6 +25,7 @@ import {
 import { AppLifecycleService } from '@services/app-lifecycle.service';
 import { BotService } from '@services/bot.service';
 import { ChartAnalysisService } from '@services/chart-analysis.service';
+import { UserService } from '@services/user.service';
 import { HLCacheSource, HyperliquidCacheService } from '@services/hyperliquid-cache.service';
 import { HyperliquidCandleService } from '@services/hyperliquid-candle.service';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
@@ -45,6 +46,7 @@ import {
   AnalysisRequest,
   AnalysisResponse,
   BacktestReport,
+  IExchangeStrategy,
   IndicatorMetadata,
   PositionSide,
 } from '@syldel/trading-shared-types';
@@ -79,7 +81,10 @@ import { firstValueFrom } from 'rxjs';
 
 import { IndicatorOverlayService } from '@shared/components/indicator-picker/services/indicator-overlay.service';
 import { formatIndicatorLabel } from '@shared/components/indicator-picker/utils/indicator-label.util';
-import { strategyColor } from '../../../strategies/domain/strategy-color.util';
+import {
+  strategyColor,
+  strategyColorAvoiding,
+} from '../../../strategies/domain/strategy-color.util';
 import { partitionAttachedStrategies } from '../../utils/attached-strategies.util';
 import { toAnalysisRequest } from '../../../strategies/models/strategy-document.model';
 import {
@@ -136,7 +141,9 @@ import {
 } from '../../components/backtest-report-modal/backtest-report-modal.component';
 import {
   backtestLimits,
-  definedSides,
+  blockOrderKinds,
+  blockSides,
+  type BlockOrderKinds,
   drawdownWindow,
   formatDuration,
   formatPercent,
@@ -146,6 +153,12 @@ import {
 } from '../../utils/backtest-display.util';
 import { mapIndicatorSeriesById } from '../../utils/indicator-series-map.util';
 import type { StrategySignalLayer } from '../../utils/strategy-markers.util';
+import { heldPositionsOf } from '../../utils/held-positions.util';
+import {
+  botPairBacktestFromUser,
+  type BotPairBacktest,
+  type BotPairBacktestResolution,
+} from '../../utils/bot-pair-backtest.util';
 import { candleSlot } from '../../utils/candle-slot.util';
 import {
   isTrailingStop,
@@ -174,7 +187,18 @@ const ACCOUNT_SOURCE_LABELS: Record<HLCacheSource, string> = {
 interface StrategyRunResult extends StrategySignalLayer {
   /** Calculé par le bot sur la fenêtre affichée — jamais recalculé ici. */
   report: BacktestReport;
+  /**
+   * Côtés sur lesquels le bloc **envoyé** peut tenir une position (`blockSides`). Lus sur ce qui
+   * est parti, et non sur la bibliothèque relue après coup : une paire du bot n'y est pas, et un
+   * document édité entre-temps décrirait un autre backtest.
+   */
+  sides: PositionSide[];
+  /** Les ordres que le bloc envoyé pose, par sorte (`blockOrderKinds`). Voir la modale du rapport. */
+  orders: BlockOrderKinds;
 }
+
+/** Un élément de `AnalysisRequest.strategies`. */
+type AnalysisStrategyRequest = NonNullable<AnalysisRequest['strategies']>[number];
 
 @Component({
   selector: 'app-watchlist-detail',
@@ -215,6 +239,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   private readonly toastCtrl = inject(ToastController);
   private readonly watchlistService = inject(WatchlistService);
   private readonly strategyLibrary = inject(StrategyLibraryService);
+  private readonly userService = inject(UserService);
 
   // ── View refs ──────────────────────────────────────────────────────────────
   readonly chartEl = viewChild<ElementRef<HTMLDivElement>>('chartEl');
@@ -332,6 +357,41 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   private readonly strategyResults = signal<Map<string, StrategyRunResult>>(new Map());
 
   /**
+   * La paire du bot ouverte depuis Bot Strategies (`?botPair=<exchange>`), ou `null`.
+   *
+   * Pas une référence de la watchlist : rien n'est enregistré, et elle disparaît avec la page —
+   * voir bot-pair-backtest.util.ts. La détacher ne retire pas `botPair` de l'URL : un retour sur
+   * la même entrée d'historique la relirait, ce qui est bien ce qu'on y avait demandé.
+   */
+  readonly botPair = signal<BotPairBacktest | null>(null);
+  readonly botPairVisible = signal(true);
+  /** Pourquoi la paire demandée n'est pas backtestée, dit sous la bande — jamais tu. */
+  readonly botPairRefusal = signal<string | null>(null);
+
+  /**
+   * La paire, quand l'intervalle affiché n'est pas le sien : elle n'est alors **pas** envoyée. La
+   * même stratégie sur d'autres bougies est une autre stratégie, et son chiffre ne dirait rien de
+   * ce que le bot fait.
+   */
+  /**
+   * Sa couleur évite celles des stratégies attachées : voir `strategyColorAvoiding`. Recalculée à
+   * chaque attachement, qui relance de toute façon le backtest.
+   */
+  readonly botPairColor = computed(() => {
+    const pair = this.botPair();
+    if (!pair) return null;
+    return strategyColorAvoiding(
+      pair.id,
+      this.strategyRefs().map((ref) => strategyColor(ref.strategyId)),
+    );
+  });
+
+  readonly botPairOffInterval = computed(() => {
+    const pair = this.botPair();
+    return pair && pair.interval !== this.selectedInterval() ? pair : null;
+  });
+
+  /**
    * Le bilan chiffré s'ouvre à la demande. Le panneau de positions montre déjà
    * l'essentiel en un coup d'œil ; garder quatre chiffres par stratégie
    * affichés en permanence coûterait de la hauteur sur un écran de téléphone.
@@ -346,10 +406,15 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
    */
   readonly visibleStrategyResults = computed(() => {
     const results = this.strategyResults();
-    return this.strategyRefs()
-      .filter((ref) => ref.visible)
-      .map((ref) => results.get(ref.strategyId))
-      .filter((result) => result !== undefined);
+    const pair = this.botPair();
+    // La paire du bot d'abord : c'est elle qu'on est venu voir.
+    const ids = [
+      ...(pair && this.botPairVisible() ? [pair.id] : []),
+      ...this.strategyRefs()
+        .filter((ref) => ref.visible)
+        .map((ref) => ref.strategyId),
+    ];
+    return ids.map((id) => results.get(id)).filter((result) => result !== undefined);
   });
 
   /**
@@ -562,6 +627,11 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     // n'est pas chargée : c'est elle qui porte les règles à backtester.
     await this.strategyLibrary.load();
 
+    // Avant le premier chargement : la paire impose son intervalle, et le
+    // backtest qu'on est venu voir doit partir avec la première requête.
+    const botPairExchange = this.route.snapshot.queryParamMap.get('botPair');
+    if (botPairExchange) await this.openBotPair(botPairExchange, coin);
+
     this.hlCache.selectCoinWithConfig(coin, { fillsLookbackDays: this.selectedPreset().days });
     this.hlCache.reloadAll();
 
@@ -569,6 +639,33 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     this.appReady = true;
 
     this.hlMarket.resolveCoin(coin).subscribe((name) => this.coinTitle.set(name));
+  }
+
+  /**
+   * Relit la paire dans le compte plutôt que de la faire passer par l'URL : ce qui est backtesté
+   * est ce que le bot exécute **maintenant**, et une copie transportée par un lien vieillirait.
+   */
+  private async openBotPair(exchangeKey: string, coin: string): Promise<void> {
+    let resolution: BotPairBacktestResolution;
+    try {
+      const user = await firstValueFrom(this.userService.getMe());
+      resolution = botPairBacktestFromUser(user, exchangeKey, coin);
+    } catch {
+      resolution = {
+        kind: 'refused',
+        reason: 'the bot settings could not be read from the user service.',
+      };
+    }
+
+    if (resolution.kind === 'refused') {
+      this.botPairRefusal.set(resolution.reason);
+      return;
+    }
+
+    this.botPair.set(resolution.backtest);
+    this.selectedInterval.set(resolution.backtest.interval);
+    // On est venu pour ces chiffres : les cacher derrière un bouton de plus n'apprendrait rien.
+    this.showBacktest.set(true);
   }
 
   /**
@@ -689,11 +786,18 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     // validation locale — et les autres sont **marquées** dans la bande de
     // puces, depuis la même partition (attached-strategies.util.ts) : elles
     // restaient jusqu'ici attachées, pas envoyées, et sans un mot.
-    const strategies = this.attachedPartition().evaluated.map(toAnalysisRequest);
-    const expressions = this.attachedExpressions();
     // Lu une fois : la bougie en cours se juge sur l'intervalle demandé, pas sur
     // celui qu'un changement pendant l'appel aurait mis à la place.
     const interval = this.selectedInterval();
+    // La paire du bot ne part qu'à son intervalle : voir `botPairOffInterval`.
+    const pair = this.botPair();
+    const strategies: AnalysisStrategyRequest[] = [
+      ...(pair && pair.interval === interval
+        ? [{ id: pair.id, name: pair.name, strategy: pair.strategy }]
+        : []),
+      ...this.attachedPartition().evaluated.map(toAnalysisRequest),
+    ];
+    const expressions = this.attachedExpressions();
 
     /**
      * Trois intervalles d'Hyperliquid n'ont aucun code `/analysis` : 8h, 12h et
@@ -778,7 +882,10 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
           Date.now(),
         ),
       );
-      this.cacheStrategyResults(res);
+      this.cacheStrategyResults(
+        res,
+        new Map(strategies.map((sent) => [sent.id, sent.strategy] as const)),
+      );
       this.applyStrategyVisibility();
       this.cacheExpressionSeries(res);
       this.applyExpressionVisibility();
@@ -862,22 +969,41 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   /**
    * Range les résultats de backtest par id de stratégie — la réponse porte
    * l'id de chacune, il n'y a donc rien à deviner sur son ordre.
+   *
+   * Chaque résultat se lit avec le bloc **envoyé** sous son id : ses côtés et
+   * ses ordres en viennent. Un id que la requête ne portait pas n'a pas de bloc
+   * auquel se rapporter ; ses côtés seraient devinés, il est donc écarté — et
+   * dit dans la console, la seule trace qu'un tel écart du serveur puisse
+   * laisser sans inventer d'écran pour lui.
    */
-  private cacheStrategyResults(res: AnalysisResponse): void {
-    this.strategyResults.set(
-      new Map(
-        res.strategies.map((result) => [
-          result.id,
-          {
-            strategyId: result.id,
-            name: result.name,
-            color: strategyColor(result.id),
-            signals: result.signals,
-            report: result.report,
-          },
-        ]),
-      ),
-    );
+  private cacheStrategyResults(
+    res: AnalysisResponse,
+    sent: ReadonlyMap<string, IExchangeStrategy>,
+  ): void {
+    const results = new Map<string, StrategyRunResult>();
+    for (const result of res.strategies) {
+      const block = sent.get(result.id);
+      if (!block) {
+        console.error(
+          `[watchlist] /analysis answered for strategy "${result.id}", which the request did not carry: result ignored.`,
+        );
+        continue;
+      }
+      results.set(result.id, {
+        strategyId: result.id,
+        name: result.name,
+        color:
+          result.id === this.botPair()?.id
+            ? (this.botPairColor() ?? strategyColor(result.id))
+            : strategyColor(result.id),
+        signals: result.signals,
+        positions: heldPositionsOf(result.report),
+        report: result.report,
+        sides: blockSides(block),
+        orders: blockOrderKinds(block),
+      });
+    }
+    this.strategyResults.set(results);
   }
 
   /**
@@ -1908,18 +2034,13 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
    * note qui n'en nommerait qu'un serait fausse pour l'autre.
    */
   readonly backtestLimits = computed(() =>
-    backtestLimits(this.visibleStrategyResults().map((result) => result.report.feePerSide)),
+    backtestLimits(this.visibleStrategyResults().map((result) => result.report.fees)),
   );
   readonly formatPercent = formatPercent;
   readonly percentTone = percentTone;
   readonly statsOf = statsOf;
   readonly drawdownWindow = drawdownWindow;
   readonly formatDuration = formatDuration;
-
-  /** Les côtés que la stratégie évalue, lus dans le document de la bibliothèque. */
-  sidesOf(strategyId: string): PositionSide[] {
-    return definedSides(this.strategyLibrary.getById(strategyId)?.rules);
-  }
 
   sideLabel(side: PositionSide): string {
     return side === 'LONG' ? 'Long' : 'Short';
@@ -1932,7 +2053,8 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
         name: () => result.name,
         color: () => result.color,
         report: () => result.report,
-        sides: () => this.sidesOf(result.strategyId),
+        sides: () => result.sides,
+        orders: () => result.orders,
         formingOpenTime: () => this.formingOpenTime(),
       },
     });
@@ -2000,6 +2122,25 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
 
     if (missing) this.loadData();
     else this.applyStrategyVisibility();
+  }
+
+  /** Même règle que `toggleStrategyVisibility` : un appel seulement s'il manque un résultat. */
+  toggleBotPairVisibility(): void {
+    this.botPairVisible.update((visible) => !visible);
+    const pair = this.botPair();
+    const missing =
+      pair !== null &&
+      this.botPairVisible() &&
+      pair.interval === this.selectedInterval() &&
+      !this.strategyResults().has(pair.id);
+
+    if (missing) this.loadData();
+    else this.applyStrategyVisibility();
+  }
+
+  detachBotPair(): void {
+    this.botPair.set(null);
+    this.applyStrategyVisibility();
   }
 
   detachStrategy(strategyId: string): void {

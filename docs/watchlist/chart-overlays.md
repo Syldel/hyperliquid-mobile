@@ -192,11 +192,20 @@ explicitement le jour où un indicateur le ferait.
 
 ---
 
-# Marqueurs de signal
+# Marqueurs de position
 
-`buildStrategyMarkers` fusionne les signaux de plusieurs stratégies en un seul jeu, parce
+`buildStrategyMarkers` fusionne les positions de plusieurs stratégies en un seul jeu, parce
 que lightweight-charts n'en accepte qu'un par série **et l'exige trié par temps
 croissant** — deux stratégies entrelacées produisent mécaniquement des temps désordonnés.
+
+**Ce sont les positions que la simulation a tenues, plus les signaux** (types partagés
+0.38.0, `held-positions.util.ts`). Depuis que le bot rejoue la stratégie entière — latents,
+stops, cibles —, la timeline des signaux ne dit plus ce qui s'est passé : une sortie par stop
+n'a pas de signal, un signal de sortie retenu par `exitBehavior` n'est pas une sortie, et une
+entrée par un latent n'en a pas non plus. Une flèche à l'entrée, une à **chaque** sortie (un
+palier de cible, puis le reste) ; la bande de positions se lit sur les mêmes positions.
+`signals` ne sert plus qu'au signalement d'une bougie encore en cours
+(`forming-candle.util.ts`).
 
 Un marqueur ne porte que deux informations, et les code deux fois plutôt qu'une :
 la **couleur** identifie la stratégie ; la **position et la forme** disent entrée ou
@@ -247,19 +256,69 @@ Ce que le rapport garantit, et que l'écran respecte :
 - **taille constante, rendements additionnés** — ni levier, ni réinvestissement ;
 - **courbe et drawdown à chaque bougie, pertes latentes comprises** — un trade descendu à
   −8 % puis refermé à +1 % a bien exposé à −8 % ;
-- **pas de total quand long et short se chevauchent** — le rapport renvoie `total: null`,
-  le bloc et la modale disent pourquoi (le bot ne tient qu'une position par paire), et
-  aucune somme n'est tracée. Sur le chart, **la bande de positions colore ces bougies en
-  ambre** (`POSITION_COLORS.overlap`, la couleur d'avertissement d'Ionic), avec la même règle
-  que le rapport : la bougie de sortie ne compte pas, un retournement sur une même bougie
-  n'est donc pas un chevauchement. Vérifié : 4 bougies ambre dans la fenêtre pour 4
-  bougies de chevauchement rapportées, même première bougie. La bande dessine aussi
-  l'amorçage, où un chevauchement peut apparaître en ambre sans être compté par le
-  rapport — c'est la fenêtre qui décide des chiffres, pas du dessin ;
-- **les anomalies de timeline sont listées**, jamais corrigées en silence.
+- **un total, toujours** (types partagés 0.38.0) — la simulation tient une position à la
+  fois, comme le bot, avec retournement : long et short ne se chevauchent plus, et le
+  `total: null` qui le signalait a disparu avec le message « Long and short overlap ». La
+  bande garde sa couleur ambre de chevauchement (`POSITION_COLORS.overlap`) comme garde : si
+  elle réapparaît, la simulation a tenu deux côtés à la fois, et c'est un défaut à chercher ;
+- **les anomalies de la simulation sont listées**, telles qu'elles se sont produites — une
+  protection impossible à poser, un latent refusé en post-only, une ancre sans valeur —,
+  jamais corrigées en silence ;
+- **ce que la simulation a tranché seule est dit avant les chiffres** (`simulationNotes`) :
+  combien de trades une convention a décidés (une bougie qui touchait le stop et la cible),
+  combien de positions `exitBehavior` a retenues après un signal de sortie. Rien quand il n'y
+  a rien à dire.
 
-Les côtés affichés sont ceux que la stratégie définit (`definedSides`) : « Short 0 trade »
-sur une stratégie purement longue laisserait croire à un côté qui ne produit rien.
+Les côtés affichés sont ceux sur lesquels le bloc **envoyé** peut tenir une position
+(`blockSides` : signaux allumés, ou un latent actif) : « Short 0 trade » sur une stratégie
+purement longue laisserait croire à un côté qui ne produit rien. Lus sur ce qui est parti, et
+non sur la bibliothèque relue après coup — une paire du bot n'y est pas.
+
+**Chaque sorte d'ordre que le bloc pose a sa ligne**, zéro compris (`blockOrderKinds`) :
+`Limit entries`, `Stop-loss exits`, `Take-profit exits`. Un stop qui ne s'est jamais
+déclenché est une information ; une sorte que le bloc ne pose pas n'a pas de ligne. Mesuré le
+2026-11-26 sur une paire à stop et à cible sans latent : la question posée en bloc (« pose-t-il
+des ordres ») affichait `Limit entries 0 0 0`, un zéro qui ne disait rien.
+
+**Chaque trade dit comment il est entré et sorti — quand ça le distingue** (`positionHow`) :
+`Signal entry · take-profit`, `Limit entry, 50% size · take-profit 50%, signal exit 50%`,
+`… · by convention`. Le cas courant (signal, taille entière, sortie sur signal) n'a pas de
+ligne : mesuré à 360 px le 2026-11-26, la colonne du trade fait **112 px**, et « Signal entry ·
+signal exit » y prenait deux lignes sur **chaque** trade d'une stratégie à signaux seuls, pour
+répéter la même chose. Pour un bloc qui pose des ordres, la liste dit ce que l'absence veut
+dire (« A trade without a note entered and left on a signal. »).
+
+## Backtester une paire du bot
+
+Bot Strategies porte, dans les actions de chaque paire (glisser la ligne), un bouton
+`stats-chart` : il ouvre le chart de la paire **à l'intervalle où le bot la fait passer**
+(`?interval=4h&botPair=hyperliquid`), avec le backtest de ce que le bot exécute — latents et
+protections compris, ce qu'un document de la bibliothèque ne porte pas.
+`watchlist/utils/bot-pair-backtest.util.ts` en décide :
+
+- **la paire se relit dans le compte** à l'ouverture du chart, jamais depuis le lien : ce qui
+  est backtesté est ce que le bot exécute **maintenant** ;
+- **chaque refus est dit** — au toucher dans Bot Strategies (un toast), sous la bande de puces
+  dans le chart si la paire a changé entre-temps : paire introuvable, forme ancienne, stratégie
+  codée en dur ou qui ne fait que protéger (`backtestabilityOf`), intervalle sans bougies
+  (`candleIntervalOf`). Un chart ouvert sans backtest se lirait comme « aucun trade » ;
+- **seulement à son intervalle** : sur un autre, la paire n'est pas envoyée et une note le dit
+  (« Bot strategy runs on 4H candles on the bot. Switch to 4H to backtest it. »). La même
+  stratégie sur d'autres bougies est une autre stratégie ;
+- **rien n'est enregistré** : ce n'est pas une référence de la watchlist, sa puce disparaît
+  avec la page, et ses opérandes ne sont pas proposés comme expressions ;
+- **son nom est `Bot strategy`** : `strategy.name` est, pour une stratégie à règles, le nom
+  du **type** (« Advanced Logical Rules », relevé sur le compte le 2026-11-26), le même sur
+  toute paire, et il tronquait le titre de la modale à 360 px ;
+- **sa couleur évite celles des stratégies attachées** (`strategyColorAvoiding`) : mesuré le
+  2026-11-26, son id et celui de la Basic HMA 9X21 tombaient sur la même couleur, et la couleur
+  est le seul identifiant des marqueurs. Les documents de la bibliothèque gardent
+  `strategyColor`, qui ne doit pas changer d'un chart à l'autre.
+
+Vérifié le 2026-11-26 dans le navigateur, à 360 px, en clair et en sombre, sur `xyz:BRENTOIL`
+en 4 h, avec une paire de test désactivée (HMA 9/21, stop et cible à 1,5×ATR sur le long),
+retirée ensuite : 5 trades dont une sortie par cible, `Time in position` 74 % contre 99 % pour
+la même stratégie sans protection. Contraste du bouton : 17,36:1 en clair, 10,78:1 en sombre.
 
 **Toucher un trade** referme la modale et recentre le chart principal dessus
 (`tradeFocusRange` : la moitié de la durée du trade de chaque côté, au moins dix bougies),
@@ -299,9 +358,12 @@ il paie le palier du compte multiplié par l'échelle de son déployeur, et par 
 tourne en _growth mode_, **des deux côtés**. Mesuré sur 62 remplissages réels du dex `xyz`
 (`nest-trading-bot/docs/hyperliquid/live-check.md`) : **0,0090 %** en taker et **0,0030 %**
 en maker. `POST /analysis` lit désormais `deployerFeeScale` et `growthMode` dans la méta du
-dex (point 11 de `nest-trading-bot/docs/known-gaps.md`), et `BacktestReport.feePerSide` porte
-le taux du marché : mesuré, `xyz:BRENTOIL` rend `0,009 %` et `BTC` `0,045 %`. L'app n'a rien
-changé — elle lit le palier dans le rapport, c'était le but. Avant cette date le rapport
+dex (point 11 de `nest-trading-bot/docs/known-gaps.md`), et le rapport porte le taux du marché :
+mesuré, `xyz:BRENTOIL` rend `0,009 %` et `BTC` `0,045 %` en taker. L'app n'a rien changé — elle
+lit le palier dans le rapport, c'était le but. Depuis les types partagés 0.38.0 c'est
+`BacktestReport.fees`, **maker et taker** : un latent remplit en maker, un signal, un stop et
+une cible en taker, et la note les nomme tous deux (« Net of 0.003% maker / 0.009% taker per
+side », relevé sur `xyz:BRENTOIL` le 2026-11-26). Avant cette date le rapport
 facturait 0,045 % partout : cinq fois trop sur un HIP-3 en growth mode, deux fois trop peu
 sans.
 

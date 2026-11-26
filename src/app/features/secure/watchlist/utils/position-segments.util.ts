@@ -1,4 +1,4 @@
-import type { TimelineSignal } from '@syldel/trading-shared-types';
+import type { HeldPosition } from './held-positions.util';
 
 /** Une période pendant laquelle une position est ouverte. `to === null` = encore ouverte à la fin. */
 export interface PositionSegment {
@@ -10,51 +10,28 @@ export interface PositionSegment {
 /**
  * ============================================================================
  * 📊 POSITION SEGMENTS
- * Convertit une suite d'évènements (`ENTER` / `EXIT`) en périodes de position.
+ * Les périodes pendant lesquelles la simulation tient une position.
  *
  * Les marqueurs du chart montrent des **instants** ; cette fonction produit ce
  * qu'ils ne peuvent pas montrer : des **durées**. « Je suis long ici, à plat
  * là, short ensuite » est la question qu'on se pose vraiment en jugeant une
  * stratégie, et aucune flèche ne peut y répondre seule.
  *
- * Les deux côtés sont suivis indépendamment : les branches `long` et `short`
- * d'une stratégie sont indépendantes, elles peuvent donc être ouvertes en même
- * temps, et une stratégie peut parfaitement n'en exploiter qu'une.
- *
- * Tolérant pour le dessin : un `EXIT` sans `ENTER` correspondant est ignoré
- * plutôt que de produire un segment qui commencerait nulle part, et un `ENTER`
- * jamais refermé donne un segment ouvert (`to: null`). Tolérer ici ne tait
- * rien : ces incohérences sont listées par le rapport du bot
- * (`BacktestReport.anomalies`), et affichées avec le bilan.
+ * Lues sur ce que la simulation a tenu (`held-positions.util.ts`) depuis les
+ * types partagés 0.38.0, et non plus reconstituées depuis les signaux : chaque
+ * côté y était suivi indépendamment, si bien qu'un long et un short pouvaient
+ * se chevaucher — ce que le bot, qui tient une position par paire, ne fait
+ * jamais. La simulation non plus, désormais.
  * ============================================================================
  */
-export function buildPositionSegments(signals: readonly TimelineSignal[]): PositionSegment[] {
-  const ordered = [...signals].sort((a, b) => a.time - b.time);
-  const openBySide = new Map<'LONG' | 'SHORT', number>();
-  const segments: PositionSegment[] = [];
-
-  for (const signal of ordered) {
-    const side = signal.side;
-
-    if (signal.signal === 'ENTER') {
-      // Un second ENTER sans sortie ne rouvre rien : la position est déjà
-      // ouverte, et la renouveler tronquerait le segment en cours.
-      if (!openBySide.has(side)) openBySide.set(side, signal.time);
-      continue;
-    }
-
-    const from = openBySide.get(side);
-    if (from === undefined) continue;
-
-    segments.push({ side, from, to: signal.time });
-    openBySide.delete(side);
-  }
-
-  for (const [side, from] of openBySide) {
-    segments.push({ side, from, to: null });
-  }
-
-  return segments.sort((a, b) => a.from - b.from);
+export function buildPositionSegments(positions: readonly HeldPosition[]): PositionSegment[] {
+  return positions
+    .map((position) => ({
+      side: position.side,
+      from: position.entryTime,
+      to: position.closedAt,
+    }))
+    .sort((a, b) => a.from - b.from);
 }
 
 /** Un point de la bande de positions, au format attendu par un histogramme. */
@@ -79,13 +56,13 @@ const BAR_HEIGHT = 0.8;
  * refermée, la colorer laisserait croire qu'elle court encore.
  *
  * **Une bougie où long et short sont ouverts ensemble prend la couleur
- * `overlap`.** Le simulateur évalue les deux côtés indépendamment, le bot ne
- * tient qu'une position par paire : ce chevauchement est précisément ce que le
- * rapport refuse d'additionner (`BacktestReport.total === null`). La bande
- * retenait jusqu'ici le premier segment trouvé, et taisait ce que le rapport
- * annonçait. Même règle d'ouverture que le rapport — la bougie de sortie ne
- * compte pas —, si bien qu'un retournement sur une même bougie n'est pas un
- * chevauchement, ici comme là.
+ * `overlap`.** Ça ne devrait plus arriver : la simulation du bloc tient une
+ * position à la fois, et le rapport refuse une position qui en chevaucherait une
+ * autre (`OVERLAPPING_POSITION`) au lieu de la porter. La règle reste, parce
+ * qu'un chevauchement qui apparaîtrait malgré tout doit se voir plutôt que
+ * d'être peint de la couleur du premier segment trouvé. Même règle d'ouverture
+ * que le rapport — la bougie de sortie ne compte pas —, si bien qu'un
+ * retournement sur une même bougie n'est pas un chevauchement.
  */
 export function buildPositionBars(
   segments: readonly PositionSegment[],

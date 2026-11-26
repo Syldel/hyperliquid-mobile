@@ -35,24 +35,41 @@ import { ChartInterval } from '@syldel/trading-shared-types';
  * que `'15' | '60' | '240' | '1D'` (`PASS_SCHEDULES`).
  */
 export function chartIntervalFor(interval: CandleInterval): ChartInterval | null {
-  const mapping: Record<CandleInterval, ChartInterval | null> = {
-    '1m': '1',
-    '3m': '3',
-    '5m': '5',
-    '15m': '15',
-    '30m': '30',
-    '1h': '60',
-    '2h': '120',
-    '4h': '240',
-    '1d': '1D',
-    '1w': '1W',
-    '1M': '1M',
-    '8h': null,
-    '12h': null,
-    '3d': null,
-  };
+  return ANALYSIS_CODES[interval];
+}
 
-  return mapping[interval];
+const ANALYSIS_CODES: Record<CandleInterval, ChartInterval | null> = {
+  '1m': '1',
+  '3m': '3',
+  '5m': '5',
+  '15m': '15',
+  '30m': '30',
+  '1h': '60',
+  '2h': '120',
+  '4h': '240',
+  '1d': '1D',
+  '1w': '1W',
+  '1M': '1M',
+  '8h': null,
+  '12h': null,
+  '3d': null,
+};
+
+/**
+ * L'inverse : les bougies qu'Hyperliquid sert sous un code `/analysis`, ou `null` quand il
+ * n'en sert aucune.
+ *
+ * Une paire du bot porte son intervalle en `ChartInterval` (`'240'`), et le chart se règle en
+ * `CandleInterval` (`'4h'`). Le chemin inverse existe pour ouvrir le backtest d'une paire **à
+ * l'intervalle où le bot la fait passer** : la même stratégie sur d'autres bougies est une autre
+ * stratégie. `'2'`, `'10'`, `'45'`, `'180'` et `'3M'` n'ont pas de bougies chez Hyperliquid, et
+ * rendre la plus proche serait le repli que ce fichier refuse plus haut.
+ */
+export function candleIntervalOf(code: ChartInterval): CandleInterval | null {
+  const match = (Object.keys(ANALYSIS_CODES) as CandleInterval[]).find(
+    (interval) => ANALYSIS_CODES[interval] === code,
+  );
+  return match ?? null;
 }
 
 /**

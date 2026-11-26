@@ -1,13 +1,22 @@
-import type { BacktestReport, BacktestStats } from '@syldel/trading-shared-types';
+import type {
+  BacktestExitLeg,
+  BacktestFees,
+  BacktestReport,
+  BacktestStats,
+  LogicalGroup,
+} from '@syldel/trading-shared-types';
 import {
   backtestLimits,
-  definedSides,
+  blockOrderKinds,
+  blockSides,
   drawdownWindow,
   equityLines,
   formatDuration,
   formatPercent,
   formatPriceForDisplay,
   percentTone,
+  positionHow,
+  simulationNotes,
   tradeFocusRange,
   underwaterWindow,
 } from './backtest-display.util';
@@ -22,6 +31,9 @@ const H = 3_600_000;
 function stats(overrides: Partial<BacktestStats> = {}): BacktestStats {
   return {
     trades: 0,
+    latentEntries: 0,
+    exitsByReason: { signal: 0, 'stop-loss': 0, 'take-profit': 0 },
+    decidedByConvention: 0,
     wins: 0,
     losses: 0,
     breakeven: 0,
@@ -42,9 +54,10 @@ function report(overrides: Partial<BacktestReport> = {}): BacktestReport {
   return {
     from: H,
     to: 2 * H,
-    // Palier taker de base, écrit en clair : un test ne gagne rien à relire
-    // la constante du paquet, et il dirait alors la même chose qu'elle.
-    feePerSide: 0.00045,
+    // Paliers de base, écrits en clair : un test ne gagne rien à relire la
+    // constante du paquet, et il dirait alors la même chose qu'elle.
+    fees: { maker: 0.00015, taker: 0.00045 },
+    simulation: { blockedExits: 0 },
     long: stats(),
     short: stats(),
     total: stats(),
@@ -64,16 +77,14 @@ function report(overrides: Partial<BacktestReport> = {}): BacktestReport {
       { time: H, long: 1, short: 2, total: 3, hold: 0 },
       { time: 2 * H, long: 4, short: 5, total: 9, hold: 0 },
     ],
-    overlap: { candles: 0, firstTime: null },
     anomalies: [],
     ...overrides,
   };
 }
 
 describe('backtestLimits', () => {
-  const TAKER = 0.00045;
-  const MAKER = 0.00015;
-  const joined = (fees: readonly number[]) => backtestLimits(fees).join(' ').toLowerCase();
+  const BASE: BacktestFees = { maker: 0.00015, taker: 0.00045 };
+  const joined = (fees: readonly BacktestFees[]) => backtestLimits(fees).join(' ').toLowerCase();
 
   it('never claims the figures ignore fees when a fee was charged', () => {
     /**
@@ -82,63 +93,70 @@ describe('backtestLimits', () => {
      * dans le même bloc, est pire qu'une note absente : elle fait lire un brut
      * là où un net est affiché. Constaté dans le navigateur le 2026-10-11.
      */
-    expect(joined([TAKER])).not.toMatch(/no fees|without fees|fees are not/);
+    expect(joined([BASE])).not.toMatch(/no fees|without fees|fees are not/);
   });
 
-  it('names the tier the report applied, rather than staying vague', () => {
-    // Le point de ce changement : l'écran disait « the trading fees the server
-    // applies », ce qu'aucun lecteur ne peut vérifier.
-    expect(joined([TAKER])).toContain('net of 0.045% per side');
+  // Le rapport facture par rôle depuis 0.38.0 : nommer un seul taux ferait lire
+  // un latent servi en maker comme payé au taker, ou l'inverse.
+  it('names the maker and the taker rate the report applied', () => {
+    expect(joined([BASE])).toContain('net of 0.015% maker / 0.045% taker per side');
   });
 
-  it('writes the tier without the tail of a floating-point product', () => {
+  it('writes the rates without the tail of a floating-point product', () => {
     /**
      * ⚠️ Le palier de base **tombe juste** : `0.00045 * 100` vaut exactement
      * `0.045`. Éprouver l'arrondi sur lui ne prouve donc rien — la mutation qui
      * retire l'arrondi y survit. Les paliers de volume, eux, ne tombent pas
      * juste : `0.00035 * 100` rend `0.034999999999999996`.
      */
-    expect(joined([0.00035])).toContain('0.035% per side');
-    expect(joined([0.0007])).toContain('0.07% per side');
+    expect(joined([{ maker: 0.0007, taker: 0.00035 }])).toContain(
+      '0.07% maker / 0.035% taker per side',
+    );
   });
 
-  it('says a zero fee is no fee, instead of announcing a net of zero', () => {
+  it('says a zero schedule is no fee, instead of announcing a net of zero', () => {
     /**
-     * Un palier nul est un palier choisi — celui qui isole ce que les frais
+     * Un barème nul est un barème choisi — celui qui isole ce que les frais
      * coûtent. Annoncer « net of 0% » ferait lire un net là où il y a un brut.
      */
-    const text = joined([0]);
+    const text = joined([{ maker: 0, taker: 0 }]);
 
     expect(text).toContain('no fees charged');
     expect(text).not.toContain('net of 0%');
   });
 
-  it('refuses to name one tier when the strategies on screen carry two', () => {
+  it('refuses to name one schedule when the strategies on screen carry two', () => {
     /**
      * La note est rendue **une fois** pour toutes les stratégies visibles. En
      * nommer une seule serait faux pour l'autre — et une note fausse est pire
      * qu'une note vague.
      */
-    const text = joined([TAKER, MAKER]);
+    const text = joined([BASE, { maker: 0.00003, taker: 0.00009 }]);
 
-    expect(text).toContain('different tiers per strategy');
-    expect(text).toContain('0.015%');
-    expect(text).toContain('0.045%');
+    expect(text).toContain('different rates per strategy');
+    expect(text).toContain('0.003% maker / 0.009% taker');
+    expect(text).toContain('0.015% maker / 0.045% taker');
   });
 
-  it('names a tier once when every strategy carries the same one', () => {
-    // Deux rapports au même palier ne sont pas une divergence.
-    expect(joined([TAKER, TAKER])).toContain('net of 0.045% per side');
-    expect(joined([TAKER, TAKER])).not.toContain('different tiers');
+  it('names a schedule once when every strategy carries the same one', () => {
+    // Deux rapports au même barème ne sont pas une divergence.
+    expect(joined([BASE, { ...BASE }])).toContain('net of 0.015% maker / 0.045% taker per side');
+    expect(joined([BASE, { ...BASE }])).not.toContain('different rates');
   });
 
-  it('stays vague rather than invent a tier it cannot read', () => {
+  it('stays vague rather than invent a rate it cannot read', () => {
     /**
-     * `buildBacktestReport` refuse un palier non fini ou négatif, donc un
-     * rapport ne devrait jamais en porter. L'écran ne doit pas pour autant
-     * afficher `NaN%` ni `-1%` : il retombe sur la formulation sans chiffre.
+     * `buildBacktestReport` refuse un taux non fini ou négatif, donc un rapport
+     * ne devrait jamais en porter. L'écran ne doit pas pour autant afficher
+     * `NaN%` ni `-1%` : il retombe sur la formulation sans chiffre.
      */
-    for (const fees of [[], [Number.NaN], [-1], [Number.POSITIVE_INFINITY]]) {
+    const unreadable: BacktestFees[][] = [
+      [],
+      [{ maker: Number.NaN, taker: 0.00045 }],
+      [{ maker: 0.00015, taker: -1 }],
+      [{ maker: 0.00015, taker: Number.POSITIVE_INFINITY }],
+    ];
+    for (const fees of unreadable) {
       expect(joined(fees)).toContain('net of the trading fees the server applies');
     }
   });
@@ -146,18 +164,43 @@ describe('backtestLimits', () => {
   it('still names what is not counted', () => {
     // Le funding et le slippage restent hors de portée : les taire les ferait
     // oublier, et le chiffre serait lu comme un résultat complet.
-    for (const fees of [[TAKER], [0], [TAKER, MAKER], []]) {
+    for (const fees of [[BASE], [{ maker: 0, taker: 0 }], []]) {
       expect(joined(fees)).toContain('funding');
       expect(joined(fees)).toContain('slippage');
     }
   });
 
-  it('keeps the four limits that do not depend on the tier', () => {
-    expect(backtestLimits([TAKER])).toHaveLength(7);
-    expect(joined([TAKER])).toContain('simplified simulation');
-    expect(joined([TAKER])).toContain('take-profit / stop-loss');
-    expect(joined([TAKER])).toContain('added, not compounded');
-    expect(joined([TAKER])).toContain('30 s after');
+  /**
+   * La note disait que take-profit, stop-loss, latents et comportement de sortie
+   * n'étaient pas simulés. Ils le sont depuis les types partagés 0.38.0 : laissée,
+   * la phrase ferait lire un chiffre protégé comme un chiffre nu.
+   */
+  it('no longer says protections, latents and the exit behaviour are left out', () => {
+    expect(joined([BASE])).not.toContain('not simulated yet');
+  });
+
+  it('says how each kind of order fills, and which role it pays', () => {
+    const text = joined([BASE]);
+
+    expect(text).toContain("signals fill at their candle's close");
+    expect(text).toContain('stops and targets at their trigger');
+    expect(text).toContain('or at the open when it gapped past');
+    expect(text).toContain('only once the price trades through it');
+  });
+
+  // L'OHLC ne dit pas l'ordre des prix dans une bougie : la convention qui le
+  // tranche se dit, sinon un stop pris avant une cible se lirait comme un fait.
+  it('names the convention that orders the prices within a candle', () => {
+    expect(joined([BASE])).toContain('the worst is assumed first');
+    expect(joined([BASE])).toContain('a stop before a target');
+  });
+
+  it('keeps the limits that do not depend on the fees', () => {
+    expect(backtestLimits([BASE])).toHaveLength(9);
+    expect(joined([BASE])).toContain('simplified simulation');
+    expect(joined([BASE])).toContain('added, not compounded');
+    expect(joined([BASE])).toContain('30 s after');
+    expect(joined([BASE])).toContain('once per candle');
   });
 
   it('says the bot fills later than the backtest, and which way it leans', () => {
@@ -171,25 +214,25 @@ describe('backtestLimits', () => {
      * dépend de la stratégie** ferait croire à une taxe constante, alors que
      * la mesure ne porte que sur un croisement de moyennes, donc du momentum.
      */
-    const line = backtestLimits([TAKER]).find((l) => l.includes('30 s after'));
+    const line = backtestLimits([BASE]).find((l) => l.includes('30 s after'));
 
     expect(line).toBeDefined();
     expect(line).toMatch(/basis point/i);
     expect(line).toMatch(/depends on the strategy/i);
   });
 
-  it('says the benchmark pays no fee, and what that is worth to it', () => {
+  it('says the benchmark pays no fee, and what that is worth to it at the taker rate', () => {
     /**
      * Le hold est brut comme chez TradingView et Freqtrade, et l'écart avantage
-     * la référence — donc désavantage la stratégie. Le taire ferait lire deux
-     * colonnes comptées pareil ; le dire sans le chiffrer ne permettrait pas de
-     * corriger de tête. Au palier de base, l'aller-retour épargné vaut 0,09 %.
+     * la référence — donc désavantage la stratégie. Il entre et sort au marché :
+     * l'aller-retour épargné se compte au taker, 0,09 % au palier de base.
      */
-    expect(joined([TAKER])).toContain('buy and hold pays no fee');
-    expect(joined([TAKER])).toContain('0.09%');
-    // Deux paliers à l'écran : on ne peut plus nommer un aller-retour unique.
-    expect(joined([TAKER, MAKER])).toContain('pays no fee');
-    expect(joined([TAKER, MAKER])).not.toContain('0.09%');
+    expect(joined([BASE])).toContain('buy and hold pays no fee');
+    expect(joined([BASE])).toContain('0.09%');
+    // Deux barèmes à l'écran : on ne peut plus nommer un aller-retour unique.
+    const two = joined([BASE, { maker: 0.00003, taker: 0.00009 }]);
+    expect(two).toContain('pays no fee');
+    expect(two).not.toContain('0.09%');
   });
 
   it('says the deeper drawdown is itself a floor, not the truth', () => {
@@ -200,7 +243,7 @@ describe('backtestLimits', () => {
      * croire que la seconde est exacte : son sommet est lu sur la courbe
      * adverse, faute d'ordre connu à l'intérieur d'une bougie.
      */
-    const text = joined([TAKER]);
+    const text = joined([BASE]);
 
     expect(text).toContain('on candle closes');
     expect(text).toContain("at each candle's worst point");
@@ -357,12 +400,193 @@ describe('formatPriceForDisplay', () => {
   });
 });
 
-describe('definedSides', () => {
-  it('lists only the sides a strategy has rules for', () => {
+describe('blockSides', () => {
+  const TREE: LogicalGroup = { type: 'logical', operator: 'AND', conditions: [] };
+  const LATENT = {
+    orderType: 'limit' as const,
+    anchor: { source: 'MARKET' as const },
+    distance: { unit: 'ATR' as const, value: 1 },
+    sizePercent: 100,
+  };
+
+  it('lists the sides whose signals are enabled', () => {
+    expect(blockSides({ long: { signals: { enabled: true, entry: TREE } } })).toEqual(['LONG']);
+    expect(blockSides(undefined)).toEqual([]);
+  });
+
+  // Un côté coupé ne décide pas : afficher ses colonnes ferait lire « 0 trade »
+  // comme un résultat.
+  it('leaves out a side whose signals are switched off', () => {
     expect(
-      definedSides({ long: { entry: { type: 'logical', operator: 'AND', conditions: [] } } }),
+      blockSides({
+        long: { signals: { enabled: true, entry: TREE } },
+        short: { signals: { enabled: false, entry: TREE } },
+      }),
     ).toEqual(['LONG']);
-    expect(definedSides(undefined)).toEqual([]);
+  });
+
+  // Un latent ouvre une position sans signal : son côté tient des trades.
+  it('counts a side that can enter by an active latent alone', () => {
+    expect(blockSides({ short: { latent: [LATENT] } })).toEqual(['SHORT']);
+    expect(blockSides({ short: { latent: [{ ...LATENT, enabled: false }] } })).toEqual([]);
+  });
+
+  it('leaves out a side that only protects', () => {
+    expect(
+      blockSides({
+        long: {
+          protective: [
+            {
+              tpsl: 'sl',
+              anchor: { source: 'ENTRY' },
+              distance: { unit: 'ATR', value: 1 },
+              sizePercent: 100,
+            },
+          ],
+        },
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe('blockOrderKinds', () => {
+  const TREE: LogicalGroup = { type: 'logical', operator: 'AND', conditions: [] };
+  const LATENT = {
+    orderType: 'limit' as const,
+    anchor: { source: 'MARKET' as const },
+    distance: { unit: 'ATR' as const, value: 1 },
+    sizePercent: 100,
+  };
+  const STOP = {
+    tpsl: 'sl' as const,
+    anchor: { source: 'ENTRY' as const },
+    distance: { unit: 'ATR' as const, value: 1 },
+    sizePercent: 100,
+  };
+
+  const none = { limitEntries: false, stopLosses: false, takeProfits: false };
+
+  it('finds no order in a block that only decides by signals', () => {
+    expect(blockOrderKinds({ long: { signals: { enabled: true, entry: TREE } } })).toEqual(none);
+    expect(blockOrderKinds(undefined)).toEqual(none);
+  });
+
+  /**
+   * Par sorte : une paire à stop et à cible sans latent affichait `Limit entries 0 0 0` quand la
+   * question était « pose-t-il des ordres » (mesuré le 2026-11-26).
+   */
+  it('tells each kind of order apart, on either side', () => {
+    expect(blockOrderKinds({ short: { latent: [LATENT] } })).toEqual({
+      ...none,
+      limitEntries: true,
+    });
+    expect(
+      blockOrderKinds({
+        long: { protective: [STOP] },
+        short: { protective: [{ ...STOP, tpsl: 'tp' }] },
+      }),
+    ).toEqual({ ...none, stopLosses: true, takeProfits: true });
+  });
+
+  // Une protection éteinte ne se pose pas : ses zéros dans le tableau ne diraient rien.
+  it('ignores what is switched off', () => {
+    expect(
+      blockOrderKinds({
+        long: {
+          latent: [{ ...LATENT, enabled: false }],
+          protective: [{ ...STOP, enabled: false }],
+        },
+      }),
+    ).toEqual(none);
+  });
+});
+
+describe('positionHow', () => {
+  const leg = (
+    reason: BacktestExitLeg['reason'],
+    fraction = 1,
+    decidedByConvention = false,
+  ): BacktestExitLeg => ({
+    time: H,
+    price: 1,
+    fraction,
+    reason,
+    role: 'taker',
+    decidedByConvention,
+  });
+
+  // La liste ne montrait que des dates et des prix : un trade refermé par son
+  // stop et un autre par son signal s'y lisaient pareil.
+  it('says how a position entered and how it left', () => {
+    expect(positionHow({ entryKind: 'signal', size: 1, exits: [leg('stop-loss')] })).toBe(
+      'Signal entry · stop-loss',
+    );
+    expect(positionHow({ entryKind: 'latent', size: 1, exits: [leg('signal')] })).toBe(
+      'Limit entry · signal exit',
+    );
+  });
+
+  /**
+   * Le cas courant ne se dit pas : à 360 px, « Signal entry · signal exit » prenait deux lignes
+   * sur **chaque** trade d'une stratégie à signaux seuls (mesuré le 2026-11-26).
+   */
+  it('says nothing of a position entered and left on a signal, whole', () => {
+    expect(positionHow({ entryKind: 'signal', size: 1, exits: [leg('signal')] })).toBeNull();
+    expect(positionHow({ entryKind: 'signal', size: 1, exits: [] })).toBeNull();
+  });
+
+  it('still speaks for a signal trade that was only partly sized', () => {
+    expect(positionHow({ entryKind: 'signal', size: 0.5, exits: [leg('signal')] })).toBe(
+      'Signal entry, 50% size · signal exit',
+    );
+  });
+
+  it('gives the share of each exit only when there are several', () => {
+    expect(
+      positionHow({
+        entryKind: 'latent',
+        size: 0.5,
+        exits: [leg('take-profit', 0.5), leg('signal', 0.5)],
+      }),
+    ).toBe('Limit entry, 50% size · take-profit 50%, signal exit 50%');
+  });
+
+  it('says nothing of an exit a still-open position has not had', () => {
+    expect(positionHow({ entryKind: 'latent', size: 1, exits: [] })).toBe('Limit entry');
+  });
+
+  it('says when the simulation decided by convention', () => {
+    expect(
+      positionHow({
+        entryKind: 'signal',
+        size: 1,
+        exits: [leg('stop-loss')],
+        decidedByConvention: true,
+      }),
+    ).toBe('Signal entry · stop-loss · by convention');
+    // Une position encore ouverte n'a que ses sorties pour le dire.
+    expect(
+      positionHow({ entryKind: 'signal', size: 1, exits: [leg('stop-loss', 0.5, true)] }),
+    ).toBe('Signal entry · stop-loss · by convention');
+  });
+});
+
+describe('simulationNotes', () => {
+  it('says nothing when the simulation decided nothing alone and held nothing back', () => {
+    expect(simulationNotes(report())).toEqual([]);
+  });
+
+  it('counts the trades decided by convention, and says their result depends on it', () => {
+    const [note] = simulationNotes(report({ total: stats({ decidedByConvention: 3 }) }));
+
+    expect(note).toContain('3 trades were decided by convention');
+    expect(note).toContain('depends on that assumption');
+  });
+
+  it('counts the positions the exit behaviour held past their exit signal', () => {
+    const [note] = simulationNotes(report({ simulation: { blockedExits: 1 } }));
+
+    expect(note).toContain('1 position was held past an exit signal');
   });
 });
 
@@ -406,22 +630,6 @@ describe('equityLines', () => {
     expect(lines.map((l) => l.id)).toEqual(['total', 'LONG', 'SHORT', 'hold']);
   });
 
-  // Le bot ne tient qu'une position par paire : une somme de deux côtés ouverts
-  // ensemble ne doit apparaître nulle part, pas même en courbe.
-  it('never draws a total when the report refuses one', () => {
-    const lines = equityLines(
-      report({
-        total: null,
-        long: stats({ trades: 1 }),
-        short: stats({ trades: 1 }),
-        equity: [{ time: H, long: 1, short: 2, total: null, hold: 0 }],
-      }),
-      ['LONG', 'SHORT'],
-    );
-
-    expect(lines.map((l) => l.id)).toEqual(['LONG', 'SHORT', 'hold']);
-  });
-
   it('counts a side holding only an open position as active', () => {
     const lines = equityLines(
       report({
@@ -431,6 +639,10 @@ describe('equityLines', () => {
             side: 'SHORT',
             entryTime: H,
             entryPrice: 1,
+            entryKind: 'signal',
+            size: 1,
+            exits: [],
+            remaining: 1,
             markTime: 2 * H,
             markPrice: 1,
             unrealizedGrossPercent: 0,

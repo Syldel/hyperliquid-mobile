@@ -146,6 +146,14 @@
         </ion-item>
 
         <ion-item-options side="end">
+          <!-- Le backtest de ce que le bot exécute sur cette paire, à son intervalle. -->
+          <ion-item-option
+            color="secondary"
+            (click)="openBacktest(entry.key, pair)"
+            [attr.aria-label]="'Backtest ' + pair.name"
+          >
+            <ion-icon slot="icon-only" name="stats-chart-outline" />
+          </ion-item-option>
           <ion-item-option color="primary" (click)="openEditModal(entry.key, pair)">
             <ion-icon slot="icon-only" name="pencil-outline" />
           </ion-item-option>

@@ -74,3 +74,26 @@ export function strategyColor(strategyId: string): string {
 
   return STRATEGY_COLORS[Math.abs(hash) % STRATEGY_COLORS.length];
 }
+
+/**
+ * La couleur d'un id, en évitant celles déjà prises : la première de la palette, à partir de celle
+ * de `strategyColor`, qu'aucune autre n'occupe. Toutes prises, celle de `strategyColor`.
+ *
+ * Pour ce qui s'affiche **par-dessus** des stratégies déjà là — la paire du bot ouverte depuis Bot
+ * Strategies. Mesuré le 2026-11-26 : `pair:hyperliquid:xyz:BRENTOIL` et la Basic HMA 9X21 tombaient
+ * toutes deux sur `#5b7009`, et sur le chart la couleur est le seul identifiant des marqueurs. La
+ * collision que `strategyColor` accepte pour deux documents de la bibliothèque n'est pas acceptable
+ * pour la stratégie qu'on est précisément venu voir.
+ *
+ * Les documents de la bibliothèque gardent `strategyColor` : décaler leur couleur selon ce qui est
+ * attaché la ferait changer d'un chart à l'autre.
+ */
+export function strategyColorAvoiding(strategyId: string, taken: readonly string[]): string {
+  const own = strategyColor(strategyId);
+  const start = STRATEGY_COLORS.indexOf(own);
+  for (let step = 0; step < STRATEGY_COLORS.length; step++) {
+    const candidate = STRATEGY_COLORS[(start + step) % STRATEGY_COLORS.length]!;
+    if (!taken.includes(candidate)) return candidate;
+  }
+  return own;
+}

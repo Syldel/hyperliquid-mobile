@@ -30,6 +30,9 @@ import type { OrderKind } from './order-limit.util';
  *   et take-profit de son marché (`hl-protection.service.ts`, branche « à plat ») ;
  * - **à plat, avec des latents**, elle annule ce qui ne correspond pas à l'un d'eux ;
  * - **une garde** (ni signaux qui décident, ni latent) ne touche à rien à plat ;
+ * - **en position**, une stratégie qui peut entrer annule tout ordre limite qui n'est pas
+ *   `reduceOnly` : un latent resté au carnet ferait grandir ou retournerait la position
+ *   (`entry-orders-in-position.ts`, dans le bot, depuis le 2026-11-25). Une garde n'y touche pas ;
  * - **en position**, avec au moins une protection active de ce côté, le bot envoie son plan et le
  *   gateway retire les SL et TP qui n'en font pas partie — un TP manuel disparaît même si le plan
  *   n'a qu'un stop (`placeBatchProtectiveOrders` : `params.tp ?? []`). **Sans** protection active,
@@ -124,36 +127,70 @@ interface Effect {
   text: string;
 }
 
-/** Ce qu'un passage fait d'un ordre au carnet tant que la paire est à plat. */
+/** Ce qu'un passage fait d'un ordre au carnet : à plat, puis en position. */
 function restingOrderEffects(pair: IExchangePair, input: ManualOrderBotNoticeInput): Effect[] {
   const { order, held } = input;
   const resting = order.kind !== 'market' && !order.reduceOnly;
-  if (!resting || held === 'LONG' || held === 'SHORT') return [];
+  if (!resting) return [];
 
   const strategy = pair.strategy as IExchangeStrategy | undefined;
+  if (held === 'LONG' || held === 'SHORT') return inPositionRestingEffects(pair, input, held);
+
   const when = held === null ? 'If no position is open by then' : 'While no position is open';
   const latents = activeLatentCount(strategy);
-  const deciding = decidingSides(strategy);
 
   // Une paire **sans** stratégie garde la purge : ce n'est pas une garde (`hl-protection.service.ts`).
-  const isGuard = strategy !== undefined && latents === 0 && !deciding.LONG && !deciding.SHORT;
+  const isGuard = strategy !== undefined && !canEnter(strategy);
   if (isGuard) {
     return [
       { tone: 'info', text: `${when}, its strategy only protects: it leaves this order alone.` },
     ];
   }
-  if (latents === 0) {
+
+  const flat: Effect =
+    latents === 0
+      ? {
+          tone: 'warning',
+          text: `${when}, it cancels every limit, stop and take-profit order on ${pair.name}: this one is cancelled if it has not filled.`,
+        }
+      : {
+          tone: 'warning',
+          text: `${when}, it cancels the orders that do not match its latent orders: this one may be cancelled.`,
+        };
+
+  // Position illisible : l'ordre est annulé dans l'autre cas aussi, et c'est à dire.
+  if (held === null && order.kind === 'limit' && canEnter(strategy)) {
     return [
+      flat,
       {
         tone: 'warning',
-        text: `${when}, it cancels every limit, stop and take-profit order on ${pair.name}: this one is cancelled if it has not filled.`,
+        text: 'If a position is open by then, it cancels every limit order that is not reduce-only, this one included.',
       },
     ];
   }
+  return [flat];
+}
+
+/**
+ * En position, une stratégie qui peut entrer annule les ordres limite qui ne sont pas `reduceOnly`
+ * (`entry-orders-in-position.ts`, dans le bot). Un ordre déclencheur relève des protections
+ * (`positionEffects`), pas de cette règle : le bot le range avec les stops et take-profits.
+ */
+function inPositionRestingEffects(
+  pair: IExchangePair,
+  input: ManualOrderBotNoticeInput,
+  held: PerpSide,
+): Effect[] {
+  const strategy = pair.strategy as IExchangeStrategy | undefined;
+  if (input.order.kind !== 'limit' || !canEnter(strategy)) return [];
+
+  const orderSide: PerpSide = input.order.isBuy ? 'LONG' : 'SHORT';
+  // De l'autre côté, l'intention est souvent une sortie : le marquer reduce-only la garde.
+  const hint = orderSide === held ? '' : ' Mark it reduce-only to keep it as an exit.';
   return [
     {
       tone: 'warning',
-      text: `${when}, it cancels the orders that do not match its latent orders: this one may be cancelled.`,
+      text: `While your ${lower(held)} position is open, it cancels every limit order on ${pair.name} that is not reduce-only: this one is cancelled if it has not filled.${hint}`,
     },
   ];
 }
@@ -240,6 +277,15 @@ function decidingSides(strategy: IExchangeStrategy | undefined): Record<PerpSide
     LONG: sideSignalsEnabled(strategy, 'long'),
     SHORT: sideSignalsEnabled(strategy, 'short'),
   };
+}
+
+/**
+ * La stratégie peut-elle ouvrir une position : un côté qui décide, ou un latent actif. Sinon c'est
+ * une garde. La règle de `canEnter`, dans le bot (`strategy-sides.ts`).
+ */
+function canEnter(strategy: IExchangeStrategy | undefined): boolean {
+  const deciding = decidingSides(strategy);
+  return deciding.LONG || deciding.SHORT || activeLatentCount(strategy) > 0;
 }
 
 /** Une entrée sans `enabled` est active (0.36.0). */

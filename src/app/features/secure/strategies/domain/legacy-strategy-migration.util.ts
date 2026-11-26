@@ -1,4 +1,4 @@
-import type { AnalysisStrategyRequest } from '@syldel/trading-shared-types';
+import type { StrategyRules } from '@syldel/trading-shared-types';
 import type { StrategyRef, WatchlistItem } from '../../watchlist/models/watchlist-item.model';
 import {
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
@@ -27,9 +27,21 @@ import {
  * ============================================================================
  */
 
+/**
+ * La copie telle qu'elle a été écrite : l'`AnalysisStrategyRequest` d'alors, avec ses `rules`.
+ * Figée ici parce que le type partagé, lui, porte le bloc entier depuis trading-shared-types 0.38.0
+ * (`strategy`) : le suivre ferait lire à cette migration un champ que les données stockées n'ont
+ * jamais eu.
+ */
+interface LegacyStrategyCopy {
+  id: string;
+  name: string;
+  rules?: StrategyRules;
+}
+
 /** Forme historique, telle qu'elle dort encore dans Preferences. */
 type LegacyWatchlistItem = WatchlistItem & {
-  activeStrategy?: AnalysisStrategyRequest | null;
+  activeStrategy?: LegacyStrategyCopy | null;
 };
 
 export interface LegacyStrategyMigrationResult {

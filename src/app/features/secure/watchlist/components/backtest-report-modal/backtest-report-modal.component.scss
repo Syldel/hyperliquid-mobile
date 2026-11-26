@@ -33,6 +33,17 @@ h2 {
   p {
     margin: 0;
   }
+
+  p + p {
+    margin-top: 4px;
+  }
+}
+
+// La façon dont un trade est entré et sorti peut être longue (« Limit entry, 50% size ·
+// take-profit 50%, signal exit 50% ») : elle passe à la ligne au lieu d'être coupée par
+// l'ellipse d'`ion-label`, qui en cacherait la fin — souvent la sortie.
+.how {
+  white-space: normal;
 }
 
 // Un tableau plutôt qu'une liste : la lecture utile est en colonnes — comparer

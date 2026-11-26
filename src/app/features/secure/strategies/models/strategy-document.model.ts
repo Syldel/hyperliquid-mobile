@@ -57,12 +57,21 @@ export function isFromNewerSchema(document: StrategyDocument): boolean {
   return document.schemaVersion > STRATEGY_DOCUMENT_SCHEMA_VERSION;
 }
 
-/** Emballage pour un backtest (`POST /analysis`) — l'`id` du document sert d'`id` de série de signaux. */
+/**
+ * Emballage pour un backtest (`POST /analysis`) — l'`id` du document sert d'`id` de série de signaux.
+ *
+ * Depuis trading-shared-types 0.38.0, le bot backteste un **bloc** entier, comme il le ferait tourner
+ * sur une paire. Un document de la bibliothèque n'a que des règles : il part donc comme le bloc qu'il
+ * deviendrait posé sur une paire sans rien d'autre — ses règles en signaux de chaque côté, sans latent
+ * ni protection, avec `STRATEGY_SIGNAL`, le comportement de sortie que le formulaire d'une paire
+ * propose par défaut. La même enveloppe que la validation (`toExchangeStrategy`), pour qu'un document
+ * soit validé et mesuré sous la même forme.
+ */
 export function toAnalysisRequest(document: StrategyDocument): AnalysisStrategyRequest {
   return {
     id: document.id,
     name: document.name,
-    rules: document.rules,
+    strategy: toExchangeStrategy(document, 'STRATEGY_SIGNAL'),
   };
 }
 

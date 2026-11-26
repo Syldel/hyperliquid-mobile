@@ -90,7 +90,7 @@ export class StrategyPositionsPaneService {
     const pane = this.ensurePane();
 
     layers.forEach((layer, row) => {
-      const segments = buildPositionSegments(layer.signals);
+      const segments = buildPositionSegments(layer.positions);
       const bars = buildPositionBars(segments, candleTimesMs, row, POSITION_COLORS);
 
       const series = this.seriesFor(layer.strategyId, pane.paneIndex());

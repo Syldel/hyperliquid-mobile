@@ -59,7 +59,7 @@ plusieurs jours, et une dette qu'on croit ouverte fait « corriger » un afficha
 
 |                                       |                                                                                                                                                                                     |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| de quoi un rendement est net          | **tenu** — la modale écrit `Realized, net of fees` et nomme le palier (« net of 0.045 % per side »), lu sur `BacktestReport.feePerSide`                                             |
+| de quoi un rendement est net          | **tenu** — la modale écrit `Realized, net of fees` et nomme les paliers (« Net of 0.015% maker / 0.045% taker per side »), lus sur `BacktestReport.fees` (types partagés 0.38.0)    |
 | une métrique porte son vrai nom       | **tenu** depuis les types partagés 0.26.0                                                                                                                                           |
 | drawdown et taux de réussite affichés | **tenus** — `Max drawdown, net`, `Max drawdown, intrabar`, `Below its peak now` et `Win rate` dans la modale, `DD` et `% win` dans le bandeau ; le quand et la durée sous la courbe |
 | **l'achat-conservation**              | **tenue** depuis les types partagés 0.33.0 — courbe grise sur le chart d'équité, ligne `Buy and hold` dans le tableau et dans les deux blocs de drawdown, `vs hold` dans le bandeau |

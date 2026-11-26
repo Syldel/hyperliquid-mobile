@@ -18,30 +18,30 @@
     }
   </p>
 
-  <!-- Le rapport refuse un total quand les deux côtés se chevauchent : le dire,
-       sinon l'absence de colonne se lirait comme un oubli. -->
-  @if (report().total === null) {
-    <!-- Un seul avertissement en deux lignes : le constat, puis sa conséquence.
-         Deux blocs séparés se liraient comme deux problèmes distincts. -->
+  <!--
+    Ce que la simulation a tranché seule, ou retenu : à lire avec les chiffres,
+    qui en dépendent. Rien quand il n'y a rien à dire.
+  -->
+  @if (notes().length > 0) {
     <div class="warning">
-      <p>
-        Long and short positions overlap on {{ report().overlap.candles }}
-        {{ report().overlap.candles === 1 ? 'candle' : 'candles' }}
-        @if (report().overlap.firstTime !== null) {
-          (first at {{ report().overlap.firstTime | date: 'MMM d, HH:mm' }})
-        }
-        — shown in amber in the positions band.
-      </p>
-      <p>The bot holds one position per pair, so it cannot get both: no total is shown.</p>
+      @for (note of notes(); track note) {
+        <p>{{ note }}</p>
+      }
     </div>
   }
 
+  <!--
+    Les anomalies sont celles de la simulation (une protection impossible à
+    poser, un latent refusé en post-only, une ancre sans valeur) ou du rapport
+    (une position qu'il refuse) : chacune est dite telle quelle, aucune n'est
+    corrigée en silence.
+  -->
   @if (report().anomalies.length > 0) {
     <ion-list inset class="anomalies">
       <ion-item lines="none">
         <ion-label>
-          <ion-text color="danger"><h3>The bot's timeline is inconsistent</h3></ion-text>
-          <p>These signals were set aside, not corrected.</p>
+          <ion-text color="danger"><h3>What the simulation ran into</h3></ion-text>
+          <p>Reported as it happened, not corrected.</p>
         </ion-label>
       </ion-item>
       @for (anomaly of report().anomalies; track $index) {
@@ -70,6 +70,35 @@
           <td>{{ column.stats.trades }}</td>
         }
       </tr>
+      <!--
+        D'où viennent les entrées et les sorties, pour chaque sorte d'ordre que
+        le bloc pose : sans ces lignes, un bloc dont aucune protection ne se
+        déclenche se lirait comme un bloc protégé.
+      -->
+      @if (orders().limitEntries) {
+        <tr>
+          <th>Limit entries</th>
+          @for (column of columns(); track column.label) {
+            <td>{{ column.stats.latentEntries }}</td>
+          }
+        </tr>
+      }
+      @if (orders().stopLosses) {
+        <tr>
+          <th>Stop-loss exits</th>
+          @for (column of columns(); track column.label) {
+            <td>{{ column.stats.exitsByReason['stop-loss'] }}</td>
+          }
+        </tr>
+      }
+      @if (orders().takeProfits) {
+        <tr>
+          <th>Take-profit exits</th>
+          @for (column of columns(); track column.label) {
+            <td>{{ column.stats.exitsByReason['take-profit'] }}</td>
+          }
+        </tr>
+      }
       <tr>
         <th>Win rate</th>
         @for (column of columns(); track column.label) {
@@ -325,6 +354,10 @@
                 → {{ formatPriceForDisplay(position.markPrice) }}
               }
             </p>
+            @let positionNote = positionHow(position);
+            @if (positionNote) {
+              <p class="how">{{ positionNote }}</p>
+            }
           </ion-label>
           <ion-note slot="end">
             {{
@@ -370,7 +403,16 @@
   @if (tradesNewestFirst().length === 0) {
     <p class="note">No trade opened and closed on the visible range.</p>
   } @else {
-    <p class="note">Newest first. Tap one to see it on the chart.</p>
+    <!--
+      La ligne « comment » ne paraît que lorsqu'elle distingue le trade (voir
+      positionHow) : pour une stratégie qui pose des ordres, son absence se dit.
+    -->
+    <p class="note">
+      Newest first. Tap one to see it on the chart.
+      @if (placesOrders()) {
+        A trade without a note entered and left on a signal.
+      }
+    </p>
     <ion-list inset>
       @for (trade of tradesNewestFirst(); track trade.entryTime + trade.side) {
         <ion-item button detail="false" (click)="focus(trade)">
@@ -382,10 +424,16 @@
               {{ trade.entryTime | date: 'MMM d, HH:mm' }} →
               {{ trade.exitTime | date: 'MMM d, HH:mm' }}
             </h3>
+            <!-- Plusieurs sorties : le prix est leur moyenne pondérée, et il le dit. -->
             <p>
               {{ formatPriceForDisplay(trade.entryPrice) }} →
-              {{ formatPriceForDisplay(trade.exitPrice) }}
+              {{ trade.exits.length > 1 ? 'avg ' : '' }}{{ formatPriceForDisplay(trade.exitPrice) }}
             </p>
+            <!-- Un trade refermé par son stop et un autre par son signal se lisaient pareil. -->
+            @let tradeNote = positionHow(trade);
+            @if (tradeNote) {
+              <p class="how">{{ tradeNote }}</p>
+            }
           </ion-label>
           <ion-note
             slot="end"

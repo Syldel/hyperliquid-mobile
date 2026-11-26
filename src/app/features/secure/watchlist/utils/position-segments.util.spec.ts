@@ -1,78 +1,36 @@
-import type { TimelineSignal } from '@syldel/trading-shared-types';
+import type { HeldPosition } from './held-positions.util';
 import { buildPositionBars, buildPositionSegments } from './position-segments.util';
 
-function signal(time: number, kind: 'ENTER' | 'EXIT', side: 'LONG' | 'SHORT'): TimelineSignal {
-  return { time, signal: kind, side, price: 1 };
+function held(
+  side: HeldPosition['side'],
+  entryTime: number,
+  closedAt: number | null,
+): HeldPosition {
+  return { side, entryTime, exitTimes: closedAt === null ? [] : [closedAt], closedAt };
 }
 
 describe('buildPositionSegments', () => {
-  it('pairs an entry with its exit', () => {
-    const segments = buildPositionSegments([
-      signal(100, 'ENTER', 'LONG'),
-      signal(300, 'EXIT', 'LONG'),
-    ]);
-
-    expect(segments).toEqual([{ side: 'LONG', from: 100, to: 300 }]);
-  });
-
-  // C'est le `openPositionAtEnd` du bilan, rendu visible sur le chart.
-  it('leaves a never-closed entry open', () => {
-    expect(buildPositionSegments([signal(100, 'ENTER', 'LONG')])).toEqual([
-      { side: 'LONG', from: 100, to: null },
+  it('runs a position from its entry to its last exit', () => {
+    expect(buildPositionSegments([held('LONG', 100, 300)])).toEqual([
+      { side: 'LONG', from: 100, to: 300 },
     ]);
   });
 
-  // Les branches long et short sont indépendantes : elles peuvent se chevaucher.
-  it('tracks both sides independently, even when they overlap', () => {
-    const segments = buildPositionSegments([
-      signal(100, 'ENTER', 'LONG'),
-      signal(150, 'ENTER', 'SHORT'),
-      signal(200, 'EXIT', 'LONG'),
-      signal(250, 'EXIT', 'SHORT'),
-    ]);
-
-    expect(segments).toEqual([
-      { side: 'LONG', from: 100, to: 200 },
-      { side: 'SHORT', from: 150, to: 250 },
+  // La position encore ouverte du rapport, rendue visible sur le chart.
+  it('leaves a position still open at the end open', () => {
+    expect(buildPositionSegments([held('SHORT', 100, null)])).toEqual([
+      { side: 'SHORT', from: 100, to: null },
     ]);
   });
 
-  it('ignores an exit that closes nothing', () => {
-    expect(buildPositionSegments([signal(100, 'EXIT', 'LONG')])).toEqual([]);
-  });
-
-  it('does not let a second entry restart an open position', () => {
-    const segments = buildPositionSegments([
-      signal(100, 'ENTER', 'LONG'),
-      signal(150, 'ENTER', 'LONG'),
-      signal(200, 'EXIT', 'LONG'),
-    ]);
-
-    expect(segments).toEqual([{ side: 'LONG', from: 100, to: 200 }]);
-  });
-
-  it('handles unordered input', () => {
-    const segments = buildPositionSegments([
-      signal(300, 'EXIT', 'LONG'),
-      signal(100, 'ENTER', 'LONG'),
-    ]);
-
-    expect(segments).toEqual([{ side: 'LONG', from: 100, to: 300 }]);
-  });
-
-  it('returns nothing for no signals', () => {
-    expect(buildPositionSegments([])).toEqual([]);
-  });
-
-  it('orders several closed positions by start time', () => {
-    const segments = buildPositionSegments([
-      signal(500, 'ENTER', 'SHORT'),
-      signal(600, 'EXIT', 'SHORT'),
-      signal(100, 'ENTER', 'LONG'),
-      signal(200, 'EXIT', 'LONG'),
-    ]);
+  it('orders the positions by their entry', () => {
+    const segments = buildPositionSegments([held('SHORT', 500, 600), held('LONG', 100, 200)]);
 
     expect(segments.map((s) => s.from)).toEqual([100, 500]);
+  });
+
+  it('returns nothing for no position', () => {
+    expect(buildPositionSegments([])).toEqual([]);
   });
 });
 

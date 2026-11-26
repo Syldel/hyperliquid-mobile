@@ -86,7 +86,14 @@
   </div>
 
   <div class="strategies-strip">
-    @for (ref of strategyRefs(); track ref.strategyId) {
+    <!-- La paire du bot ouverte depuis Bot Strategies : ni enregistrée, ni éditable ici. -->
+    @if (botPair(); as pair) {
+    <ion-chip [outline]="!botPairVisible()" (click)="toggleBotPairVisibility()">
+      <span class="strategy-dot" [style.background]="botPairColor()"></span>
+      <span>{{ pair.name }}</span>
+      <ion-icon name="close-circle" (click)="detachBotPair(); $event.stopPropagation()" />
+    </ion-chip>
+    } @for (ref of strategyRefs(); track ref.strategyId) {
     <ion-chip [outline]="!ref.visible" (click)="toggleStrategyVisibility(ref.strategyId)">
       <span class="strategy-dot" [style.background]="strategyColorOf(ref.strategyId)"></span>
       <span>{{ strategyName(ref.strategyId) }}</span>
@@ -111,6 +118,13 @@
   <p class="strip-note">
     Not evaluated on this chart: {{ unevaluatedNames() }}. Edit it in Strategies to get signals.
   </p>
+  } @if (botPairOffInterval(); as pair) {
+  <p class="strip-note">
+    Not evaluated on this chart: {{ pair.name }} runs on {{ intervalLabels[pair.interval] }} candles
+    on the bot. Switch to {{ intervalLabels[pair.interval] }} to backtest it.
+  </p>
+  } @if (botPairRefusal(); as reason) {
+  <p class="strip-note">Bot pair not backtested: {{ reason }}</p>
   }
 
   <!-- La dernière bougie n'est pas close : un signal posé dessus peut disparaître
@@ -190,7 +204,7 @@
   } @if (visibleStrategyResults().length > 0 && showBacktest()) {
   <div class="backtest-strip">
     @for (result of visibleStrategyResults(); track result.strategyId) { @let report =
-    result.report; @let sides = sidesOf(result.strategyId);
+    result.report; @let sides = result.sides;
     <!-- Un bloc compact par stratégie : le rapport complet (côtés, courbe,
          trades) s'ouvre dans une modale. Tous les chiffres viennent du bot. -->
     <button type="button" class="backtest-block" (click)="openBacktestReport(result)">
@@ -210,7 +224,7 @@
         <ion-icon name="chevron-forward-outline" class="backtest-block__more" />
       </div>
 
-      @if (report.total; as total) {
+      @let total = report.total;
       <div class="backtest-block__line">
         <span
           class="backtest-block__pnl"
@@ -258,13 +272,7 @@
         -->
         <span>net of fees</span>
       </div>
-      } @else {
-      <!-- Le rapport refuse le total : le bot ne tient qu'une position par paire. -->
-      <div class="backtest-block__warning">
-        Long and short overlap (amber in the positions band) — no total, the bot holds one position
-        per pair.
-      </div>
-      } @if (sides.length > 1 || report.total === null) {
+      @if (sides.length > 1) {
       <div class="backtest-block__sides">
         @for (side of sides; track side) { @let stats = statsOf(report, side);
         <span>

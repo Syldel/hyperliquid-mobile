@@ -1,18 +1,31 @@
 import type { TimelineSignal } from '@syldel/trading-shared-types';
 import type { SeriesMarker, Time } from 'lightweight-charts';
+import type { HeldPosition } from './held-positions.util';
 
-/** Les signaux d'une stratégie, avec la couleur qui l'identifie sur le chart. */
+/** Une stratégie à l'écran, avec la couleur qui l'identifie sur le chart. */
 export interface StrategySignalLayer {
   strategyId: string;
   name: string;
   color: string;
+  /**
+   * Ce que ses règles signalent. Plus dessiné depuis les types partagés 0.38.0 : seul le
+   * signalement d'une bougie encore en cours s'en sert (`forming-candle.util.ts`).
+   */
   signals: readonly TimelineSignal[];
+  /** Ce que la simulation a tenu : c'est ce que les marqueurs et la bande dessinent. */
+  positions: readonly HeldPosition[];
 }
 
 /**
  * ============================================================================
  * 📍 STRATEGY MARKERS
- * Fusionne les signaux de plusieurs stratégies en un seul jeu de marqueurs.
+ * Fusionne les positions de plusieurs stratégies en un seul jeu de marqueurs : une
+ * flèche à l'entrée, une à chaque sortie — par signal, stop, cible ou palier.
+ *
+ * Lus sur ce que la simulation a **tenu** (`held-positions.util.ts`), et non plus
+ * sur la timeline des signaux : depuis que le bot rejoue la stratégie entière, une
+ * sortie par stop n'a pas de signal, et un signal de sortie retenu par
+ * `exitBehavior` n'est pas une sortie.
  *
  * `lightweight-charts` n'accepte qu'un jeu par série, et **exige qu'il soit
  * trié par temps croissant** — deux stratégies entrelacées produisent
@@ -39,18 +52,24 @@ export interface StrategySignalLayer {
  * et une trentaine de signaux suffisaient à rendre le chart illisible.
  * ============================================================================
  */
-export function buildStrategyMarkers(layers: readonly StrategySignalLayer[]): SeriesMarker<Time>[] {
+export function buildStrategyMarkers(
+  layers: readonly Pick<StrategySignalLayer, 'color' | 'positions'>[],
+): SeriesMarker<Time>[] {
   const markers = layers.flatMap((layer) =>
-    layer.signals.map((signal) => {
-      const isEntry = signal.signal === 'ENTER';
-
-      return {
-        time: Math.floor(signal.time / 1000) as Time,
-        position: isEntry ? ('belowBar' as const) : ('aboveBar' as const),
+    layer.positions.flatMap((position) => [
+      {
+        time: Math.floor(position.entryTime / 1000) as Time,
+        position: 'belowBar' as const,
         color: layer.color,
-        shape: isEntry ? ('arrowUp' as const) : ('arrowDown' as const),
-      };
-    }),
+        shape: 'arrowUp' as const,
+      },
+      ...position.exitTimes.map((time) => ({
+        time: Math.floor(time / 1000) as Time,
+        position: 'aboveBar' as const,
+        color: layer.color,
+        shape: 'arrowDown' as const,
+      })),
+    ]),
   );
 
   return markers.sort((a, b) => (a.time as number) - (b.time as number));

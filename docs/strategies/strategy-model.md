@@ -176,7 +176,10 @@ croirait couvert, puisqu'avant 0.36.0 une seule liste valait pour les deux côt�
 **Les ordres manuels sur une paire du bot** (décidé le 2026-11-23). Les ordres du bot n'ont pas de `cloid` : il ne
 distingue pas les siens de ceux posés depuis l'app. Aujourd'hui, une paire sans latent purge donc **tous** les ordres
 limite, stop et take-profit de son marché quand elle est à plat (`hl-protection.service.ts`, branche « à plat »), et en
-position, tout SL ou TP qui ne correspond pas à son plan.
+position, tout SL ou TP qui ne correspond pas à son plan. **Depuis le 2026-11-25**, en position, elle annule aussi tout
+ordre limite qui n'est pas `reduceOnly` (`entry-orders-in-position.ts`, dans le bot) : une position ouverte par un latent
+laissait les autres latents au carnet, qui la faisaient grandir ou la retournaient (`known-gaps.md`, « Une position
+ouverte par un latent laissait les autres latents au carnet »). Une garde n'y touche pas.
 
 - **Une stratégie qui peut entrer** (signaux ou latents) : l'approche reste permissive. On peut poser un ordre à la main
   sur sa paire, en sachant qu'il peut être annulé au passage suivant s'il ne correspond pas à la stratégie. **L'app le
@@ -195,6 +198,7 @@ position, tout SL ou TP qui ne correspond pas à son plan.
   | à plat, une garde                                 | rien n'est touché                                                             |
   | une position, au moins une protection active      | tous ses SL et TP sont remplacés par le plan, ceux attachés à l'ordre compris |
   | une position, aucune protection active de ce côté | aucun SL ni TP n'est touché ; avertissement si l'autre côté est protégé       |
+  | une position, un ordre limite non `reduceOnly`    | il est annulé s'il n'a pas été rempli ; de l'autre côté, conseil `reduceOnly` |
   | un côté qui décide                                | la position se ferme sur signal, selon `exitBehavior` (rien pour `NEVER`)     |
 
   Le profil illisible ou une position non lue se disent (« unknown », « if no position is open by then ») ; une
@@ -358,14 +362,32 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`.
 
 ### Où en est la réalisation
 
-⚠️ État au 2026-11-23 — l'étape 1 est committée et trading-shared-types 0.36.0 publié ; l'étape 2 ne l'est pas, et
-demande trading-shared-types 0.37.0 (`passSchedules`, `nextPassAt`).
+⚠️ État au 2026-11-26 — les étapes 1 et 2 sont committées, trading-shared-types 0.37.0 publié. L'étape 3 ne l'est pas :
+elle demande trading-shared-types **0.38.0** (le rapport bâti sur les positions simulées, `backtestabilityOf`), à publier
+avant de faire évoluer les épingles du bot et de l'app.
 
 | étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1 — le modèle                | **fait** : types, validation par côté (`LEGACY_STRATEGY_SHAPE`, `UNKNOWN_EXIT_BEHAVIOR`, `INVALID_SIDE_SIGNALS`, `SIGNALS_ON_CODED_STRATEGY`, `NOTHING_CAN_ACT`, `RETIRED_LATENT_SIDE`, `UNSUPPORTED_LATENT_ORDER_TYPE`), `migrateLegacyPair`. Le bot lit la forme par côté ; l'app l'écrit et fait migrer                                                                                                                      |
 | 2 — le bot tient la promesse | **fait** : latents à déclencheur refusés ; « règles désactivées » ne fait plus sortir (`decidingSides`, éprouvé sur le faux gateway) ; une garde ne touche à rien à plat ; une position prend les protections de **son** côté ; le placement respecte le drapeau `enabled` d'une protection, que l'app montre et rend éditable ; l'app prévient à la pose d'un ordre manuel, avec l'heure du prochain passage servie par le bot |
-| 3 à 6                        | à faire                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 3 — le backtest du bloc      | **fait, non committé** : `POST /analysis` reçoit le bloc entier (`strategy`) et le bot le rejoue avec les fonctions du réel (latents limite en maker sur traversée stricte, stops et cibles en taker, le pire d'abord dans une bougie, une position à la fois) ; en position, il annule les ordres limite non `reduceOnly`. L'app envoie le bloc, dessine les positions simulées, et backtest une paire depuis Bot Strategies   |
+| 4 à 6                        | à faire                                                                                                                                                                                                                                                                                                                                                                                                                         |
+
+Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et
+`nest-trading-bot/docs/trading/analysis-api.md` ; l'écran dans [chart-overlays.md](../watchlist/chart-overlays.md#le-rapport-de-backtest),
+section « Backtester une paire du bot ». Deux constats en sont sortis, qui regardent le **réel** et non le backtest :
+
+- **un latent sur un côté qui décide est refermé à sa propre clôture** quand le signal de ce côté n'est pas actif — la
+  sortie sur signal suit l'absence de signal. Mesuré par la simulation : 65 trades sur 86 entrés par un latent sur BTC
+  en 4 h, 69 sur 92 sur ETH. Un latent ne tient donc que sur un côté aux règles éteintes, ou avec un `exitBehavior` qui
+  retient la sortie ;
+- ⚠️ **le `TIGHTEN_ONLY` d'une protection se lit dans le code sans avoir été éprouvé** : la simulation reproduit la
+  comparaison du réel (`planMatchesBook`), particularité comprise. Un scénario du faux gateway est à écrire avant de
+  s'en servir en réel.
+
+La ligne de l'avis d'ordre manuel ajoutée avec l'étape 3 (« en position, un ordre limite non `reduceOnly` ») n'a pas été
+vue dans le navigateur : elle ne paraît que sur une paire **activée** avec une position **ouverte** sur son marché.
+Les tests de `bot-pair-notice.util.spec.ts` la couvrent.
 
 ⚠️ **Une garde sans aucune règle ne s'enregistre pas encore depuis l'app** : la modale de paire exige des règles pour
 une stratégie à règles, puis permet d'éteindre les deux côtés. Une garde s'obtient donc aujourd'hui en éteignant les

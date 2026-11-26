@@ -1,10 +1,14 @@
 import type {
   BacktestCurrentDrawdown,
   BacktestDrawdown,
+  BacktestEntryKind,
+  BacktestExitLeg,
+  BacktestExitReason,
+  BacktestFees,
   BacktestReport,
   BacktestStats,
+  IExchangeStrategy,
   PositionSide,
-  StrategyRules,
 } from '@syldel/trading-shared-types';
 import { formatRatePercent } from '@utils/fee-rate.utils';
 
@@ -52,18 +56,33 @@ import { formatRatePercent } from '@utils/fee-rate.utils';
  * le rapport porte le palier qu'il a appliqué, et la liste le **lit** au lieu
  * de le taire. Une liste figée ne peut pas suivre une donnée qui vient du
  * serveur.
+ *
+ * Depuis la version 0.38.0, le bot rejoue la stratégie entière — une position à
+ * la fois, `exitBehavior`, latents limite et protections — et facture **par
+ * rôle**. La note disait jusque-là que take-profit, stop-loss, latents et
+ * comportement de sortie n'étaient pas simulés : laissée telle quelle, elle
+ * aurait fait lire un chiffre protégé comme un chiffre nu. Elle dit désormais
+ * comment chaque ordre est rempli, et la convention qui tranche l'ordre des prix
+ * dans une bougie, que l'OHLC ne donne pas (celle de Freqtrade : le pire
+ * d'abord).
  */
-export function backtestLimits(fees: readonly number[]): readonly string[] {
+export function backtestLimits(fees: readonly BacktestFees[]): readonly string[] {
   return [
     'Simplified simulation — not what the bot would have earned.',
-    fillLine(fees),
-    'The bot fills ~30 s after that close, not at it — measured around 1 basis point ' +
+    "Signals fill at their candle's close, stops and targets at their trigger — or at the open " +
+      'when it gapped past —, as taker; a limit order fills whole, at its price, as maker, only ' +
+      'once the price trades through it.',
+    feeLine(fees),
+    'The bot fills a signal ~30 s after that close, not at it — measured around 1 basis point ' +
       'against the trade on a momentum strategy, and its sign depends on the strategy.',
+    'Within a candle the order of prices is unknown: the worst is assumed first — a stop ' +
+      'before a target — and the trades it decides are counted.',
+    'The simulation passes once per candle, at its close; the bot may pass several times, so ' +
+      'an order that follows the price moves less often here.',
     "Drawdowns are given twice: on candle closes, and at each candle's worst point — " +
       'the second is the deeper, and even it is a lower bound.',
     holdLine(fees),
-    "Take-profit / stop-loss, latent orders and the pair's exit behaviour are not simulated yet.",
-    'Each trade counts at the same size; returns are added, not compounded.',
+    'Each position counts at its share of the allocation; returns are added, not compounded.',
   ];
 }
 
@@ -101,45 +120,56 @@ export function backtestLimits(fees: readonly number[]): readonly string[] {
  */
 
 /**
- * La ligne qui dit **de quoi** les chiffres sont nets, et sous quelle hypothèse.
+ * La ligne qui dit **de quoi** les chiffres sont nets.
  *
- * Le palier vient du rapport (`BacktestReport.feePerSide`, types partagés
- * 0.28.0) et jamais d'ici : le reproduire côté app en ferait une seconde source
- * de vérité, qui divergerait en silence le jour où le bot passerait au palier
- * réel de l'utilisateur. D'où une fonction plutôt qu'une constante.
+ * Les taux viennent du rapport (`BacktestReport.fees`, par rôle depuis les types
+ * partagés 0.38.0) et jamais d'ici : les reproduire côté app en ferait une
+ * seconde source de vérité, qui divergerait en silence le jour où le bot
+ * passerait au palier réel de l'utilisateur. D'où une fonction plutôt qu'une
+ * constante.
  */
-function fillLine(fees: readonly number[]): string {
-  const FILL = "Trades fill at the signal candle's close";
+function feeLine(fees: readonly BacktestFees[]): string {
   const REST = 'funding and slippage are not counted';
-  const distinct = [...new Set(fees.filter(isUsableFee))].sort((a, b) => a - b);
+  const distinct = distinctFees(fees);
 
-  // Aucun palier lisible : on ne nomme rien plutôt que de nommer au hasard. Le
-  // cas ne devrait pas se produire — `buildBacktestReport` refuse un palier non
+  // Aucun barème lisible : on ne nomme rien plutôt que de nommer au hasard. Le
+  // cas ne devrait pas se produire — `buildBacktestReport` refuse un taux non
   // fini ou négatif — mais l'écran ne doit pas inventer pour autant.
   if (distinct.length === 0) {
-    return `${FILL}, net of the trading fees the server applies; ${REST}.`;
+    return `Net of the trading fees the server applies; ${REST}.`;
   }
 
-  // Un palier nul est un palier **choisi** : celui qui isole ce que les frais
+  // Un barème nul est un barème **choisi** : celui qui isole ce que les frais
   // coûtent. Annoncer « net de 0 % » ferait lire un net là où il y a un brut.
-  if (distinct.length === 1 && distinct[0] === 0) {
-    return `${FILL}, with no fees charged; ${REST} either.`;
+  if (distinct.length === 1 && distinct[0]!.maker === 0 && distinct[0]!.taker === 0) {
+    return `No fees charged; ${REST} either.`;
   }
 
   if (distinct.length === 1) {
-    return `${FILL}, net of ${percentPerSide(distinct[0]!)} per side; ${REST}.`;
+    return `Net of ${schedule(distinct[0]!)} per side; ${REST}.`;
   }
 
-  // Deux stratégies au même écran peuvent porter deux paliers : une note qui
+  // Deux stratégies au même écran peuvent porter deux barèmes : une note qui
   // n'en nommerait qu'un serait fausse pour l'autre.
-  return (
-    `${FILL}, net of fees charged at different tiers per strategy ` +
-    `(${distinct.map(percentPerSide).join(', ')}); ${REST}.`
-  );
+  return `Net of fees charged at different rates per strategy (${distinct.map(schedule).join('; ')}); ${REST}.`;
 }
 
-function isUsableFee(fee: number): boolean {
-  return Number.isFinite(fee) && fee >= 0;
+function schedule(fees: BacktestFees): string {
+  return `${percentPerSide(fees.maker)} maker / ${percentPerSide(fees.taker)} taker`;
+}
+
+/** Les barèmes lisibles, sans doublon, du moins cher au plus cher en taker. */
+function distinctFees(fees: readonly BacktestFees[]): BacktestFees[] {
+  const byKey = new Map<string, BacktestFees>();
+  for (const entry of fees) {
+    if (!isUsableFee(entry?.maker) || !isUsableFee(entry?.taker)) continue;
+    byKey.set(`${entry.maker}/${entry.taker}`, { maker: entry.maker, taker: entry.taker });
+  }
+  return [...byKey.values()].sort((a, b) => a.taker - b.taker || a.maker - b.maker);
+}
+
+function isUsableFee(fee: number | undefined): fee is number {
+  return typeof fee === 'number' && Number.isFinite(fee) && fee >= 0;
 }
 
 /**
@@ -149,12 +179,12 @@ function isUsableFee(fee: number): boolean {
  * Freqtrade (`market_change`) — et l'écart va dans le sens prudent : il avantage
  * la référence, donc désavantage la stratégie. Le taire laisserait croire que
  * les deux colonnes sont comptées pareil ; le dire sans le chiffrer ne
- * permettrait pas de corriger de tête. D'où l'aller-retour, calculé au palier du
- * rapport.
+ * permettrait pas de corriger de tête. D'où l'aller-retour, calculé au taux
+ * **taker** du rapport : un achat-conservation entre et sort au marché.
  */
-function holdLine(fees: readonly number[]): string {
-  const distinct = [...new Set(fees.filter(isUsableFee))].sort((a, b) => a - b);
-  const roundTrip = distinct.length === 1 ? distinct[0]! * 2 : null;
+function holdLine(fees: readonly BacktestFees[]): string {
+  const distinct = distinctFees(fees);
+  const roundTrip = distinct.length === 1 ? distinct[0]!.taker * 2 : null;
 
   if (roundTrip === null || roundTrip === 0) {
     return 'Buy and hold pays no fee here, where the strategy pays one per side.';
@@ -316,15 +346,163 @@ export function formatPriceForDisplay(value: number): string {
 }
 
 /**
- * Les côtés qu'une stratégie évalue. Un côté sans règles n'a rien à dire, et
- * afficher « Short 0 trade » pour une stratégie purement longue laisserait
- * croire à un côté short qui ne produit rien.
+ * Les côtés sur lesquels une stratégie peut tenir une position : ceux dont les
+ * signaux sont activés, ou qui portent un latent actif. Un côté qui n'a rien
+ * pour entrer n'a rien à dire, et afficher « Short 0 trade » pour une stratégie
+ * purement longue laisserait croire à un côté short qui ne produit rien.
+ *
+ * Lu sur le **bloc** envoyé au backtest, et non plus sur les règles d'un document
+ * de la bibliothèque : un bloc de paire peut entrer par un latent sans signal, et
+ * un côté dont les signaux sont coupés ne décide pas.
  */
-export function definedSides(rules: StrategyRules | undefined | null): PositionSide[] {
+export function blockSides(
+  strategy: Pick<IExchangeStrategy, 'long' | 'short'> | undefined | null,
+): PositionSide[] {
+  const canEnter = (side: IExchangeStrategy['long']) =>
+    side?.signals?.enabled === true ||
+    (side?.latent ?? []).some((entry) => entry.enabled !== false);
+
   const sides: PositionSide[] = [];
-  if (rules?.long) sides.push('LONG');
-  if (rules?.short) sides.push('SHORT');
+  if (canEnter(strategy?.long)) sides.push('LONG');
+  if (canEnter(strategy?.short)) sides.push('SHORT');
   return sides;
+}
+
+/** Les ordres qu'un bloc pose, par sorte — voir `blockOrderKinds`. */
+export interface BlockOrderKinds {
+  limitEntries: boolean;
+  stopLosses: boolean;
+  takeProfits: boolean;
+}
+
+export const NO_ORDERS: BlockOrderKinds = {
+  limitEntries: false,
+  stopLosses: false,
+  takeProfits: false,
+};
+
+/**
+ * Les sortes d'ordres que le bloc pose — un latent actif, un stop ou une cible allumés. Le rapport
+ * compte alors les entrées et les sorties de **chacune**, zéro compris : un stop qui ne s'est jamais
+ * déclenché est une information.
+ *
+ * Par sorte, et non « pose des ordres » en bloc : mesuré le 2026-11-26 sur une paire à stop et à
+ * cible sans latent, la modale affichait `Limit entries 0 0 0` — un zéro qui ne disait rien, puisque
+ * le bloc n'en pose aucune.
+ *
+ * ⚠️ Pas la définition du bot (`placesOrders` dans `block-simulation.ts`), qui compte aussi une
+ * protection éteinte : lui se demande s'il lui faut la grille du marché, ici on se demande si un
+ * zéro dans le tableau est une information. Une protection éteinte ne se pose pas, et ses zéros ne
+ * diraient rien.
+ */
+export function blockOrderKinds(
+  strategy: Pick<IExchangeStrategy, 'long' | 'short'> | undefined | null,
+): BlockOrderKinds {
+  const sides = [strategy?.long, strategy?.short];
+  const protections = sides.flatMap((side) =>
+    (side?.protective ?? []).filter((entry) => entry.enabled !== false),
+  );
+
+  return {
+    limitEntries: sides.some((side) =>
+      (side?.latent ?? []).some((entry) => entry.enabled !== false),
+    ),
+    stopLosses: protections.some((entry) => entry.tpsl === 'sl'),
+    takeProfits: protections.some((entry) => entry.tpsl === 'tp'),
+  };
+}
+
+const ENTRY_LABELS: Record<BacktestEntryKind, string> = {
+  signal: 'Signal entry',
+  latent: 'Limit entry',
+};
+
+const EXIT_LABELS: Record<BacktestExitReason, string> = {
+  signal: 'signal exit',
+  'stop-loss': 'stop-loss',
+  'take-profit': 'take-profit',
+};
+
+/**
+ * Comment une position est entrée et sortie, en une ligne : `Signal entry · stop-loss`,
+ * `Limit entry, 50% size · take-profit 50%, signal exit 50%`.
+ *
+ * Le rapport porte ces faits depuis les types partagés 0.38.0, et la liste des trades ne
+ * montrait que des dates et des prix : un trade refermé par son stop et un trade refermé
+ * par son signal s'y lisaient pareil. Les parts d'une sortie ne sont écrites que lorsqu'il
+ * y en a plusieurs — une sortie unique prend toujours tout.
+ *
+ * `by convention` quand la simulation a tranché sans savoir : une bougie qui touchait le
+ * stop et la cible, ou traversait deux latents (voir `backtestLimits`).
+ *
+ * `null` pour le cas courant — entrée sur signal, taille entière, sortie sur signal ou pas
+ * encore de sortie, rien de tranché par convention. Mesuré à 360 px le 2026-11-26 : la colonne
+ * du trade fait 112 px, « Signal entry · signal exit » y prenait deux lignes, **sur chaque
+ * trade** d'une stratégie à signaux seuls, pour répéter la même chose. La ligne ne paraît donc
+ * que lorsqu'elle distingue ce trade ; la liste dit que son absence vaut « sur signal ».
+ */
+export function positionHow(position: {
+  entryKind: BacktestEntryKind;
+  size: number;
+  exits: readonly BacktestExitLeg[];
+  decidedByConvention?: boolean;
+}): string | null {
+  const decided =
+    position.decidedByConvention ?? position.exits.some((leg) => leg.decidedByConvention);
+
+  const plain =
+    position.entryKind === 'signal' &&
+    position.size >= 1 &&
+    position.exits.every((leg) => leg.reason === 'signal') &&
+    position.exits.length <= 1 &&
+    !decided;
+  if (plain) return null;
+
+  const entry =
+    position.size < 1
+      ? `${ENTRY_LABELS[position.entryKind]}, ${shareOf(position.size)} size`
+      : ENTRY_LABELS[position.entryKind];
+
+  const legs =
+    position.exits.length === 1
+      ? EXIT_LABELS[position.exits[0]!.reason]
+      : position.exits
+          .map((leg) => `${EXIT_LABELS[leg.reason]} ${shareOf(leg.fraction)}`)
+          .join(', ');
+
+  return [entry, ...(legs ? [legs] : []), ...(decided ? ['by convention'] : [])].join(' · ');
+}
+
+/** `0.5` → `50%`, `0.333…` → `33%` : une part, pas une mesure — l'entier suffit. */
+function shareOf(fraction: number): string {
+  return `${Math.round(fraction * 100)}%`;
+}
+
+/**
+ * Ce que la simulation a compté et que les chiffres ne disent pas, à lire **avec** eux.
+ *
+ * Vide quand il n'y a rien à dire : une phrase « 0 trade decided by convention » sur chaque
+ * rapport ne ferait que du bruit, et le tableau porte déjà les comptes d'entrées et de
+ * sorties.
+ */
+export function simulationNotes(report: Pick<BacktestReport, 'total' | 'simulation'>): string[] {
+  const notes: string[] = [];
+  const decided = report.total.decidedByConvention;
+  if (decided > 0) {
+    notes.push(
+      `${decided} ${decided === 1 ? 'trade was' : 'trades were'} decided by convention: a candle ` +
+        'reached both a stop and a target, or crossed two limit orders, and the worst was ' +
+        'assumed first. Their result depends on that assumption.',
+    );
+  }
+  const blocked = report.simulation.blockedExits;
+  if (blocked > 0) {
+    notes.push(
+      `${blocked} ${blocked === 1 ? 'position was' : 'positions were'} held past an exit ` +
+        'signal by the exit behaviour, and closed later.',
+    );
+  }
+  return notes;
 }
 
 export function statsOf(report: BacktestReport, side: PositionSide): BacktestStats {
@@ -339,10 +517,11 @@ export interface EquityLine {
 /**
  * Les courbes à tracer.
  *
- * Le total quand il existe ; un côté en plus seulement quand les deux ont
- * travaillé, pour voir d'où vient le total sans doubler une courbe identique.
- * Sans total (long et short se chevauchent), chaque côté a sa courbe — et aucune
- * somme n'est dessinée, puisque le bot ne pourrait pas la réaliser.
+ * Le total, toujours ; un côté en plus seulement quand les deux ont travaillé,
+ * pour voir d'où vient le total sans doubler une courbe identique. Le total ne
+ * manque plus depuis les types partagés 0.38.0 : la simulation tient une
+ * position à la fois, comme le bot, et un long et un short ne se chevauchent
+ * plus.
  *
  * **L'achat-conservation est toujours tracé**, en dernier. « Ne rien faire » est
  * la référence à battre, et une courbe qui monte seule à l'écran se lit comme un
@@ -361,13 +540,9 @@ export function equityLines(report: BacktestReport, sides: readonly PositionSide
     points: report.equity.map((p) => ({ time: p.time, value: p.hold })),
   };
 
-  if (report.total === null) {
-    return [...(active.length > 0 ? active : sides).map(sideLine), hold];
-  }
-
   const total: EquityLine = {
     id: 'total',
-    points: report.equity.map((p) => ({ time: p.time, value: p.total ?? 0 })),
+    points: report.equity.map((p) => ({ time: p.time, value: p.total })),
   };
   return active.length > 1 ? [total, ...active.map(sideLine), hold] : [total, hold];
 }
