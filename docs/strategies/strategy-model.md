@@ -155,6 +155,10 @@ main. Le modèle doit donc distinguer deux états qui se ressemblent, et un test
 | règles **désactivées** (`enabled: false`) | non               | **non, jamais**               | oui     | oui         |
 | côté **absent**                           | non               | non                           | non     | non         |
 
+⚠️ La deuxième ligne change avec la décision du 2026-11-26, à réaliser : un côté dont le signal est retombé ne ferme
+plus que sur un changement d'avis survenu après l'ouverture. Voir
+[Le bot prioritaire, et la sortie sur un changement d'avis](#le-bot-prioritaire-et-la-sortie-sur-un-changement-davis).
+
 Et pour la stratégie entière :
 
 | contenu, règles désactivées des deux côtés | ce que c'est                                               | backtest                                 |
@@ -181,7 +185,9 @@ ordre limite qui n'est pas `reduceOnly` (`entry-orders-in-position.ts`, dans le 
 laissait les autres latents au carnet, qui la faisaient grandir ou la retournaient (`known-gaps.md`, « Une position
 ouverte par un latent laissait les autres latents au carnet »). Une garde n'y touche pas.
 
-- **Une stratégie qui peut entrer** (signaux ou latents) : l'approche reste permissive. On peut poser un ordre à la main
+- **Une stratégie qui peut entrer** (signaux ou latents) : l'approche reste permissive. ⚠️ **Remplacée le
+  2026-11-26 par « le bot prioritaire »**, voir
+  [la décision](#le-bot-prioritaire-et-la-sortie-sur-un-changement-davis) ; ce paragraphe décrit l'état d'aujourd'hui. On peut poser un ordre à la main
   sur sa paire, en sachant qu'il peut être annulé au passage suivant s'il ne correspond pas à la stratégie. **L'app le
   dit à la pose**, avec le délai du prochain passage.
 - **Une garde** (protections seules) : **à plat, elle ne touche à rien**. N'ayant aucune source d'entrée, elle n'agit
@@ -208,6 +214,113 @@ ouverte par un latent laissait les autres latents au carnet »). Une garde n'y t
 - **Marquer les ordres du bot par `cloid`**, pour qu'il ne touche que les siens, est **reporté** : c'est un chantier du
   gateway et du bot, avec deux points à mesurer d'abord. Voir `nest-trading-bot/docs/known-gaps.md`, « Order idempotency /
   duplicate protection ».
+
+---
+
+## Le bot prioritaire, et la sortie sur un changement d'avis
+
+Décidé le 2026-11-26, **à réaliser** (étape 3 bis de [l'ordre de réalisation](#lordre-de-réalisation)). Ce qui suit
+décrit la cible ; le bot fait encore ce que dit [Ce que « désactivé » veut dire](#ce-que--désactivé--veut-dire).
+
+### Ce que la simulation a montré
+
+`judgeExit` ferme une position dès que le côté qui décide ne dit plus « en position » (`!shouldBeActive`,
+`perp-decision.ts`). Les règles ferment donc **parce qu'elles n'ont pas d'avis**, y compris une position qu'elles n'ont
+jamais ouverte. Mesuré par la simulation de l'étape 3 : 65 trades sur 86 entrés par un latent sur BTC en 4 h, 69 sur 92
+sur ETH, refermés à la clôture de leur bougie. Rejoué sur les cas qu'un latent devait servir :
+
+- **un long latent sur spanB, avec la règle `close <= spanB`** : la mèche touche spanB et la bougie clôture au-dessus —
+  le rebond cherché — : la règle est fausse, la position est fermée à la clôture. La bougie clôture sous spanB — le
+  support a cédé — : la règle est vraie, la position est tenue. Le comportement est **inversé**, parce qu'une clôture ne
+  dit pas « touché puis rejeté ». Même inversion pour un short latent sur l'ema200 avec `close >= ema200` ;
+- **un latent loin du prix pour un flash crash, à côté de règles de tendance** : fermé à la clôture, puisque la tendance
+  n'est pas haussière pendant la chute ;
+- **un ordre manuel au marché** : même sort, au passage suivant.
+
+### La règle
+
+**Les règles d'un côté ferment une position quand elles changent d'avis après son ouverture** : un `EXIT` de leur
+timeline survenu après l'ouverture de la position. L'absence de signal n'est pas une sortie. Le reste ne change pas : un
+signal d'entrée de l'autre côté (s'il décide) ferme et retourne, les protections ferment, `exitBehavior` filtre la
+sortie sur signal.
+
+| position                                          | aujourd'hui                                                     | avec la règle                                                                                            |
+| ------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| ouverte par un signal                             | fermée au passage de « en position » à « hors position »        | **identique** : ce passage survient après l'ouverture                                                    |
+| ouverte par un latent, à la main, sur flash crash | fermée au passage suivant si le côté ne dit pas « en position » | tenue, gérée par ses protections ; fermée si les règles entrent puis sortent, ou si l'autre côté signale |
+| sortie manquée (bot arrêté, erreur, redémarrage)  | rattrapée : l'état vaut « hors position »                       | rattrapée : l'`EXIT` est daté après l'ouverture                                                          |
+
+C'est le principe de Freqtrade : sa colonne de sortie vaut `1` pour sortir et `0` pour « no action »
+(`strategy-customization.md`, relu en brut le 2026-11-26). Il s'en écarte sur un point, écrit dans
+`nest-trading-bot/docs/trading/professional-practices.md`, « Une position que les règles n'ont pas ouverte ».
+
+**Sans origine ni `cloid`, et sans appel d'API en marche normale** (décidé le 2026-11-26). La règle vaut pour toute
+position du marché, quelle que soit la façon dont elle a été ouverte. Il lui faut une seule référence : **le moment où
+le bot a vu la position pour la première fois**, retenu en mémoire, comme `entry-guard.ts` retient la dernière bougie
+décidée. C'est la précision utile : un `EXIT` n'est rendu qu'à la clôture d'une bougie, et le bot passe 3 à 4 fois par
+bougie (`pass-schedule.ts`).
+
+Sans référence, la règle refermerait une position toute neuve sur une sortie qui la précède. Pendant toute la bougie
+suivante, chaque passage voit encore l'`EXIT` de la dernière bougie close. Or, à plat après cette sortie, le bot pose
+ses latents, et l'un d'eux peut être rempli dans la même bougie : sans référence, le passage suivant le refermerait.
+
+**Au redémarrage**, la mémoire est vide : **une seule lecture des exécutions**, au premier passage, et seulement si une
+position est à juger. `readPositionCycle` (`position-cycle.ts`) en tire `startedAt`, reconstitué par continuité de
+`startPosition`, éprouvé sur 387 cycles réels. Un seul `userFills` vaut pour toutes les paires. Écartée : lire les
+exécutions à chaque passage où une position est tenue « hors position », jusqu'à 120 de poids par lecture
+(`userFills` : 20, plus 1 par tranche de 20 exécutions rendues, sur 1200 par minute ; `rate-limits-and-user-limits.md`,
+relu en brut le 2026-11-26) pour une précision que la mémoire donne déjà.
+
+### Le bot est prioritaire sur le manuel
+
+**Une paire activée appartient au bot.** Le bot gère toute position de son marché comme la sienne : il remplace ses SL
+et TP par ses protections (confirmé le 2026-11-26) et la ferme selon la règle ci-dessus. Trader à la main sur une telle
+paire n'est pas un usage à servir. C'est la position de Freqtrade, relue en brut le 2026-11-26 : dans la section
+Hyperliquid de `exchanges.md`, il suppose « owning » le compte et recommande d'éviter le trading manuel sur le même
+compte pendant que le bot tourne ; une entrée manuelle passe par le bot (`/forcelong`, étiquetée `force_entry`), et un
+stop annulé à la main est recréé (`stoploss.md`).
+
+L'approche permissive du 2026-11-23 (voir [Les ordres manuels sur une paire du bot](#ce-que--désactivé--veut-dire)) est
+donc remplacée. **Dans l'app** (décidé le 2026-11-26) :
+
+- **ouvrir une position, ou poser un ordre qui n'est pas `reduceOnly`**, sur une paire activée reste permis, mais
+  demande une **confirmation explicite** avant l'envoi. Elle dit ce que le bot en fera : il la gérera comme la sienne,
+  remplacera ses SL et TP par ses protections, et ne la fermera que sur un changement d'avis de ses règles, un signal de
+  l'autre côté ou une protection. Elle peut donc rester ouverte longtemps ;
+- **réduire ou fermer reste libre**, sans confirmation : c'est le geste d'urgence quand le bot est arrêté ou en panne ;
+- **pas de refus strict** : il retirerait un geste utile sans rendre le bot plus robuste.
+
+### Ce qui reste à trancher à la réalisation
+
+- ⚠️ **quand la lecture du redémarrage échoue** (exécutions indisponibles, début de cycle hors des 2000 dernières, chaîne
+  rompue, nommés par `CycleDegradation`) : proposition, la position est réputée vue au démarrage, avec un avertissement
+  qui nomme la paire. Seul un `EXIT` survenu pendant l'arrêt n'est alors pas jugé, et la position garde ses protections :
+  c'est le pendant de la règle d'entrée au redémarrage, « au pire une entrée perdue » ;
+- **les stratégies codées en dur** n'ont pas de timeline datée, seulement l'état du passage : proposition, elles gardent
+  la règle d'aujourd'hui ;
+- **la comparaison des temps** : un `EXIT` est daté du début de sa bougie (`TimelineSignal.time`) et rendu à sa clôture ;
+  c'est la clôture qui se compare à la référence. Les cas à tester : un latent rempli pendant la bougie qui suit un
+  `EXIT` (tenu), et rempli juste avant la clôture d'un `EXIT` (vu après elle : tenu aussi, par excès de prudence — la
+  position garde ses protections, et le prochain cycle des règles la ferme) ;
+- ⚠️ **deux lectures de l'heure d'ouverture coexistent** : `getHistoricalEntryTimestamp` (`hl-protection.service.ts`)
+  prend la dernière exécution dont `dir` contient « open », et se replie sur `Date.now()` si les exécutions manquent.
+  La lecture du redémarrage passe par `readPositionCycle`, pas par celle-là ;
+- **la simulation** connaît l'heure d'entrée de chaque position (`block-simulation.ts`) : elle appelle la même décision,
+  avec la même heure.
+
+### Les limites qui restent, et ce qui a été écarté
+
+- **Une seule position nette par marché.** Un latent long de flash crash est refermé si l'autre côté signale une entrée
+  short pendant la chute. C'est une contradiction d'intentions, pas un défaut : seule une stratégie qui ne prend que des
+  longs, ou un **sous-compte par stratégie** (la recommandation de Freqtrade, « one subaccount per bot »), sépare deux
+  intentions contraires sur un même marché ;
+- **écartée tant qu'aucun cas réel ne l'exige : une politique de sortie par origine** (un latent « géré par ses
+  protections seules »), l'équivalent de `custom_exit` qui lit `enter_tag` chez Freqtrade. Elle exigerait de marquer
+  les ordres par `cloid`, ajouterait du modèle et de l'interface, et rendrait le comportement moins prévisible. ⚠️
+  TradingView rattache une sortie à une entrée (`strategy.exit(from_entry=...)`) : écrit de mémoire, sa page n'a pas pu
+  être relue en brut (générée en JavaScript) ;
+- **le `cloid` reste utile ailleurs** : pour que le bot cesse d'annuler les ordres manuels au carnet. Ça ne concerne pas
+  la sortie.
 
 ---
 
@@ -352,6 +465,8 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
    distinguer « règles désactivées » de « plus de signal » ; qu'une garde ne purge rien à plat. Côté app, prévenir à la
    pose d'un ordre manuel sur une paire du bot.
 3. **Le backtest du bloc** : latents limite et protections.
+   - **3 bis — le bot prioritaire et la sortie sur un changement d'avis** (décidé le 2026-11-26, voir
+     [la décision](#le-bot-prioritaire-et-la-sortie-sur-un-changement-davis)) : avant le builder, qui la montrera.
 4. **Le builder** : éditer le bloc complet, côté par côté. Les protections se règlent aujourd'hui dans la modale de Bot
    Strategies ; ses composants se réutilisent plutôt qu'ils ne se dupliquent.
 5. **La bibliothèque sur le compte** (le module `strategies` de `nest-mongo-user` et sa synchronisation), puis le rôle
@@ -370,6 +485,7 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`.
 | 1 — le modèle                | **fait** : types, validation par côté (`LEGACY_STRATEGY_SHAPE`, `UNKNOWN_EXIT_BEHAVIOR`, `INVALID_SIDE_SIGNALS`, `SIGNALS_ON_CODED_STRATEGY`, `NOTHING_CAN_ACT`, `RETIRED_LATENT_SIDE`, `UNSUPPORTED_LATENT_ORDER_TYPE`), `migrateLegacyPair`. Le bot lit la forme par côté ; l'app l'écrit et fait migrer                                                                                                                      |
 | 2 — le bot tient la promesse | **fait** : latents à déclencheur refusés ; « règles désactivées » ne fait plus sortir (`decidingSides`, éprouvé sur le faux gateway) ; une garde ne touche à rien à plat ; une position prend les protections de **son** côté ; le placement respecte le drapeau `enabled` d'une protection, que l'app montre et rend éditable ; l'app prévient à la pose d'un ordre manuel, avec l'heure du prochain passage servie par le bot |
 | 3 — le backtest du bloc      | **fait** : `POST /analysis` reçoit le bloc entier (`strategy`) et le bot le rejoue avec les fonctions du réel (latents limite en maker sur traversée stricte, stops et cibles en taker, le pire d'abord dans une bougie, une position à la fois) ; en position, il annule les ordres limite non `reduceOnly`. L'app envoie le bloc, dessine les positions simulées, et backtest une paire depuis Bot Strategies                 |
+| 3 bis — la sortie            | **décidé, à réaliser** : les règles ne ferment plus que sur un changement d'avis après l'ouverture ; l'app demande une confirmation avant d'ouvrir à la main sur une paire activée                                                                                                                                                                                                                                              |
 | 4 à 6                        | à faire                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et
@@ -377,7 +493,8 @@ Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `n
 section « Backtester une paire du bot ». Deux constats en sont sortis, qui regardent le **réel** et non le backtest :
 
 - **un latent sur un côté qui décide est refermé à sa propre clôture** quand le signal de ce côté n'est pas actif — la
-  sortie sur signal suit l'absence de signal. Mesuré par la simulation : 65 trades sur 86 entrés par un latent sur BTC
+  sortie sur signal suit l'absence de signal. **Tranché le 2026-11-26** :
+  [la sortie sur un changement d'avis](#le-bot-prioritaire-et-la-sortie-sur-un-changement-davis). Mesuré par la simulation : 65 trades sur 86 entrés par un latent sur BTC
   en 4 h, 69 sur 92 sur ETH. Un latent ne tient donc que sur un côté aux règles éteintes, ou avec un `exitBehavior` qui
   retient la sortie ;
 - ⚠️ **le `TIGHTEN_ONLY` d'une protection se lit dans le code sans avoir été éprouvé** : la simulation reproduit la
