@@ -206,7 +206,7 @@ npm run verify            # typecheck, lint, format, tests, build — s'arrête 
 ```
 
 `verify` est le contrôle à lancer avant de proposer un commit. Les avertissements de budget de
-style au build (`protective-modal`, `watchlist-detail`) ne le font pas échouer.
+style au build (`protection-list-editor`, `watchlist-detail`) ne le font pas échouer.
 
 **Le build est le seul contrôle qui type-vérifie les gabarits.** `tsc -p tsconfig.app.json`
 ne les lit pas : un changement de type qui passe `typecheck`, `lint` et les tests peut encore

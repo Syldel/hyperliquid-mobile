@@ -15,6 +15,7 @@ import {
   withBlockRules,
   type StrategyDocument,
 } from '../../models/strategy-document.model';
+import { protectiveEntryGroup } from '../../../bot-strategies/components/protection-list-editor/protection-list.form';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
 import { StrategyBuilderModalComponent } from './strategy-builder-modal.component';
 
@@ -80,6 +81,7 @@ describe('StrategyBuilderModalComponent save flow', () => {
           provide: BotService,
           useValue: {
             ruleBuilderGrammar: signal(null),
+            distanceUnits: () => [],
             indicators: signal([]),
             getExchangeFormMetadata: () => of({}),
             validateStrategy: (strategy: IExchangeStrategy) => {
@@ -143,6 +145,36 @@ describe('StrategyBuilderModalComponent save flow', () => {
     // Forme par côté (0.36.0) : les règles deviennent les signaux, activés.
     expect(validated[0].long).toEqual({ signals: { enabled: true, entry: filledGroup } });
     expect(validated[0].exitBehavior).toBe('STRATEGY_SIGNAL');
+  });
+
+  // Étape 4b : les protections éditées ici font partie du bloc rangé et jugé par le bot.
+  it('saves and sends the protections edited in the builder', async () => {
+    mount({ long: { entry: filledGroup } });
+
+    component.protections.controls.long.push(
+      protectiveEntryGroup({ tpsl: 'sl', sizePercent: 100 }),
+    );
+    component.onProtectionsChanged('long');
+    await component.save();
+
+    expect(saved[0]?.block.long?.protective).toHaveLength(1);
+    expect(validated[0]?.long?.protective?.[0]).toMatchObject({ tpsl: 'sl', sizePercent: 100 });
+  });
+
+  // Une valeur hors bornes ne décrit aucun ordre : ni rangée, ni envoyée, et dite.
+  it('saves nothing while a protection is invalid, and says why', async () => {
+    mount({ long: { entry: filledGroup } });
+
+    component.protections.controls.long.push(
+      protectiveEntryGroup({ tpsl: 'sl', sizePercent: 250 }),
+    );
+    component.onProtectionsChanged('long');
+    await component.save();
+
+    expect(saved).toEqual([]);
+    expect(validated).toEqual([]);
+    expect(toastCtrl.messages.at(-1)).toContain('fix the protections');
+    expect(modalCtrl.dismissed).toEqual([]);
   });
 
   it('keeps the modal open and surfaces the issues when the bot disagrees', async () => {

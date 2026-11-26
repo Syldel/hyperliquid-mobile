@@ -28,6 +28,7 @@ import {
   ModalController,
   ToastController,
 } from '@ionic/angular/standalone';
+import { FormGroup } from '@angular/forms';
 import { BotService } from '@services/bot.service';
 import type {
   ExitBehaviorMeta,
@@ -38,6 +39,12 @@ import type {
 import { addIcons } from 'ionicons';
 import { arrowBackOutline, arrowUndoOutline, chevronForwardOutline } from 'ionicons/icons';
 import { firstValueFrom } from 'rxjs';
+import { ProtectionListEditorComponent } from '../../../bot-strategies/components/protection-list-editor/protection-list-editor.component';
+import {
+  protectionList,
+  protectionListValue,
+  type ProtectionList,
+} from '../../../bot-strategies/components/protection-list-editor/protection-list.form';
 import { signalExitOf } from '../../../open-orders/open-form/bot-pair-notice.util';
 import { locateIssue } from '../../domain/strategy-issues.util';
 import { createLogicalGroup } from '../../domain/strategy-node.factory';
@@ -94,6 +101,7 @@ interface SideSection {
     IonSelectOption,
     IonToggle,
     RuleTreeComponent,
+    ProtectionListEditorComponent,
   ],
   templateUrl: './strategy-builder-modal.component.html',
   styleUrls: ['./strategy-builder-modal.component.scss'],
@@ -152,6 +160,16 @@ export class StrategyBuilderModalComponent implements OnInit {
     () => new Set(implicitExitBranchIds(this.store.rules(), this.branches())),
   );
 
+  /**
+   * Les protections de chaque côté, éditées par le composant de la modale Protective (étape 4b).
+   * Le formulaire juge les champs ; le store reçoit les protections qu'il décrit à chaque
+   * changement (`onProtectionsChanged`), et c'est lui qui compose le bloc.
+   */
+  protections = new FormGroup<Record<StrategySideKey, ProtectionList>>({
+    long: protectionList([]),
+    short: protectionList([]),
+  });
+
   constructor() {
     addIcons({ arrowBackOutline, arrowUndoOutline, chevronForwardOutline });
   }
@@ -159,6 +177,10 @@ export class StrategyBuilderModalComponent implements OnInit {
   ngOnInit(): void {
     const document = this.initialDocument();
     if (document) this.store.open(document);
+    this.protections = new FormGroup({
+      long: protectionList(document?.block.long?.protective ?? []),
+      short: protectionList(document?.block.short?.protective ?? []),
+    });
 
     this.bot.getExchangeFormMetadata().subscribe({
       next: (meta) => {
@@ -191,6 +213,10 @@ export class StrategyBuilderModalComponent implements OnInit {
 
   hasImplicitExit(branch: StrategyBranch): boolean {
     return this.implicitExitBranches().has(branch.id);
+  }
+
+  onProtectionsChanged(side: StrategySideKey): void {
+    this.store.setProtections(side, protectionListValue(this.protections.controls[side]));
   }
 
   /** Le côté porte-t-il des règles ? Sans elles, son interrupteur n'aurait aucun effet. */
@@ -228,6 +254,15 @@ export class StrategyBuilderModalComponent implements OnInit {
   async save(): Promise<void> {
     const document = this.store.toDocument();
     if (!document || !this.store.canSave()) return;
+
+    // Une protection invalide ne s'enregistre pas, même en brouillon : ses valeurs (une distance
+    // vide, une somme au-delà de 100 %) ne décrivent aucun ordre, et le bloc les porterait telles
+    // quelles. Les champs fautifs se montrent, plutôt qu'un bouton grisé sans raison.
+    if (this.protections.invalid) {
+      this.protections.markAllAsTouched();
+      await this.toast('Not saved — fix the protections marked below.', 'danger');
+      return;
+    }
 
     this.saving.set(true);
     this.store.noteSaveAttempt();

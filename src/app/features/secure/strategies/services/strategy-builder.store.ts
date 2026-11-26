@@ -2,6 +2,7 @@ import { computed, Injectable, signal } from '@angular/core';
 import type {
   ExitBehavior,
   LogicalGroup,
+  ProtectiveOrderEntry,
   PublicStrategyValidationIssue,
   RuleNode,
   StrategyRules,
@@ -28,6 +29,7 @@ import {
   removeAtPath,
   replaceAtPath,
 } from '../domain/strategy-tree.ops';
+import { withSideProtections } from '../../bot-strategies/domain/strategy-sides.util';
 import {
   blockCanAct,
   DEFAULT_EXIT_BEHAVIOR,
@@ -47,7 +49,8 @@ import {
  * l'interrupteur de chaque côté et le comportement de sortie. L'arbre se garde
  * à part, sous la forme `StrategyRules` que toutes les opérations et tous les
  * chemins (`rules.long.entry…`) connaissent ; le bloc se recompose à la
- * lecture (`block`), latents et protections du document reconduits tels quels.
+ * lecture (`block`), avec les protections éditées (`setProtections`, étape 4b) et
+ * les latents du document reconduits tels quels.
  *
  * Fourni **par modale** (`providers: [StrategyBuilderStore]`), pas en racine :
  * deux éditions simultanées ne doivent pas partager un brouillon.
@@ -69,6 +72,14 @@ export class StrategyBuilderStore {
    */
   private readonly _active = signal<Record<StrategySideKey, boolean>>({ long: true, short: true });
   private readonly _exitBehavior = signal<ExitBehavior>(DEFAULT_EXIT_BEHAVIOR);
+  /**
+   * Les protections de chaque côté, telles que l'éditeur de la modale les rend. `undefined` : ce
+   * côté n'en a jamais porté, et n'en écrira pas. Hors de l'historique d'annulation, comme les
+   * interrupteurs : leur formulaire a sa propre édition.
+   */
+  private readonly _protections = signal<
+    Record<StrategySideKey, ProtectiveOrderEntry[] | undefined>
+  >({ long: undefined, short: undefined });
   /** Sous-arbres modifiés pendant CETTE session — voir `partitionStrategyIssues`. */
   private readonly _editedPaths = signal<string[]>([]);
   private readonly _history = signal<{ rules: StrategyRules; editedPaths: string[] }[]>([]);
@@ -106,16 +117,21 @@ export class StrategyBuilderStore {
 
   /**
    * Le bloc tel qu'il serait enregistré : règles élaguées, interrupteurs, comportement de sortie,
-   * et les latents et protections du document reconduits. C'est lui que le bot valide et que les
-   * notes de sortie décrivent — pas l'arbre à l'écran.
+   * protections éditées, et les latents du document reconduits. C'est lui que le bot valide et que
+   * les notes de sortie décrivent — pas l'arbre à l'écran.
    */
-  readonly block = computed<StrategyBlock>(() =>
-    withBlockRules(
+  readonly block = computed<StrategyBlock>(() => {
+    const withRules = withBlockRules(
       { ...(this._document()?.block ?? {}), exitBehavior: this._exitBehavior() },
       pruneEmptyRuleBranches(this._rules()),
       this._active(),
-    ),
-  );
+    );
+    const protections = this._protections();
+    return (['long', 'short'] as const).reduce(
+      (block, side) => withSideProtections(block, side, protections[side]),
+      withRules,
+    );
+  });
   readonly editedPaths = this._editedPaths.asReadonly();
   readonly focusedPath = this._focusedPath.asReadonly();
   readonly canUndo = computed(() => this._history().length > 0);
@@ -252,6 +268,10 @@ export class StrategyBuilderStore {
       short: document.block.short?.signals?.enabled ?? true,
     });
     this._exitBehavior.set(document.block.exitBehavior);
+    this._protections.set({
+      long: document.block.long?.protective,
+      short: document.block.short?.protective,
+    });
     this._editedPaths.set([]);
     this._history.set([]);
     this._focusedPath.set(null);
@@ -274,6 +294,19 @@ export class StrategyBuilderStore {
 
   setExitBehavior(exitBehavior: ExitBehavior): void {
     this._exitBehavior.set(exitBehavior);
+  }
+
+  /**
+   * Les protections d'un côté. Une liste vide s'écrit vide quand le côté en portait déjà — le bot
+   * retire alors les SL et TP qu'il a posés —, et ne crée pas de bloc sur un côté qui n'en avait
+   * pas : la même règle que la modale Protective (`withSideProtections`).
+   */
+  setProtections(side: StrategySideKey, entries: ProtectiveOrderEntry[]): void {
+    const hadBlock = this._document()?.block[side]?.protective !== undefined;
+    this._protections.update((current) => ({
+      ...current,
+      [side]: entries.length > 0 || hadBlock ? entries : undefined,
+    }));
   }
 
   /** Crée ou remplace une branche entière (`rules.long.entry`, `rules.short.exit`...). */

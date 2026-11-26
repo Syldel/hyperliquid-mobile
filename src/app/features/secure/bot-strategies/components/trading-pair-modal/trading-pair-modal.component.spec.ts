@@ -777,9 +777,39 @@ describe('TradingPairModalComponent — what saving writes', () => {
       expect(pair.strategy?.exitBehavior).toBe('NEVER');
     });
 
-    // La paire possède encore ses latents et protections jusqu'à l'étape 4d : un document qui en
-    // porterait d'autres ne les remplace pas en silence.
-    it('keeps the protections of the edited pair over those of the document', async () => {
+    // Depuis l'étape 4b, le builder édite les protections : il doit s'ouvrir sur celles de la
+    // paire, sans quoi il rendrait — et ferait écrire — celles d'un autre document.
+    it('opens the builder on the latents and protections of the pair', async () => {
+      mount(sidedPair());
+      const seen = builderReturning(null);
+
+      await component.editRules();
+
+      expect(seen.opened?.block.long?.latent).toEqual([LATENT]);
+      expect(seen.opened?.block.long?.protective).toEqual([STOP]);
+      expect(seen.opened?.block.short?.protective).toEqual([
+        { ...STOP, distance: { unit: 'ATR', value: 3 } },
+      ]);
+    });
+
+    it('opens the builder on the pair protections even after picking another document', async () => {
+      mount(sidedPair());
+      component.ruleDocument.set(
+        libraryDocument({
+          exitBehavior: 'NEVER',
+          long: { signals: { enabled: true, entry: ABOVE_100 }, protective: [] },
+        }),
+      );
+      const seen = builderReturning(null);
+
+      await component.editRules();
+
+      expect(seen.opened?.block.long?.protective).toEqual([STOP]);
+    });
+
+    // Ce que le builder rend fait foi : il s'est ouvert sur les protections de la paire, et
+    // l'utilisateur vient de les éditer.
+    it('takes the protections the builder returns', async () => {
       mount(sidedPair());
       builderReturning(
         libraryDocument({
@@ -791,20 +821,38 @@ describe('TradingPairModalComponent — what saving writes', () => {
       await component.editRules();
       const pair = await saved();
 
+      expect(pair.strategy?.long?.protective).toEqual([]);
+      expect(pair.strategy?.short).toBeUndefined();
+    });
+
+    // Un document choisi dans la bibliothèque, lui, ne remplace pas en silence les SL et TP de la
+    // paire : la modale Protective reste leur éditeur jusqu'à l'étape 4d.
+    it('keeps the pair protections over those of a document picked without the builder', async () => {
+      mount(sidedPair());
+      component.ruleDocument.set(
+        libraryDocument({
+          exitBehavior: 'EXIT_ON_PROFIT_ONLY',
+          long: { signals: { enabled: true, entry: ABOVE_100 }, protective: [] },
+        }),
+      );
+
+      const pair = await saved();
+
       expect(pair.strategy?.long?.protective).toEqual([STOP]);
     });
 
-    // La garde sans règles : la paire porte ses protections, elle agit sans aucune règle.
-    it('saves a guard with no rule at all when the pair carries protections', async () => {
+    // La garde sans règles : elle agit par ses protections seules.
+    it('saves a guard with no rule at all, protected by what the builder returns', async () => {
       mount(sidedPair());
-      builderReturning(libraryDocument({ exitBehavior: 'EXIT_ON_PROFIT_ONLY' }));
+      builderReturning(
+        libraryDocument({ exitBehavior: 'EXIT_ON_PROFIT_ONLY', long: { protective: [STOP] } }),
+      );
 
       await component.editRules();
 
       expect(component.isValid()).toBe(true);
       const pair = await saved();
-      expect(pair.strategy?.long).toEqual({ latent: [LATENT], protective: [STOP] });
-      expect(pair.strategy?.long?.signals).toBeUndefined();
+      expect(pair.strategy?.long).toEqual({ protective: [STOP] });
     });
 
     // `NOTHING_CAN_ACT`, dit avant le bot : rien n'ouvre ni ne protège.

@@ -457,13 +457,22 @@ export class TradingPairModalComponent implements OnInit {
   });
 
   /**
-   * D'où viennent les latents et protections de la paire enregistrée : la paire
-   * éditée, qui les possède (la modale Protective les règle) ; à la création, le
-   * document choisi, qui peut en porter depuis le schéma 2.
+   * D'où viennent les latents et protections de la paire enregistrée.
+   *
+   * - **Du document rendu par le builder** (`sidesFromBuilder`) : depuis l'étape 4b il les montre
+   *   et les édite, et il s'est ouvert sur ceux de la paire (`editRules`). Ce qu'il rend fait foi.
+   * - Sinon, de **la paire éditée**, qui les possède (la modale Protective les règle) : un document
+   *   choisi dans la bibliothèque ne remplace pas en silence les SL et TP d'une paire.
+   * - À la création, du document choisi, qui peut en porter depuis le schéma 2.
    */
   private carriedSides(): StrategyDocument['block'] | IExchangeStrategy | undefined {
-    return this.editPair()?.strategy ?? this.ruleDocument()?.block;
+    const document = this.ruleDocument();
+    if (this.sidesFromBuilder() && document) return document.block;
+    return this.editPair()?.strategy ?? document?.block;
   }
+
+  /** Le document courant est-il revenu du builder, latents et protections compris ? */
+  private readonly sidesFromBuilder = signal(false);
 
   // ------------------------------------------------------------------
   //  Form
@@ -861,6 +870,7 @@ export class TradingPairModalComponent implements OnInit {
     if (!document) return;
 
     this.adoptDocument(document);
+    this.sidesFromBuilder.set(false);
   }
 
   /**
@@ -877,15 +887,23 @@ export class TradingPairModalComponent implements OnInit {
     const base =
       this.ruleDocument() ??
       toStrategyDocument({ name: this.draftRuleName(), ...emptyBlock() }, generateStrategyId());
-    // Le builder s'ouvre sur ce que le formulaire montre : un interrupteur basculé ou un
-    // comportement de sortie changé ici ne doit pas revenir à celui du document.
+    // Le builder s'ouvre sur ce que la paire enregistrerait : les interrupteurs et le comportement
+    // de sortie du formulaire, et les latents et protections qu'elle reconduirait. Il les édite
+    // depuis l'étape 4b : s'ouvrir sur ceux d'un document choisi lui ferait rendre — et donc
+    // écrire — des protections qui ne sont pas celles de la paire.
     const { exitBehavior, longActive, shortActive } = this.form.getRawValue();
+    const carried = this.carriedSides();
     const current: StrategyDocument = {
       ...base,
-      block: withBlockRules({ ...base.block, exitBehavior }, documentRules(base), {
-        long: longActive,
-        short: shortActive,
-      }),
+      block: withBlockRules(
+        {
+          exitBehavior,
+          ...(carried?.long ? { long: carried.long } : {}),
+          ...(carried?.short ? { short: carried.short } : {}),
+        },
+        documentRules(base),
+        { long: longActive, short: shortActive },
+      ),
     };
 
     const modal = await this.modalCtrl.create({
@@ -903,6 +921,7 @@ export class TradingPairModalComponent implements OnInit {
     if (role !== 'confirm' || !data) return;
 
     this.adoptDocument(data);
+    this.sidesFromBuilder.set(true);
   }
 
   /**

@@ -1,5 +1,10 @@
 import { TestBed } from '@angular/core/testing';
-import type { LogicalGroup, RuleNode, StrategyRules } from '@syldel/trading-shared-types';
+import type {
+  LogicalGroup,
+  ProtectiveOrderEntry,
+  RuleNode,
+  StrategyRules,
+} from '@syldel/trading-shared-types';
 import {
   createComparison,
   createConstant,
@@ -580,6 +585,61 @@ describe('StrategyBuilderStore - local verdict', () => {
       store.setSideActive('short', false);
 
       expect(store.canAttach()).toBe(false);
+    });
+  });
+
+  describe('protections (step 4b)', () => {
+    const STOP = { tpsl: 'sl', sizePercent: 100 } as unknown as ProtectiveOrderEntry;
+
+    it('opens on the protections the document stores, and saves them back', () => {
+      store.open({
+        ...document({ long: { entry: filledEntry } }),
+        block: {
+          exitBehavior: 'NEVER',
+          long: { signals: { enabled: true, entry: filledEntry }, protective: [STOP] },
+        },
+      });
+
+      expect(store.toDocument()!.block.long?.protective).toEqual([STOP]);
+    });
+
+    it('writes the protections set during the session', () => {
+      store.open(document({ long: { entry: filledEntry } }));
+
+      store.setProtections('short', [STOP]);
+
+      expect(store.toDocument()!.block.short).toEqual({ protective: [STOP] });
+    });
+
+    // Un bloc vide n'est pas neutre pour le bot : il retire les SL et TP posés. Il ne s'écrit donc
+    // que sur un côté qui en portait.
+    it('writes no block for a side that never had protections', () => {
+      store.open(document({ long: { entry: filledEntry } }));
+
+      store.setProtections('long', []);
+
+      expect('protective' in store.toDocument()!.block.long!).toBe(false);
+    });
+
+    it('writes an emptied list for a side that had protections', () => {
+      store.open({
+        ...document(),
+        block: { exitBehavior: 'NEVER', long: { protective: [STOP] } },
+      });
+
+      store.setProtections('long', []);
+
+      expect(store.toDocument()!.block.long).toEqual({ protective: [] });
+    });
+
+    // La garde : sans aucune règle, une protection active suffit à agir.
+    it('can be attached with protections alone', () => {
+      store.open(document());
+      expect(store.canAttach()).toBe(false);
+
+      store.setProtections('long', [STOP]);
+
+      expect(store.canAttach()).toBe(true);
     });
   });
 });

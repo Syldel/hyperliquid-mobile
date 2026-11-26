@@ -1,7 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ModalController } from '@ionic/angular/standalone';
 import type { TradingPair } from '@models/user.interface';
 import type { PriceAnchor, ProtectiveOrderEntry, RuleNode } from '@syldel/trading-shared-types';
+import { ProtectionListEditorComponent } from '../protection-list-editor/protection-list-editor.component';
 import { ProtectiveModalComponent, type ProtectiveModalResult } from './protective-modal.component';
 
 /**
@@ -72,6 +74,19 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
     fixture.detectChanges();
   }
 
+  /**
+   * La liste du côté affiché, telle que la modale la rend : depuis l'étape 4b, ses cartes et ses
+   * sommes vivent dans `ProtectionListEditorComponent`. Un rendu seulement quand le côté a changé,
+   * pour que la nouvelle liste lui soit parvenue : en rendre un à chaque appel, après un `setValue`
+   * qui ne notifie rien, ferait vérifier une vue qu'Angular n'a pas rafraîchie (NG0100).
+   */
+  function editor(): ProtectionListEditorComponent {
+    const find = (): ProtectionListEditorComponent =>
+      fixture.debugElement.query(By.directive(ProtectionListEditorComponent)).componentInstance;
+    if (find().side() !== component.side()) fixture.detectChanges();
+    return find();
+  }
+
   /** La paire telle qu'elle partirait vers le compte utilisateur. */
   function saved(): TradingPair {
     component.save();
@@ -96,7 +111,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
   it('keeps the anchor while the multiplier is edited', () => {
     mount(pairWith([HAND_TUNED]));
 
-    component.entryGroup(0).controls.distanceValue.setValue('3.5');
+    editor().entryGroup(0).controls.distanceValue.setValue('3.5');
 
     expect(savedEntries()[0].anchor).toEqual({
       source: 'EXPRESSION',
@@ -108,7 +123,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
   it('keeps the condition the bot evaluates before placing the protection', () => {
     mount(pairWith([HAND_TUNED]));
 
-    component.entryGroup(0).controls.sizePercent.setValue(45);
+    editor().entryGroup(0).controls.sizePercent.setValue(45);
 
     expect(savedEntries()[0].condition).toEqual(ENTRY_CONDITION);
   });
@@ -133,8 +148,8 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
     it('saves an entry switched off as disabled, and one switched back on as enabled', () => {
       mount(pairWith([{ ...HAND_TUNED, enabled: false }, HAND_TUNED]));
 
-      component.entryGroup(0).controls.enabled.setValue(true);
-      component.entryGroup(1).controls.enabled.setValue(false);
+      editor().entryGroup(0).controls.enabled.setValue(true);
+      editor().entryGroup(1).controls.enabled.setValue(false);
 
       const [first, second] = savedEntries();
       expect(first.enabled).toBe(true);
@@ -151,13 +166,13 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
         ]),
       );
 
-      expect(component.slSum()).toBe(80);
+      expect(editor().slSum()).toBe(80);
       expect(component.entries.valid).toBe(true);
 
-      component.entryGroup(1).controls.enabled.setValue(true);
-      component.onEntriesChanged();
+      editor().entryGroup(1).controls.enabled.setValue(true);
+      editor().onEntriesChanged();
 
-      expect(component.slSum()).toBe(140);
+      expect(editor().slSum()).toBe(140);
       expect(component.entries.errors?.['slSumExceeds100']).toBeTruthy();
     });
   });
@@ -176,7 +191,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
       mount(pairWith([HAND_TUNED], [SHORT_STOP]));
 
       expect(component.side()).toBe('long');
-      component.entryGroup(0).controls.sizePercent.setValue(45);
+      editor().entryGroup(0).controls.sizePercent.setValue(45);
 
       expect(saved().strategy?.long?.protective?.[0].sizePercent).toBe(45);
       expect(saved().strategy?.short?.protective).toEqual([SHORT_STOP]);
@@ -186,7 +201,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
       mount(pairWith([HAND_TUNED], [SHORT_STOP]));
 
       component.selectSide('short');
-      component.entryGroup(0).controls.sizePercent.setValue(30);
+      editor().entryGroup(0).controls.sizePercent.setValue(30);
 
       expect(saved().strategy?.short?.protective?.[0].sizePercent).toBe(30);
       expect(saved().strategy?.long?.protective).toEqual([HAND_TUNED]);
@@ -197,11 +212,11 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
     it('places a stop above its anchor and a take-profit below it on the short side', () => {
       mount(pairWith([HAND_TUNED], [SHORT_STOP, { ...SHORT_STOP, tpsl: 'tp' }]));
 
-      expect(component.isAbove(0)).toBe(false); // le SL du côté long
+      expect(editor().isAbove(0)).toBe(false); // le SL du côté long
       component.selectSide('short');
 
-      expect(component.isAbove(0)).toBe(true);
-      expect(component.isAbove(1)).toBe(false);
+      expect(editor().isAbove(0)).toBe(true);
+      expect(editor().isAbove(1)).toBe(false);
     });
 
     // Ne pas s'ouvrir sur une liste vide quand seul le short est réglé.
@@ -225,7 +240,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
       mount(pairWith([HAND_TUNED], [SHORT_STOP]));
 
       component.selectSide('short');
-      component.removeEntry(0);
+      editor().removeEntry(0);
 
       expect(saved().strategy?.short?.protective).toEqual([]);
     });
@@ -234,7 +249,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
       mount(pairWith([HAND_TUNED], [SHORT_STOP]));
 
       component.selectSide('short');
-      component.entryGroup(0).controls.sizePercent.setValue(250);
+      editor().entryGroup(0).controls.sizePercent.setValue(250);
       component.selectSide('long');
       component.save();
 
@@ -282,7 +297,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
     };
     mount(pairWith([HAND_TUNED, other]));
 
-    component.removeEntry(0);
+    editor().removeEntry(0);
 
     expect(savedEntries()).toEqual([other]);
   });
@@ -319,7 +334,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
   it('writes a number for what a number input hands back as a string', () => {
     mount(pairWith([HAND_TUNED]));
 
-    component.entryGroup(0).controls.sizePercent.setValue('40');
+    editor().entryGroup(0).controls.sizePercent.setValue('40');
 
     expect(savedEntries()[0].sizePercent).toBe(40);
   });
@@ -327,7 +342,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
   it('refuses to save an emptied multiplier rather than writing a broken entry', () => {
     mount(pairWith([HAND_TUNED]));
 
-    component.entryGroup(0).controls.distanceValue.setValue('');
+    editor().entryGroup(0).controls.distanceValue.setValue('');
     component.save();
 
     expect(modalCtrl.dismissed).toHaveLength(0);
@@ -338,7 +353,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
     // ne se détecte pas comme un champ vide.
     mount(pairWith([HAND_TUNED]));
 
-    component.entryGroup(0).controls.sizePercent.setValue(250);
+    editor().entryGroup(0).controls.sizePercent.setValue(250);
     component.save();
 
     expect(modalCtrl.dismissed).toHaveLength(0);
@@ -362,7 +377,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
       mount(pairWith([HAND_TUNED]));
       anchorModalReturning({ source: 'MARKET' }, 'confirm');
 
-      await component.openAnchorEditor(0);
+      await editor().openAnchorEditor(0);
 
       expect(savedEntries()[0].anchor).toEqual({ source: 'MARKET' });
     });
@@ -371,7 +386,7 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
       mount(pairWith([HAND_TUNED]));
       anchorModalReturning(null, 'cancel');
 
-      await component.openAnchorEditor(0);
+      await editor().openAnchorEditor(0);
 
       expect(savedEntries()[0].anchor).toEqual(HAND_TUNED.anchor);
     });
@@ -384,29 +399,29 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
     it('grades a ratcheting stop as standard, in green', () => {
       mount(pairWith([HAND_TUNED]));
 
-      expect(component.advice(0)!.level).toBe('standard');
-      expect(component.adviceColor(0)).toBe('success');
+      expect(editor().advice(0)!.level).toBe('standard');
+      expect(editor().adviceColor(0)).toBe('success');
     });
 
     it('grades a stop that can only loosen as runaway, in red', () => {
       mount(pairWith([HAND_TUNED]));
 
-      component.entryGroup(0).controls.followMode.setValue('WIDEN_ONLY');
-      component.entryGroup(0).controls.boundedByEntry.setValue(false);
+      editor().entryGroup(0).controls.followMode.setValue('WIDEN_ONLY');
+      editor().entryGroup(0).controls.boundedByEntry.setValue(false);
 
-      expect(component.advice(0)!.level).toBe('runaway');
-      expect(component.adviceColor(0)).toBe('danger');
-      expect(component.advice(0)!.message).toContain('loosen');
+      expect(editor().advice(0)!.level).toBe('runaway');
+      expect(editor().adviceColor(0)).toBe('danger');
+      expect(editor().advice(0)!.message).toContain('loosen');
     });
 
     it('grades a free stop as caution, in amber', () => {
       mount(pairWith([HAND_TUNED]));
 
-      component.entryGroup(0).controls.followMode.setValue('FREE');
-      component.entryGroup(0).controls.boundedByEntry.setValue(false);
+      editor().entryGroup(0).controls.followMode.setValue('FREE');
+      editor().entryGroup(0).controls.boundedByEntry.setValue(false);
 
-      expect(component.advice(0)!.level).toBe('caution');
-      expect(component.adviceColor(0)).toBe('warning');
+      expect(editor().advice(0)!.level).toBe('caution');
+      expect(editor().adviceColor(0)).toBe('warning');
     });
 
     it('judges each entry on its own, never the first one twice', () => {
@@ -420,8 +435,8 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
       };
       mount(pairWith([HAND_TUNED, runaway]));
 
-      expect(component.adviceColor(0)).toBe('success');
-      expect(component.adviceColor(1)).toBe('danger');
+      expect(editor().adviceColor(0)).toBe('success');
+      expect(editor().adviceColor(1)).toBe('danger');
     });
 
     it('follows the anchor as well as the mode', () => {
@@ -429,18 +444,18 @@ describe('ProtectiveModalComponent — what saving preserves', () => {
       // pas seulement le mode.
       mount(pairWith([HAND_TUNED]));
 
-      component.entryGroup(0).controls.anchor.setValue({ source: 'MARKET' });
-      component.entryGroup(0).controls.followMode.setValue('WIDEN_ONLY');
-      component.entryGroup(0).controls.boundedByEntry.setValue(false);
+      editor().entryGroup(0).controls.anchor.setValue({ source: 'MARKET' });
+      editor().entryGroup(0).controls.followMode.setValue('WIDEN_ONLY');
+      editor().entryGroup(0).controls.boundedByEntry.setValue(false);
 
-      expect(component.advice(0)!.code).toBe('MARKET_ANCHOR_RUNS_AWAY');
+      expect(editor().advice(0)!.code).toBe('MARKET_ANCHOR_RUNS_AWAY');
     });
   });
 
   it('adds a new entry carrying the default anchor', () => {
     mount(pairWith([]));
 
-    component.addEntry('sl');
+    editor().addEntry('sl');
 
     // Les trois defauts sont ecrits noir sur blanc : une configuration doit
     // continuer a produire le meme prix si les defauts du bot changent.

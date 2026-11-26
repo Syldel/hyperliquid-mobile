@@ -105,15 +105,15 @@ export function hasAnyProtectionBlock(strategy: IExchangeStrategy | undefined): 
  * configuration, un bloc **vide** synchronise avec zéro entrée — et retire
  * donc les SL/TP que le bot a posés. Un côté qui ne porte plus rien est omis.
  */
-export function withSideProtections(
-  strategy: IExchangeStrategy,
+export function withSideProtections<T extends Pick<IExchangeStrategy, StrategySideKey>>(
+  strategy: T,
   side: StrategySideKey,
   entries: ProtectiveOrderEntry[] | undefined,
-): IExchangeStrategy {
+): T {
   const { protective: _previous, ...rest } = strategy[side] ?? {};
   const updated: StrategySide = entries === undefined ? rest : { ...rest, protective: entries };
   const { [side]: _side, ...others } = strategy;
-  return Object.keys(updated).length > 0 ? { ...others, [side]: updated } : others;
+  return (Object.keys(updated).length > 0 ? { ...others, [side]: updated } : others) as T;
 }
 
 /** Une ligne du résumé des protections : un ou deux côtés, et leurs entrées. */

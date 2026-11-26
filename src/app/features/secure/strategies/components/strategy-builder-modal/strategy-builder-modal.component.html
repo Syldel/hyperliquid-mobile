@@ -145,6 +145,19 @@
         @if (sideHasRules(side.key)) {
           <p class="closing-rule">{{ closingRule(side) }}</p>
         }
+
+        <!-- Les protections d'une position de ce côté (étape 4b) : l'éditeur de la modale
+             Protective, pour les mêmes champs, bornes et avis. Montré même sans règles — c'est
+             tout ce que porte une garde. -->
+        <div class="branch-head protections-head">
+          <h2>{{ side.label }} protections</h2>
+        </div>
+        <app-protection-list-editor
+          class="protections"
+          [entries]="protections.controls[side.key]"
+          [side]="side.key"
+          (changed)="onProtectionsChanged(side.key)"
+        />
       </section>
     }
 
