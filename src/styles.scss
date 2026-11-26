@@ -209,6 +209,18 @@ ion-content.ion-padding ion-list.list-inset:first-of-type {
   color: var(--ion-text-color-step-350);
 }
 
+/* Le message d'une `ion-alert` prend `--ion-text-color-step-450` (`alert.md.css`) : 3,8:1 en clair
+   sur le fond de l'alerte, 5,92:1 en sombre. Il porte depuis le 2026-11-26 la confirmation à lire
+   avant d'ouvrir une position sur une paire du bot, un paragraphe entier : le même cran que le `p`
+   d'`ion-label` ci-dessus. Mesuré le 2026-11-26, voir `docs/theming.md`.
+
+   Le sélecteur descend jusqu'à `.alert-wrapper` pour battre `.alert-message.sc-ion-alert-md`.
+   ⚠️ Même réserve que plus haut : une classe interne d'Ionic renommée, et la règle cesse de
+   s'appliquer sans rien casser. */
+ion-alert .alert-wrapper .alert-message {
+  color: var(--ion-text-color-step-350);
+}
+
 /* Le placeholder d'une `ion-select` est `currentColor` à 60 %, ce qui donne
    `#777777` sur fond clair. `--ion-placeholder-opacity` est la variable de
    thème qu'Ionic expose pour ça (`:host { --placeholder-opacity:

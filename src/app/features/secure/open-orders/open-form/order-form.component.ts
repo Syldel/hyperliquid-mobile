@@ -24,6 +24,7 @@ import {
   IonSelectOption,
   IonSpinner,
   IonToggle,
+  AlertController,
   ModalController,
 } from '@ionic/angular/standalone';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -104,7 +105,11 @@ import {
   type OriginalTriggerOrder,
   type TriggerOrderState,
 } from './order-limit.util';
-import { manualOrderBotNotice } from './bot-pair-notice.util';
+import {
+  manualOpeningConfirmation,
+  manualOrderBotNotice,
+  type ManualOpeningConfirmation,
+} from './bot-pair-notice.util';
 import { AgentExpiryNoticeComponent } from '@shared/components/agent-expiry-notice/agent-expiry-notice.component';
 import {
   MarketOrderConfirmComponent,
@@ -127,6 +132,7 @@ import {
   positionEffect,
   wideSlippageWarning,
   type OpenPosition,
+  type PositionEffect,
 } from './order-guards.util';
 
 export type OrderFormMode = 'place' | 'modify';
@@ -181,6 +187,7 @@ interface UnprotectedFill {
 })
 export class OrderFormComponent implements OnInit {
   private readonly modalCtrl = inject(ModalController);
+  private readonly alertCtrl = inject(AlertController);
   private readonly hlGateway = inject(HyperliquidGatewayService);
   private readonly hlMarket = inject(HyperliquidMarketService);
   private readonly hlInfo = inject(HyperliquidInfoService);
@@ -445,7 +452,8 @@ export class OrderFormComponent implements OnInit {
   /**
    * Ce que le bot fera de cet ordre s'il gère ce marché : annulé, remplacé, ou la position
    * refermée sur un signal (`bot-pair-notice.util.ts`). Décidé le 2026-11-23 : dit à la pose,
-   * jamais bloqué.
+   * jamais bloqué. Depuis le 2026-11-26, un ordre qui peut ouvrir une position sur une paire du bot
+   * demande en plus une confirmation à l'envoi (`botPairConfirmation`).
    */
   botNotice = computed(() => {
     if (this.isModify() || !this.botMetaSettled()) return null;
@@ -1307,6 +1315,69 @@ export class OrderFormComponent implements OnInit {
       return;
     }
 
+    // Une modification ne se confirme pas : l'ordre est déjà au carnet, et l'avis du bot se tait
+    // aussi sur elle (`botNotice`).
+    if (this.isModify()) {
+      this.sendOrder(order);
+      return;
+    }
+    // La position lue au choix de la paire : un ordre limite ne part pas au marché, et ce qu'il fera
+    // dépend de la position à son remplissage, que rien ne lit d'avance.
+    const effect =
+      positionEffect({
+        position: this.heldPosition(),
+        isBuy: order.isBuy,
+        sz: parseFloat(order.sz),
+        reduceOnly: order.reduceOnly,
+      })?.kind ?? null;
+    const sent = { kind: this.orderKind(), isBuy: order.isBuy, reduceOnly: order.reduceOnly };
+    const confirmation = this.botPairConfirmation(sent, effect);
+    // Rien à confirmer : l'envoi part dans le même tour, comme avant la confirmation.
+    if (!confirmation) {
+      this.sendOrder(order);
+      return;
+    }
+    void this.askConfirmation(confirmation, 'Place').then((confirmed) => {
+      if (confirmed) this.sendOrder(order);
+    });
+  }
+
+  /**
+   * Ouvrir une position à la main sur une paire du bot se confirme ; réduire ou fermer, jamais
+   * (décidé le 2026-11-26, `manualOpeningConfirmation`).
+   */
+  private botPairConfirmation(
+    order: { kind: OrderKind; isBuy: boolean; reduceOnly: boolean },
+    effect: PositionEffect['kind'] | null,
+  ): ManualOpeningConfirmation | null {
+    return manualOpeningConfirmation({
+      coin: this.selectedCoin(),
+      tradingSettings: this.botSettings(),
+      order,
+      effect,
+    });
+  }
+
+  /** `true` quand l'utilisateur confirme ; toute autre fermeture de l'alerte annule l'envoi. */
+  private async askConfirmation(
+    confirmation: ManualOpeningConfirmation,
+    confirmText: string,
+  ): Promise<boolean> {
+    const alert = await this.alertCtrl.create({
+      header: confirmation.header,
+      message: confirmation.message,
+      buttons: [
+        { text: 'Cancel', role: 'cancel' },
+        { text: confirmText, role: 'confirm' },
+      ],
+    });
+    await alert.present();
+    const { role } = await alert.onDidDismiss();
+    return role === 'confirm';
+  }
+
+  /** L'envoi d'un ordre limite ou déclencheur, ou d'une modification : une fois, sans relance. */
+  private sendOrder(order: HLOrderDetails): void {
     this.submitting.set(true);
 
     const existing = this.existingOrder;
@@ -1432,6 +1503,14 @@ export class OrderFormComponent implements OnInit {
       reduceOnly,
       usesBuySell: this.usesBuySell(),
     });
+
+    // Avant les chiffres : décider d'abord si l'on ouvre sur une paire du bot. Sur la position relue à
+    // l'instant, qui dit si l'ordre ne fait que la réduire.
+    const confirmation = this.botPairConfirmation(
+      { kind: 'market', isBuy, reduceOnly },
+      effect?.kind ?? null,
+    );
+    if (confirmation && !(await this.askConfirmation(confirmation, 'Continue'))) return;
 
     const modal = await this.modalCtrl.create({
       component: MarketOrderConfirmComponent,

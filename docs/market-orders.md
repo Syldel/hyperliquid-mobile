@@ -193,5 +193,11 @@ Un ordre posé à la main sur un marché que le bot gère peut être annulé ou 
 suivant : ses ordres n'ont pas de `cloid`, il ne distingue pas les siens. Le formulaire le dit
 sous les garde-fous, avec l'heure du prochain passage, sans rien bloquer (2026-11-23). Ce qui est
 annoncé, cas par cas, et d'où vient chaque phrase :
-[strategies/strategy-model.md](strategies/strategy-model.md#ce-que-désactivé-veut-dire), « Les ordres
+[strategies/strategy-model.md](strategies/strategy-model.md#ce-que--désactivé--veut-dire), « Les ordres
 manuels sur une paire du bot ».
+
+Depuis le 2026-11-26, une paire activée appartient au bot : un ordre au marché qui peut y ouvrir une
+position demande une confirmation **avant** celle de l'ordre, qui dit ce que le bot fera de la
+position. Un ordre `reduceOnly`, ou qui ne fait que réduire ou fermer la position relue à l'envoi, n'en
+demande pas : c'est le geste d'urgence. Voir
+[strategies/strategy-model.md](strategies/strategy-model.md#le-bot-est-prioritaire-sur-le-manuel).

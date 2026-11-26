@@ -8,7 +8,9 @@ import type {
 } from '@syldel/trading-shared-types';
 import {
   intervalLabel,
+  manualOpeningConfirmation,
   manualOrderBotNotice,
+  type ManualOpeningConfirmationInput,
   type ManualOrderBotNoticeInput,
 } from './bot-pair-notice.util';
 
@@ -352,17 +354,20 @@ describe('manualOrderBotNotice', () => {
       order: { kind: 'limit' as const, isBuy: true, reduceOnly: false, attachesProtections: false },
     };
 
-    it('says the long is closed once its long rules no longer signal', () => {
+    // Décidé et réalisé dans le bot le 2026-11-26 : un `EXIT` après l'ouverture, pas l'absence de
+    // signal. L'ancien texte, « no longer signal », annonçait une fermeture qui n'a plus lieu.
+    it('says the long is closed once its long rules signal an exit after it opened', () => {
       expect(lines(openLong)).toContain(
-        'On your long position, it closes the position at a pass where its long rules no longer signal.',
+        'On your long position, it closes the position at a pass where its long rules signal an exit after the position opened.',
       );
+      expect(text(openLong)).not.toContain('no longer signal');
     });
 
     it('adds the profit condition of EXIT_ON_PROFIT_ONLY', () => {
       const onProfit = strategy({ ...DEFAULT_STRATEGY, exitBehavior: 'EXIT_ON_PROFIT_ONLY' });
 
       expect(text({ ...openLong, ...withStrategy(onProfit) })).toContain(
-        'no longer signal, unless it is at a loss.',
+        'signal an exit after the position opened, unless it is at a loss.',
       );
     });
 
@@ -399,6 +404,185 @@ describe('manualOrderBotNotice', () => {
       expect(text({ ...openLong, ...withStrategy(coded) })).toContain(
         'it closes the position at a pass where its code decides to exit.',
       );
+    });
+  });
+});
+
+/**
+ * Décidé le 2026-11-26 (`docs/strategies/strategy-model.md`, « Le bot est prioritaire sur le
+ * manuel ») : ouvrir à la main sur une paire du bot se confirme, réduire ou fermer jamais.
+ */
+describe('manualOpeningConfirmation', () => {
+  const confirmationInput = (
+    overrides: Partial<ManualOpeningConfirmationInput> = {},
+  ): ManualOpeningConfirmationInput => ({
+    coin: 'xyz:BRENTOIL',
+    tradingSettings: settings(pair()),
+    order: { kind: 'limit', isBuy: true, reduceOnly: false },
+    effect: null,
+    ...overrides,
+  });
+  const confirm = (overrides: Partial<ManualOpeningConfirmationInput> = {}) =>
+    manualOpeningConfirmation(confirmationInput(overrides));
+  const message = (overrides: Partial<ManualOpeningConfirmationInput> = {}) =>
+    confirm(overrides)?.message ?? '';
+  const MARKET_LONG = { kind: 'market' as const, isBuy: true, reduceOnly: false };
+  const LIMIT_SHORT = { kind: 'limit' as const, isBuy: false, reduceOnly: false };
+
+  describe('which orders it asks about', () => {
+    it('asks before an order that could open a long on a pair the bot trades, and says what the bot will do', () => {
+      expect(confirm()).toEqual({
+        header: 'The bot trades xyz:BRENTOIL',
+        message:
+          'If this order fills, the bot will manage the long as its own. ' +
+          'Its 1 long protection replaces your stop-loss and take-profit. ' +
+          'It closes it on a signal only when its long rules signal an exit after the position opened: ' +
+          'it may stay open a long time. ' +
+          'A reduce-only order needs no confirmation.',
+      });
+    });
+
+    it('speaks of this position for a market order, which opens it at once', () => {
+      expect(message({ order: MARKET_LONG })).toMatch(
+        /^The bot will manage this long as its own\. /,
+      );
+    });
+
+    // Le geste d'urgence quand le bot est arrêté ou en panne.
+    it('does not ask for a reduce-only order', () => {
+      expect(confirm({ order: { ...MARKET_LONG, reduceOnly: true } })).toBeNull();
+      expect(confirm({ order: { kind: 'limit', isBuy: true, reduceOnly: true } })).toBeNull();
+    });
+
+    it('does not ask for a trigger order, a take-profit or stop-loss of the position', () => {
+      expect(confirm({ order: { kind: 'trigger', isBuy: false, reduceOnly: false } })).toBeNull();
+    });
+
+    it('does not ask for an order that only reduces or closes the held position, without reduce-only', () => {
+      expect(confirm({ order: LIMIT_SHORT, effect: 'reduces' })).toBeNull();
+      expect(confirm({ order: LIMIT_SHORT, effect: 'closes' })).toBeNull();
+    });
+
+    it('asks for an order that flips the held position, and says so', () => {
+      expect(message({ order: LIMIT_SHORT, effect: 'flips' })).toMatch(
+        /^If this order fills, it closes your long and opens a short, which the bot will manage as its own\. /,
+      );
+      expect(message({ order: { ...MARKET_LONG, isBuy: false }, effect: 'flips' })).toMatch(
+        /^This order closes your long and opens a short, /,
+      );
+    });
+  });
+
+  describe('which pairs it asks about', () => {
+    it('does not ask on a market the bot does not manage', () => {
+      expect(confirm({ coin: 'ETH' })).toBeNull();
+      expect(confirm({ tradingSettings: settings(pair({ enabled: false })) })).toBeNull();
+      expect(confirm({ tradingSettings: settings(pair(), false) })).toBeNull();
+    });
+
+    it('does not ask on a pair in the previous format, which the bot refuses', () => {
+      const legacy = {
+        ...pair(),
+        strategy: { name: 'Old', shortname: 'advanced-rules', rules: { long: { entry: RULES } } },
+      } as unknown as IExchangePair;
+
+      expect(confirm({ tradingSettings: settings(legacy) })).toBeNull();
+    });
+
+    // Une garde protège une position ouverte ailleurs : en ouvrir une à la main est son usage.
+    it('does not ask on a guard, nor on a pair without a strategy', () => {
+      const guard = strategy({ long: { protective: [stop()] }, short: { protective: [stop()] } });
+
+      expect(confirm({ tradingSettings: settings(pair({ strategy: guard })) })).toBeNull();
+      expect(confirm({ tradingSettings: settings(pair({ strategy: undefined })) })).toBeNull();
+    });
+
+    // Ne pas savoir n'est pas « le bot n'y touche pas ».
+    it('asks, saying it does not know, when the profile could not be read or is not read yet', () => {
+      expect(confirm({ tradingSettings: 'unreadable' })).toEqual({
+        header: 'Does the bot trade xyz:BRENTOIL?',
+        message:
+          'Your profile could not be read: whether the bot manages xyz:BRENTOIL is unknown. ' +
+          'If it does, it will manage this position as its own, with its protections and its exits. ' +
+          'A reduce-only order needs no confirmation.',
+      });
+      expect(message({ tradingSettings: undefined })).toMatch(
+        /^Your profile has not been read yet/,
+      );
+    });
+  });
+
+  describe('what it says the bot will do', () => {
+    it('says the protections of this side replace those of the user, in the plural too', () => {
+      const twoStops = strategy({
+        ...DEFAULT_STRATEGY,
+        long: { ...DEFAULT_STRATEGY.long, protective: [stop(), stop()] },
+      });
+
+      expect(message({ tradingSettings: settings(pair({ strategy: twoStops })) })).toContain(
+        'Its 2 long protections replace your stop-loss and take-profit.',
+      );
+    });
+
+    it('says no protection is placed when the strategy protects no position of this side', () => {
+      const longOnly = strategy({
+        long: { signals: { enabled: true, entry: RULES }, protective: [stop()] },
+      });
+
+      expect(
+        message({ order: LIMIT_SHORT, tradingSettings: settings(pair({ strategy: longOnly })) }),
+      ).toContain(
+        'It places no short protection and leaves yours alone. It closes it on a signal only when its long rules signal an entry: it may stay open a long time.',
+      );
+    });
+
+    it('says no signal closes a position of a strategy that enters only by latent orders', () => {
+      const latentOnly = strategy({
+        long: {
+          protective: [stop()],
+          latent: [
+            {
+              orderType: 'limit',
+              anchor: { source: 'MARKET' },
+              distance: { unit: 'ATR', value: 1 },
+              sizePercent: 50,
+            },
+          ],
+        },
+      });
+
+      expect(message({ tradingSettings: settings(pair({ strategy: latentOnly })) })).toContain(
+        'No signal closes it, only a protection or you: it may stay open a long time.',
+      );
+    });
+
+    it('says no signal closes it when the exit behaviour is NEVER', () => {
+      const never = strategy({ ...DEFAULT_STRATEGY, exitBehavior: 'NEVER' });
+
+      expect(message({ tradingSettings: settings(pair({ strategy: never })) })).toContain(
+        'No signal closes it, only a protection or you',
+      );
+    });
+
+    it('adds the profit condition of EXIT_ON_PROFIT_ONLY', () => {
+      const onProfit = strategy({ ...DEFAULT_STRATEGY, exitBehavior: 'EXIT_ON_PROFIT_ONLY' });
+
+      expect(message({ tradingSettings: settings(pair({ strategy: onProfit })) })).toContain(
+        'signal an exit after the position opened, unless it is at a loss: it may stay open a long time.',
+      );
+    });
+
+    // Le bot garde pour elle l'état du passage : rien ne dit que la position durera.
+    it('lets the code of a coded strategy decide, without promising the position lasts', () => {
+      const coded = strategy({
+        shortname: 'oracle-flow-reversion',
+        long: { protective: [stop()] },
+      });
+
+      const text = message({ tradingSettings: settings(pair({ strategy: coded })) });
+
+      expect(text).toContain('It closes it on a signal only when its code decides to exit. A ');
+      expect(text).not.toContain('long time');
     });
   });
 });

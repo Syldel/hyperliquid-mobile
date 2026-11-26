@@ -1,5 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ModalController, ToastController } from '@ionic/angular/standalone';
+import { AlertController, ModalController, ToastController } from '@ionic/angular/standalone';
 import { AvailableCapitalService } from '@services/available-capital.service';
 import { BotService } from '@services/bot.service';
 import { HyperliquidGatewayService } from '@services/hyperliquid-gateway.service';
@@ -23,6 +23,9 @@ import { OrderFormComponent } from './order-form.component';
 describe('OrderFormComponent — what the bot will do with the order', () => {
   let fixture: ComponentFixture<OrderFormComponent>;
   let form: OrderFormComponent;
+  let alertRole: 'confirm' | 'cancel';
+  let alertCreate: ReturnType<typeof vi.fn>;
+  let placeOrder: ReturnType<typeof vi.fn>;
 
   const BTC_META = { universe: [{ name: 'BTC', szDecimals: 5, maxLeverage: 40 }] };
   const MANAGED = {
@@ -56,14 +59,29 @@ describe('OrderFormComponent — what the bot will do with the order', () => {
     positions?: Observable<unknown>;
     setup?: (component: OrderFormComponent) => void;
   }): void {
+    alertRole = 'confirm';
+    alertCreate = vi.fn(() =>
+      Promise.resolve({
+        present: () => Promise.resolve(),
+        onDidDismiss: () => Promise.resolve({ role: alertRole }),
+      }),
+    );
+    // La forme d'un ordre posé au carnet (`resting`), telle qu'Hyperliquid la rend.
+    placeOrder = vi.fn(() =>
+      of({
+        status: 'ok',
+        response: { type: 'order', data: { statuses: [{ resting: { oid: 9 } }] } },
+      }),
+    );
     TestBed.configureTestingModule({
       providers: [
         { provide: ModalController, useValue: { dismiss: () => Promise.resolve(true) } },
+        { provide: AlertController, useValue: { create: alertCreate } },
         {
           provide: ToastController,
           useValue: { create: () => Promise.resolve(toastElementStub()) },
         },
-        { provide: HyperliquidGatewayService, useValue: {} },
+        { provide: HyperliquidGatewayService, useValue: { placeOrder } },
         {
           provide: UserService,
           useValue: { getMe: () => options.me ?? of({ tradingSettings: MANAGED }) },
@@ -159,5 +177,89 @@ describe('OrderFormComponent — what the bot will do with the order', () => {
     });
 
     expect(form.botNotice()).toBeNull();
+  });
+
+  /**
+   * Décidé le 2026-11-26 : ouvrir à la main sur une paire du bot se confirme ; réduire ou fermer,
+   * jamais. Ce que la confirmation dit est éprouvé dans `bot-pair-notice.util.spec.ts` ; ici, qu'un
+   * ordre limite l'attend, et qu'un « non » n'envoie rien.
+   */
+  describe('the confirmation before opening on a pair the bot trades', () => {
+    /** Les microtâches de l'alerte : création, présentation, fermeture. */
+    async function flush(): Promise<void> {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    }
+
+    function fillLimitBuy(): void {
+      form.sz.set('0.001');
+      form.limitPx.set('80000');
+      fixture.detectChanges();
+    }
+
+    it('sends nothing when the answer is no', async () => {
+      create({});
+      fillLimitBuy();
+      alertRole = 'cancel';
+
+      form.submit();
+      await flush();
+
+      expect(alertCreate).toHaveBeenCalledTimes(1);
+      expect(alertCreate.mock.calls[0][0]).toMatchObject({
+        header: 'The bot trades BTC',
+        buttons: [
+          { text: 'Cancel', role: 'cancel' },
+          { text: 'Place', role: 'confirm' },
+        ],
+      });
+      expect(placeOrder).not.toHaveBeenCalled();
+    });
+
+    it('sends the order once confirmed', async () => {
+      create({});
+      fillLimitBuy();
+
+      form.submit();
+      await flush();
+
+      expect(placeOrder).toHaveBeenCalledTimes(1);
+      expect(placeOrder.mock.calls[0][0]).toMatchObject({ assetName: 'BTC', isBuy: true });
+    });
+
+    // Le geste d'urgence, quand le bot est arrêté ou en panne : rien ne s'interpose.
+    it('sends a reduce-only order at once, without asking', () => {
+      create({});
+      fillLimitBuy();
+      form.reduceOnly.set(true);
+
+      form.submit();
+
+      expect(alertCreate).not.toHaveBeenCalled();
+      expect(placeOrder).toHaveBeenCalledTimes(1);
+    });
+
+    it('sends at once, without asking, an order that only reduces the held position', () => {
+      create({
+        positions: of({ assetPositions: [{ position: { coin: 'BTC', szi: '-0.5' } }] }),
+      });
+      fillLimitBuy();
+
+      form.submit();
+
+      expect(alertCreate).not.toHaveBeenCalled();
+      expect(placeOrder).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks, saying it does not know, when the profile could not be read', async () => {
+      create({ me: throwError(() => new Error('401')) });
+      fillLimitBuy();
+      alertRole = 'cancel';
+
+      form.submit();
+      await flush();
+
+      expect(alertCreate.mock.calls[0][0]).toMatchObject({ header: 'Does the bot trade BTC?' });
+      expect(placeOrder).not.toHaveBeenCalled();
+    });
   });
 });

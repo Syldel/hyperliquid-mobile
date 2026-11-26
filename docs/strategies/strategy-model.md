@@ -186,11 +186,12 @@ ordre limite qui n'est pas `reduceOnly` (`entry-orders-in-position.ts`, dans le 
 laissait les autres latents au carnet, qui la faisaient grandir ou la retournaient (`known-gaps.md`, « Une position
 ouverte par un latent laissait les autres latents au carnet »). Une garde n'y touche pas.
 
-- **Une stratégie qui peut entrer** (signaux ou latents) : l'approche reste permissive. ⚠️ **Remplacée le
+- **Une stratégie qui peut entrer** (signaux ou latents) : l'approche était permissive. ⚠️ **Remplacée le
   2026-11-26 par « le bot prioritaire »**, voir
-  [la décision](#le-bot-prioritaire-et-la-sortie-sur-un-changement-davis) ; ce paragraphe décrit l'état d'aujourd'hui. On peut poser un ordre à la main
-  sur sa paire, en sachant qu'il peut être annulé au passage suivant s'il ne correspond pas à la stratégie. **L'app le
-  dit à la pose**, avec le délai du prochain passage.
+  [la décision](#le-bot-prioritaire-et-la-sortie-sur-un-changement-davis). On peut toujours poser un ordre à la main
+  sur sa paire, en sachant qu'il peut être annulé au passage suivant s'il ne correspond pas à la stratégie, et **l'app
+  le dit à la pose**, avec le délai du prochain passage ; un ordre qui peut ouvrir une position demande en plus une
+  confirmation à l'envoi.
 - **Une garde** (protections seules) : **à plat, elle ne touche à rien**. N'ayant aucune source d'entrée, elle n'agit
   que lorsqu'une position existe. En position, elle remplace les SL et TP manuels par son plan, comme toute stratégie,
   et l'app le dit aussi.
@@ -206,7 +207,10 @@ ouverte par un latent laissait les autres latents au carnet »). Une garde n'y t
   | une position, au moins une protection active      | tous ses SL et TP sont remplacés par le plan, ceux attachés à l'ordre compris |
   | une position, aucune protection active de ce côté | aucun SL ni TP n'est touché ; avertissement si l'autre côté est protégé       |
   | une position, un ordre limite non `reduceOnly`    | il est annulé s'il n'a pas été rempli ; de l'autre côté, conseil `reduceOnly` |
-  | un côté qui décide                                | la position se ferme sur signal, selon `exitBehavior` (rien pour `NEVER`)     |
+  | un côté qui décide                                | la position se ferme sur signal, selon `exitBehavior` (rien pour `NEVER`) ¹   |
+
+  ¹ Depuis le 2026-11-26, pour une stratégie à règles : sur un `EXIT` de son côté **après l'ouverture** (« signal an
+  exit after the position opened »), ou une entrée de l'autre côté. L'avis disait « no longer signal », la règle d'avant.
 
   Le profil illisible ou une position non lue se disent (« unknown », « if no position is open by then ») ; une
   paire de l'ancienne forme est dite refusée. Un ordre qui ne fait que réduire la position ne reçoit rien, et le
@@ -220,9 +224,8 @@ ouverte par un latent laissait les autres latents au carnet »). Une garde n'y t
 
 ## Le bot prioritaire, et la sortie sur un changement d'avis
 
-Décidé le 2026-11-26 (étape 3 bis de [l'ordre de réalisation](#lordre-de-réalisation)). **La règle de sortie est
-réalisée dans le bot le même jour** ; la confirmation dans l'app, et le texte de l'avis d'ordre manuel qui décrit encore
-l'ancienne règle, restent à faire.
+Décidé le 2026-11-26 (étape 3 bis de [l'ordre de réalisation](#lordre-de-réalisation)), **réalisé le même jour** : la
+règle de sortie dans le bot, la confirmation et le texte de l'avis d'ordre manuel dans l'app.
 
 ### Ce que la simulation a montré
 
@@ -291,6 +294,24 @@ donc remplacée. **Dans l'app** (décidé le 2026-11-26) :
   l'autre côté ou une protection. Elle peut donc rester ouverte longtemps ;
 - **réduire ou fermer reste libre**, sans confirmation : c'est le geste d'urgence quand le bot est arrêté ou en panne ;
 - **pas de refus strict** : il retirerait un geste utile sans rendre le bot plus robuste.
+
+**Réalisé le 2026-11-26** (`manualOpeningConfirmation`, `open-orders/open-form/bot-pair-notice.util.ts`) : une alerte,
+avant l'envoi d'un ordre limite et avant la confirmation d'un ordre au marché. Elle dit qui gérera la position, quelles
+protections remplacent les SL et TP de l'utilisateur, et ce qui la ferme sur un signal. Les cas tranchés à la réalisation :
+
+| situation                                                               | confirmation                                                      |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| un ordre `reduceOnly`, ou un déclencheur (un TP ou un SL)               | **aucune** : le geste d'urgence                                   |
+| sans `reduceOnly`, mais la position lue dit qu'il la réduit ou la ferme | **aucune** : c'est réduire                                        |
+| sans `reduceOnly`, et il retourne la position                           | oui, et elle le dit                                               |
+| une **garde**, une paire sans stratégie, une paire de l'ancienne forme  | **aucune** : rien n'entre en concurrence, ou le bot n'y fait rien |
+| le profil illisible, ou pas encore lu                                   | oui, et elle dit qu'on ne sait pas                                |
+| la modification d'un ordre existant                                     | aucune, comme l'avis, qui se tait aussi sur elle                  |
+
+Pour une garde, l'écart avec la décision est voulu : elle protège une position ouverte ailleurs, et en ouvrir une à la
+main est son usage. La position lue est, pour un ordre au marché, relue à l'envoi ; pour un ordre limite, celle lue au
+choix de la paire, puisque ce qu'il fera dépend de la position à son remplissage. Le message le plus long tient sans
+défilement à 360 px, et son gris a été remonté pour passer 4,5:1 en clair (`docs/theming.md`).
 
 ### Ce qui reste à trancher à la réalisation
 
@@ -487,7 +508,7 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`.
 | 1 — le modèle                | **fait** : types, validation par côté (`LEGACY_STRATEGY_SHAPE`, `UNKNOWN_EXIT_BEHAVIOR`, `INVALID_SIDE_SIGNALS`, `SIGNALS_ON_CODED_STRATEGY`, `NOTHING_CAN_ACT`, `RETIRED_LATENT_SIDE`, `UNSUPPORTED_LATENT_ORDER_TYPE`), `migrateLegacyPair`. Le bot lit la forme par côté ; l'app l'écrit et fait migrer                                                                                                                      |
 | 2 — le bot tient la promesse | **fait** : latents à déclencheur refusés ; « règles désactivées » ne fait plus sortir (`decidingSides`, éprouvé sur le faux gateway) ; une garde ne touche à rien à plat ; une position prend les protections de **son** côté ; le placement respecte le drapeau `enabled` d'une protection, que l'app montre et rend éditable ; l'app prévient à la pose d'un ordre manuel, avec l'heure du prochain passage servie par le bot |
 | 3 — le backtest du bloc      | **fait** : `POST /analysis` reçoit le bloc entier (`strategy`) et le bot le rejoue avec les fonctions du réel (latents limite en maker sur traversée stricte, stops et cibles en taker, le pire d'abord dans une bougie, une position à la fois) ; en position, il annule les ordres limite non `reduceOnly`. L'app envoie le bloc, dessine les positions simulées, et backtest une paire depuis Bot Strategies                 |
-| 3 bis — la sortie            | **le bot : fait, non committé** — les règles ne ferment plus que sur un changement d'avis après l'ouverture. **L'app : à faire** — la confirmation avant d'ouvrir à la main sur une paire activée, et l'avis d'ordre manuel                                                                                                                                                                                                     |
+| 3 bis — la sortie            | **fait** — le bot : les règles ne ferment plus que sur un changement d'avis après l'ouverture. L'app : la confirmation avant d'ouvrir à la main sur une paire activée, et l'avis d'ordre manuel qui décrit la nouvelle règle (non committé)                                                                                                                                                                                     |
 | 4 à 6                        | à faire                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et

@@ -169,6 +169,21 @@ spécifique** que le `.sc-ion-label-md-s p` d'Ionic. `ion-label p` perd le calcu
 `:where(ion-item) ion-label p` qui perdent aussi. Si une version d'Ionic renomme
 cette classe interne, la règle cesse simplement de s'appliquer.
 
+**Un troisième, le message d'une `ion-alert`** (2026-11-26). Ionic le peint en
+`--ion-text-color-step-450` (`alert.md.css`) : **3,80:1** en clair sur le fond de
+l'alerte, 5,92:1 en sombre. Il passait inaperçu tant que les alertes de l'app ne
+portaient qu'une ligne de rappel ; la confirmation avant d'ouvrir une position
+sur une paire du bot en fait un paragraphe à lire. Même cran que le `p` ci-dessus,
+`step-350`, mesuré sur une vraie `ion-alert` à 360 px avec le message le plus long :
+
+|                          | avant |    après |
+| ------------------------ | ----: | -------: |
+| message d'alerte, clair  |  3,80 | **5,24** |
+| message d'alerte, sombre |  5,92 |     7,75 |
+
+Même piège de spécificité : Ionic écrit `.alert-message.sc-ion-alert-md`, et
+`ion-alert .alert-wrapper .alert-message` le bat.
+
 ### Un gris secondaire se choisit **par fond**, pas une fois pour toutes
 
 Le bandeau de résumé du backtest (`.backtest-block`) pose son texte secondaire

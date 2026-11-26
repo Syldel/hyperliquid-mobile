@@ -3,7 +3,7 @@ import { BotService } from '@services/bot.service';
 import { signal } from '@angular/core';
 import { toastElementStub } from '@shared/testing/ionic-stubs';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ModalController, ToastController } from '@ionic/angular/standalone';
+import { AlertController, ModalController, ToastController } from '@ionic/angular/standalone';
 import { readPerpMarketMeta } from '@utils/market-meta.util';
 import { of, Subject, throwError, type Observable } from 'rxjs';
 import { AvailableCapitalService } from '@services/available-capital.service';
@@ -40,6 +40,11 @@ describe('OrderFormComponent — market order', () => {
   /** Les positions que `clearinghouseState` rend : la forme d'Hyperliquid, réduite à ce qui est lu. */
   let heldPositions: { position: { coin: string; szi: string; entryPx: string } }[] = [];
   afterEach(() => (heldPositions = []));
+  /** Le profil : aucune paire gérée par défaut, l'avertissement et la confirmation du bot se taisent. */
+  let tradingSettings: Record<string, unknown> = {};
+  afterEach(() => (tradingSettings = {}));
+  let alertRole: 'confirm' | 'cancel';
+  let alertCreate: ReturnType<typeof vi.fn>;
 
   function settle(): void {
     fixture.detectChanges();
@@ -74,6 +79,13 @@ describe('OrderFormComponent — market order', () => {
       }),
     );
     readPositionSize = vi.fn(() => of(null));
+    alertRole = 'confirm';
+    alertCreate = vi.fn(() =>
+      Promise.resolve({
+        present: () => Promise.resolve(),
+        onDidDismiss: () => Promise.resolve({ role: alertRole }),
+      }),
+    );
 
     TestBed.configureTestingModule({
       providers: [
@@ -82,9 +94,9 @@ describe('OrderFormComponent — market order', () => {
           provide: ToastController,
           useValue: { create: () => Promise.resolve(toastElementStub()) },
         },
+        { provide: AlertController, useValue: { create: alertCreate } },
         { provide: HyperliquidGatewayService, useValue: { placeOrders } },
-        // Le profil et le méta du bot : aucune paire gérée, l'avertissement du bot se tait.
-        { provide: UserService, useValue: { getMe: () => of({ tradingSettings: {} }) } },
+        { provide: UserService, useValue: { getMe: () => of({ tradingSettings }) } },
         {
           provide: BotService,
           useValue: { passSchedules: () => null, getExchangeFormMetadata: () => of({}) },
@@ -439,6 +451,94 @@ describe('OrderFormComponent — market order', () => {
 
     expect(form.isPerpCoin()).toBe(false);
     expect(form.orderKind()).toBe('limit');
+  });
+
+  /**
+   * Décidé le 2026-11-26 : ouvrir à la main sur une paire du bot se confirme, avant les chiffres de
+   * la confirmation au marché ; réduire ou fermer, jamais. Ce que la confirmation dit est éprouvé
+   * dans `bot-pair-notice.util.spec.ts`.
+   */
+  describe('on a pair the bot trades', () => {
+    beforeEach(() => {
+      tradingSettings = {
+        hyperliquid: {
+          name: 'hyperliquid',
+          enabled: true,
+          pairs: [
+            {
+              name: 'BTC',
+              ratio: 10,
+              interval: '15',
+              enabled: true,
+              strategy: {
+                name: 'Breakout',
+                shortname: 'advanced-rules',
+                exitBehavior: 'STRATEGY_SIGNAL',
+                long: {
+                  signals: {
+                    enabled: true,
+                    entry: { type: 'logical', operator: 'AND', conditions: [] },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      };
+    });
+
+    it('asks before the market confirmation, and sends nothing when the answer is no', async () => {
+      startMarketBuy(false);
+      alertRole = 'cancel';
+
+      form.submit();
+      await flush();
+
+      expect(alertCreate).toHaveBeenCalledTimes(1);
+      expect(alertCreate.mock.calls[0][0]).toMatchObject({ header: 'The bot trades BTC' });
+      expect(alertCreate.mock.calls[0][0].message).toMatch(
+        /^The bot will manage this long as its own\. /,
+      );
+      expect(modalCreate).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('goes on to the market confirmation once confirmed', async () => {
+      startMarketBuy(false);
+      answer({ kind: 'filled', totalSz: '0.00011', avgPx: '100020.0', oid: 1 });
+
+      form.submit();
+      await flush();
+
+      expect(alertCreate).toHaveBeenCalledTimes(1);
+      expect(modalCreate).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    // Le geste d'urgence : la position relue au moment d'envoyer dit que l'ordre ne fait que la fermer.
+    it('asks nothing for an order that only closes the position re-read at that moment', async () => {
+      startMarketBuy(false);
+      readPositionSize.mockReturnValue(of(-0.00011));
+      confirmRole = 'cancel';
+
+      form.submit();
+      await flush();
+
+      expect(alertCreate).not.toHaveBeenCalled();
+      expect(modalCreate).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks nothing for a reduce-only order', async () => {
+      startMarketBuy(false);
+      form.reduceOnly.set(true);
+      confirmRole = 'cancel';
+
+      form.submit();
+      await flush();
+
+      expect(alertCreate).not.toHaveBeenCalled();
+      expect(modalCreate).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('a close prepared from a position card', () => {

@@ -13,6 +13,7 @@ import {
 } from '@syldel/trading-shared-types';
 import { botManagedPairs } from '../../perp-summary/position-protection.util';
 import type { OrderKind } from './order-limit.util';
+import type { PositionEffect } from './order-guards.util';
 
 /**
  * ============================================================================
@@ -38,9 +39,19 @@ import type { OrderKind } from './order-limit.util';
  *   n'a qu'un stop (`placeBatchProtectiveOrders` : `params.tp ?? []`). **Sans** protection active,
  *   il ne touche à aucun SL ni TP (mesuré sur le service le 2026-11-23 : plan vide, stop manuel au
  *   carnet, rien d'envoyé) ;
- * - **la sortie sur signal** suit `judgeExit` (`perp-decision.ts`) : le côté de la position cesse de
- *   signaler, ou l'autre côté signale une entrée, chacun seulement s'il décide ; puis
- *   `exitBehavior` filtre.
+ * - **la sortie sur signal** suit `judgeExit` (`perp-decision.ts`) : pour une stratégie à règles, les
+ *   règles du côté de la position la ferment quand elles **sortent après son ouverture**, et non plus
+ *   quand elles cessent de signaler — l'absence de signal n'est pas une sortie (décidé et réalisé
+ *   dans le bot le 2026-11-26, `OwnSignalExit`) ; l'autre côté la ferme en signalant une entrée ;
+ *   chacun seulement s'il décide ; puis `exitBehavior` filtre. Une stratégie codée en dur garde la
+ *   règle d'avant (`rule: 'state'`) : son code décide.
+ *
+ * LA CONFIRMATION AVANT D'OUVRIR À LA MAIN (`manualOpeningConfirmation`, décidé le 2026-11-26 :
+ * `docs/strategies/strategy-model.md`, « Le bot est prioritaire sur le manuel »). Une paire activée
+ * appartient au bot : ouvrir une position à la main y reste permis, mais demande une confirmation
+ * qui dit ce que le bot en fera. **Réduire ou fermer reste libre** — c'est le geste d'urgence quand
+ * le bot est arrêté ou en panne : un ordre `reduceOnly`, ou un ordre dont la position lue dit qu'il
+ * ne fait que la réduire ou la fermer, ne demande rien. Pas de refus strict.
  *
  * ⚠️ Ce texte dit ce que la **configuration** demande, pas que le bot tourne : un bot arrêté ou en
  * mode développement ne fait rien. Comme `botManagedPairs`, dont la règle est reprise.
@@ -241,32 +252,138 @@ function positionEffects(pair: IExchangePair, input: ManualOrderBotNoticeInput):
     });
   }
 
-  const exit = exitText(strategy, side);
-  if (exit) effects.push({ tone: 'warning', text: `${opener}, ${exit}` });
+  const exit = signalExit(strategy, side);
+  if (exit) {
+    effects.push({
+      tone: 'warning',
+      text: `${opener}, it closes the position at a pass where ${exit}.`,
+    });
+  }
 
   return effects;
 }
 
-/** Quand un signal ferme la position, selon `judgeExit` puis `exitBehavior`. */
-function exitText(strategy: IExchangeStrategy | undefined, side: PerpSide): string | null {
+/**
+ * Ce qui ferme la position sur un signal, selon `judgeExit` puis `exitBehavior` ; `null` quand aucun
+ * signal ne la ferme (`NEVER`, ou aucun côté qui décide).
+ */
+function signalExit(strategy: IExchangeStrategy | undefined, side: PerpSide): string | null {
   if (!strategy) return null;
   const deciding = decidingSides(strategy);
   if (!deciding[side] && !deciding[OTHER[side]]) return null;
   if (strategy.exitBehavior === 'NEVER') return null;
 
   let reasons: string;
-  if (strategy.shortname !== RULES_STRATEGY_SHORTNAME) {
+  if (isCoded(strategy)) {
+    // Sans timeline datée, le bot garde pour elle l'état du passage (`rule: 'state'`).
     reasons = 'its code decides to exit';
   } else {
     const parts: string[] = [];
-    if (deciding[side]) parts.push(`its ${lower(side)} rules no longer signal`);
+    // Un `EXIT` survenu après l'ouverture, et non plus l'absence de signal (2026-11-26). Une sortie
+    // antérieure ne compte pas : une position ouverte à la main ou par un latent est tenue.
+    if (deciding[side]) {
+      parts.push(`its ${lower(side)} rules signal an exit after the position opened`);
+    }
     if (deciding[OTHER[side]]) parts.push(`its ${lower(OTHER[side])} rules signal an entry`);
     reasons = parts.join(' or ');
   }
 
   // `EXIT_ON_PROFIT_ONLY` laisse passer un PnL nul : le bot compare `>= 0`.
   const unless = strategy.exitBehavior === 'EXIT_ON_PROFIT_ONLY' ? ', unless it is at a loss' : '';
-  return `it closes the position at a pass where ${reasons}${unless}.`;
+  return `${reasons}${unless}`;
+}
+
+function isCoded(strategy: IExchangeStrategy): boolean {
+  return strategy.shortname !== RULES_STRATEGY_SHORTNAME;
+}
+
+export interface ManualOpeningConfirmationInput {
+  coin: string;
+  /** Le profil de l'utilisateur ; `'unreadable'` s'il n'a pas pu être lu, `undefined` en chargement. */
+  tradingSettings: Record<string, IExchange> | 'unreadable' | undefined;
+  order: { kind: OrderKind; isBuy: boolean; reduceOnly: boolean };
+  /**
+   * Ce que l'ordre fait de la position tenue, selon la dernière lecture (`positionEffect`) ; `null`
+   * sans position du côté opposé, ou quand elle n'a pas pu être lue.
+   */
+  effect: PositionEffect['kind'] | null;
+}
+
+export interface ManualOpeningConfirmation {
+  header: string;
+  message: string;
+}
+
+/**
+ * Le geste d'urgence, rappelé à chaque confirmation. Mesuré le 2026-11-26 à 360 px : le message le
+ * plus long (retournement, deux côtés qui décident, `EXIT_ON_PROFIT_ONLY`) débordait l'alerte d'une
+ * phrase et demandait un défilement ; chaque phrase a été resserrée.
+ */
+const REDUCING_IS_FREE = 'A reduce-only order needs no confirmation.';
+
+/**
+ * La confirmation à demander avant d'envoyer un ordre qui peut ouvrir une position sur une paire du
+ * bot ; `null` quand il n'y a rien à confirmer. Voir l'en-tête du fichier.
+ */
+export function manualOpeningConfirmation(
+  input: ManualOpeningConfirmationInput,
+): ManualOpeningConfirmation | null {
+  const { coin, tradingSettings, order, effect } = input;
+  // Un déclencheur, dans ce formulaire, est un TP ou un SL `reduceOnly` : il n'ouvre rien.
+  if (!coin || order.reduceOnly || order.kind === 'trigger') return null;
+  // Sans `reduceOnly`, mais contre une position plus grande : réduire reste libre.
+  if (effect === 'reduces' || effect === 'closes') return null;
+
+  // Ne pas savoir n'est pas « le bot n'y touche pas » : la confirmation le dit.
+  if (tradingSettings === undefined || tradingSettings === 'unreadable') {
+    const why = tradingSettings === undefined ? 'has not been read yet' : 'could not be read';
+    return {
+      header: `Does the bot trade ${coin}?`,
+      message: `Your profile ${why}: whether the bot manages ${coin} is unknown. If it does, it will manage this position as its own, with its protections and its exits. ${REDUCING_IS_FREE}`,
+    };
+  }
+
+  if (!botManagedPairs(tradingSettings).has(coin)) return null;
+  const pair = tradingSettings['hyperliquid'].pairs.find(
+    (p) => p.name === coin && p.enabled === true,
+  )!;
+  // Le bot refuse une paire de l'ancienne forme : il n'y fait rien, et l'avis le dit.
+  if (isLegacyPair(pair)) return null;
+  const strategy = pair.strategy as IExchangeStrategy | undefined;
+  // Une garde protège une position ouverte ailleurs : en ouvrir une à la main est son usage, et rien
+  // n'y entre en concurrence. Une paire sans stratégie ne gère aucune position.
+  if (!strategy || !canEnter(strategy)) return null;
+
+  const side: PerpSide = order.isBuy ? 'LONG' : 'SHORT';
+  const s = lower(side);
+  const market = order.kind === 'market';
+  let opening: string;
+  if (effect === 'flips') {
+    const what = `closes your ${lower(OTHER[side])} and opens a ${s}, which the bot will manage as its own.`;
+    opening = market ? `This order ${what}` : `If this order fills, it ${what}`;
+  } else {
+    opening = market
+      ? `The bot will manage this ${s} as its own.`
+      : `If this order fills, the bot will manage the ${s} as its own.`;
+  }
+
+  const active = activeProtectionCount(strategy, side);
+  const protection =
+    active > 0
+      ? `Its ${plural(active, `${s} protection`)} ${active > 1 ? 'replace' : 'replaces'} your stop-loss and take-profit.`
+      : `It places no ${s} protection and leaves yours alone.`;
+
+  const exit = signalExit(strategy, side);
+  // Une stratégie codée en dur ferme selon l'état de son code : rien ne dit que la position durera.
+  const lasting = isCoded(strategy) ? '' : ': it may stay open a long time';
+  const closing = exit
+    ? `It closes it on a signal only when ${exit}${lasting}.`
+    : `No signal closes it, only ${active > 0 ? 'a protection or you' : 'you'}${lasting}.`;
+
+  return {
+    header: `The bot trades ${coin}`,
+    message: `${opening} ${protection} ${closing} ${REDUCING_IS_FREE}`,
+  };
 }
 
 /** Les côtés qui décident par leurs signaux : la règle de `decidingSidesOf`, dans le bot. */
