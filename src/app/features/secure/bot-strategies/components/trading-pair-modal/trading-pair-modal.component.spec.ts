@@ -851,6 +851,8 @@ describe('TradingPairModalComponent — what saving writes', () => {
       await component.editRules();
 
       expect(component.isValid()).toBe(true);
+      // « No rule yet » seul faisait lire la garde comme une stratégie vide.
+      expect(component.rulesSummary()).toBe('No rule · Protections: Long 1 SL');
       const pair = await saved();
       expect(pair.strategy?.long).toEqual({ protective: [STOP] });
     });

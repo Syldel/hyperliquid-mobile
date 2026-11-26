@@ -140,3 +140,27 @@ export function protectionSummary(strategy: IExchangeStrategy | undefined): Prot
     { sides: ['short' as const], entries: short },
   ].filter((row) => row.entries.length > 0);
 }
+
+/**
+ * Les protections **actives** de chaque côté, en une ligne : « Long 1 SL · Short 1 TP, 2 SL ».
+ * `null` quand aucune n'est active.
+ *
+ * Pour la modale de paire, sous les règles : une garde n'a pas de règle, et « No rule yet » seul
+ * laissait croire à une stratégie vide alors qu'elle porte ses SL et TP (vu à 360 px le
+ * 2026-11-26). Une protection éteinte n'est pas posée par le bot : elle n'est pas comptée.
+ */
+export function activeProtectionsLine(
+  strategy: Pick<IExchangeStrategy, StrategySideKey> | undefined,
+): string | null {
+  const parts = SIDE_KEYS.flatMap((side) => {
+    const active = sideProtections(strategy as IExchangeStrategy | undefined, side).filter(
+      (entry) => entry.enabled !== false,
+    );
+    const count = (type: 'tp' | 'sl') => active.filter((entry) => entry.tpsl === type).length;
+    const kinds = (['tp', 'sl'] as const)
+      .filter((type) => count(type) > 0)
+      .map((type) => `${count(type)} ${type.toUpperCase()}`);
+    return kinds.length > 0 ? [`${SIDE_LABELS[side]} ${kinds.join(', ')}`] : [];
+  });
+  return parts.length > 0 ? parts.join(' · ') : null;
+}

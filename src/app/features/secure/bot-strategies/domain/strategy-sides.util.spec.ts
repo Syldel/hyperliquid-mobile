@@ -5,6 +5,7 @@ import type {
   ProtectiveOrderEntry,
 } from '@syldel/trading-shared-types';
 import {
+  activeProtectionsLine,
   composeSides,
   hasAnyProtectionBlock,
   protectionSummary,
@@ -203,5 +204,29 @@ describe('sideProtections / hasAnyProtectionBlock', () => {
     expect(sideProtections(s, 'long')).toEqual([]);
     expect(hasAnyProtectionBlock(s)).toBe(true);
     expect(hasAnyProtectionBlock(strategy({}))).toBe(false);
+  });
+});
+
+describe('activeProtectionsLine', () => {
+  const SL = { tpsl: 'sl', sizePercent: 100 } as ProtectiveOrderEntry;
+  const TP = { tpsl: 'tp', sizePercent: 50 } as ProtectiveOrderEntry;
+
+  it('counts the active protections of each side, by kind', () => {
+    expect(
+      activeProtectionsLine({ long: { protective: [SL] }, short: { protective: [TP, SL, SL] } }),
+    ).toBe('Long 1 SL · Short 1 TP, 2 SL');
+  });
+
+  // Le bot ne pose pas une protection éteinte : la compter dirait une garde protégée qui ne l'est pas.
+  it('leaves out a protection that is switched off', () => {
+    expect(activeProtectionsLine({ long: { protective: [SL, { ...TP, enabled: false }] } })).toBe(
+      'Long 1 SL',
+    );
+  });
+
+  it('is null when nothing is active, or nothing is there', () => {
+    expect(activeProtectionsLine({ long: { protective: [{ ...SL, enabled: false }] } })).toBeNull();
+    expect(activeProtectionsLine({ short: { protective: [] } })).toBeNull();
+    expect(activeProtectionsLine(undefined)).toBeNull();
   });
 });

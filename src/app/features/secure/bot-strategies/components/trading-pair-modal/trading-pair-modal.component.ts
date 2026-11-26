@@ -78,7 +78,12 @@ import { toLocalIssuePath } from '../../../strategies/domain/strategy-path.util'
 import { branchSummary } from '../../../strategies/domain/strategy-summary.util';
 import { pruneEmptyRuleBranches } from '../../../strategies/domain/strategy-tree.ops';
 import { isLegacyPair } from '@syldel/trading-shared-types';
-import { composeSides, sideRulesOf, sideSignalsActive } from '../../domain/strategy-sides.util';
+import {
+  activeProtectionsLine,
+  composeSides,
+  sideRulesOf,
+  sideSignalsActive,
+} from '../../domain/strategy-sides.util';
 import {
   blockCanAct,
   documentRules,
@@ -423,13 +428,19 @@ export class TradingPairModalComponent implements OnInit {
       }));
   });
 
+  /**
+   * Les branches renseignées, puis les protections que la paire enregistrerait (`carriedSides`) :
+   * sans elles, une garde se résumait à « No rule yet », comme une stratégie vide.
+   */
   readonly rulesSummary = computed(() => {
     const document = this.ruleDocument();
-    return branchSummary(
+    const protections = activeProtectionsLine(this.carriedSides());
+    const rules = branchSummary(
       document ? documentRules(document) : undefined,
       this.ruleBranches(),
-      'No rule yet',
+      protections ? 'No rule' : 'No rule yet',
     );
+    return protections ? `${rules} · Protections: ${protections}` : rules;
   });
 
   /**

@@ -252,7 +252,8 @@
         </ion-item>
 
         <ion-item button (click)="editRules()">
-          <ion-label>
+          <!-- Retour à la ligne : avec les protections, le résumé dépasse une ligne à 360 px. -->
+          <ion-label class="ion-text-wrap">
             <p>{{ rulesSummary() }}</p>
             <h3>{{ ruleDocument() ? 'Edit rules' : 'Build rules' }}</h3>
           </ion-label>

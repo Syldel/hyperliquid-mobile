@@ -544,8 +544,8 @@ Les tests de `bot-pair-notice.util.spec.ts` la couvrent.
 n'en a aucune quand quelque chose agit (`rulesReady`, la règle `NOTHING_CAN_ACT` du bot recopiée en pré-contrôle). Pour
 une paire neuve : « Build rules », aucune règle, des protections, enregistrer. Fait dans le navigateur le 2026-11-26 sur
 `xyz:BRENTOIL`, jusqu'au « Save » de la paire exclu : le bot valide la garde (`{"valid":true}`) et la modale l'accepte.
-⚠️ La modale de paire ne dit alors que « No rule yet » : rien n'y montre que la garde porte un SL. Le résumé des
-protections viendra avec 4d, quand Bot Strategies ouvrira le builder.
+La modale de paire résume alors « No rule · Protections: Long 1 SL », et la bibliothèque de même
+(`activeProtectionsLine`) : « No rule yet » seul faisait lire une garde comme une stratégie vide.
 
 ⚠️ **Jusqu'à 4d, deux endroits portent le comportement de sortie et les interrupteurs d'une paire** : le formulaire de la
 modale de paire et le document qu'elle garde. Ils se recopient aux frontières — le formulaire reprend ceux du document

@@ -1,4 +1,9 @@
-import type { LogicalGroup, RuleNode, StrategyRules } from '@syldel/trading-shared-types';
+import type {
+  LogicalGroup,
+  ProtectiveOrderEntry,
+  RuleNode,
+  StrategyRules,
+} from '@syldel/trading-shared-types';
 import type { StrategyBranch, StrategyDocument } from '../models/strategy-document.model';
 import {
   branchSummary,
@@ -184,5 +189,15 @@ describe('documentSummary', () => {
         long: { signals: { enabled: false, entry: { ...GROUP, conditions: [] } } },
       }),
     ).toBe('Draft — no rule yet');
+  });
+
+  // Une garde n'a que ses protections : « Draft — no rule yet » la faisait lire comme vide.
+  it('names the active protections, and a guard as having no rule rather than a draft', () => {
+    expect(
+      summaryOf({
+        exitBehavior: 'NEVER',
+        long: { protective: [{ tpsl: 'sl', sizePercent: 100 } as ProtectiveOrderEntry] },
+      }),
+    ).toBe('No rule · Protections: Long 1 SL');
   });
 });
