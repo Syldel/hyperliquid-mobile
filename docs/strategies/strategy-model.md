@@ -384,18 +384,96 @@ C'est le seul service qui ait une base de données : ni le bot ni le gateway n'e
 l'authentification seule : il tient `tradingSettings` (la configuration des paires) et les données publiques de l'agent
 qui signe. Il est de fait le **service du compte**, et les stratégies, puis les watchlists, sont des données du compte.
 
-| option écartée     | pourquoi                                                                                                                                                             |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| un nouveau service | la séparation la plus nette, mais un service de plus à déployer et à maintenir seul (Dokku, secrets, CORS, versions de Node)                                         |
-| le bot             | il possède le catalogue et la validation, mais n'a pas de base, et mettre du stockage dans le processus qui passe les ordres ajoute du risque là où il coûte le plus |
+| option écartée     | pourquoi                                                                                                                                                                                                                                                                                                                                      |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| un nouveau service | la séparation la plus nette, mais un service de plus à déployer et à maintenir seul (Dokku, secrets, CORS, versions de Node), et un détenteur de plus de `JWT_USER_SECRET`, qui autorise les ordres auprès du gateway. Réexaminé le 2026-11-27 : pas maintenant, mais les données s'organisent dès aujourd'hui pour l'extraction (ci-dessous) |
+| le bot             | il possède le catalogue et la validation, mais n'a pas de base, et mettre du stockage dans le processus qui passe les ordres ajoute du risque là où il coûte le plus                                                                                                                                                                          |
 
 **Un module délimité, pour pouvoir l'extraire un jour sans réécriture** : ses propres collections (`strategies` et les
 versions publiées, `watchlists` plus tard), aucun champ ajouté au document `User` hormis `roles`, et aucune dépendance
 vers le code des utilisateurs en dehors de l'authentification.
 
+### Un module organisé comme un service à venir
+
+Décidé le 2026-11-27. Pas de micro-service tant qu'aucun besoin réel ne le justifie (charge, équipe, rythme de
+déploiement), mais **les données et le code du module `strategies` s'organisent comme s'il devait en devenir un** :
+l'extraire reviendrait alors à déplacer une base et un module, et à changer une URL.
+
+- **Une base Mongo séparée dès maintenant.** Le module ouvre sa propre connexion (`connectionName` de
+  `@nestjs/mongoose`) vers une base `strategies`, sur le même cluster que celle des comptes. Rien ne la relie aux
+  `users` ; le _watcher_ des comptes ne la voit pas, ce qui est voulu (une stratégie de la bibliothèque n'est pas
+  exécutée). Coût accepté : une chaîne de connexion de plus à configurer et à déployer.
+- **Aucune jointure avec les utilisateurs.** Un document porte `ownerId`, le `sub` du jeton, comme simple chaîne : ni
+  référence Mongoose ni `populate` vers `users`.
+- **Une identité qui tient hors de ce service.** Un document privé s'identifie par le couple (`ownerId`, `id`), l'`id`
+  restant celui de l'app (`st_…`). Une version publiée reçoit son propre identifiant global (`pub_…`) : c'est lui que
+  référencent les imports (`forkedFrom: { publishedId, version }`), jamais un `_id` Mongo.
+- **Le publié est un instantané autosuffisant** : la version figée, le nom de l'auteur recopié au moment de publier, la
+  date. La marketplace se lit sans consulter `users`.
+- **Les droits passent par une interface.** Publier exige `strategy:publish`, lu dans `users` (voir plus bas) ; le module
+  le demande à une interface (« ce compte a-t-il ce droit ? »), implémentée aujourd'hui par une lecture locale, demain
+  par un appel au service des comptes.
+- **Le module n'importe du reste que le garde d'authentification**, et son contrat d'API vit dans `trading-shared-types`,
+  écrit comme celui d'un service distant.
+- **Dans l'app, un service dédié** (`StrategyLibraryApiService`), pas une méthode de plus sur `UserService`. Son URL est
+  aujourd'hui celle du User Service ; elle deviendra un réglage à part le jour de l'extraction, pas avant — un champ de
+  configuration que rien ne distingue serait du bruit.
+
+**Ce qui reste hors du module : les paires.** Elles vivent avec le compte, l'agent qui signe et le bot qui les lit. C'est
+ce qui rend la frontière nette : stratégies et marketplace d'un côté, compte et exécution de l'autre.
+
+⚠️ **La question du service séparé reviendra avec la marketplace (5e).** Si elle sert des lectures publiques, peut-être
+sans authentification, les exposer depuis `nest-mongo-user` — qui détient les clés d'agent chiffrées — agrandit la surface
+d'attaque du service qui garde ce qu'il y a de plus sensible. Critères à peser à ce moment-là : des routes publiques
+nécessaires ou non, le volume de lecture attendu, et si l'isolation des clés vaut un service de plus.
+
+### Une paire garde une copie, et sa provenance
+
+Réexaminé le 2026-11-27, à partir d'une idée de l'utilisateur : des paires qui garderaient une **simple référence** vers
+une stratégie, publique ou privée. Retenu : la paire garde la **copie** qu'elle exécute, plus sa provenance.
+
+- **Une référence vivante ferait de chaque enregistrement un déploiement.** La bibliothèque accepte les brouillons :
+  rouvrir la stratégie d'une paire active pour essayer une idée la ferait exécuter au passage suivant, ou refuser par le
+  bot, et la paire cesserait de trader pour une édition faite pour réfléchir. Avec la bibliothèque « local d'abord »,
+  l'écran montrerait une version que le bot n'exécute pas encore. Et l'édition d'un auteur changerait le bot d'un
+  autre utilisateur qui référence sa stratégie publique.
+- **Une référence épinglée** (`strategyId` + `version`) répond à la première objection, mais impose de garder toutes les
+  versions pour toujours, couple le chemin de l'argent réel à l'état de la synchronisation, fait lire au bot deux
+  collections, laisse `oracle-flow-reversion` (hors bibliothèque) avec sa propre copie, et défait le geste unique de 4d.
+- **Le besoin derrière l'idée est réel** : améliorer une stratégie et en faire profiter ses paires. Il se sert par la
+  **provenance** : la copie porte `strategyId` et `version`, l'app dit qu'une version plus récente existe, et un geste
+  explicite l'applique aux paires choisies, avec le verdict du bot. C'est la référence, plus l'étape de déploiement.
+  De mémoire, Freqtrade référence la stratégie par son nom mais ne la reprend qu'au rechargement, et une alerte
+  TradingView garde l'état du script à sa création. ⚠️ Ni l'un ni l'autre relu dans leur documentation.
+- **Une seule collection `strategies`** porte les documents privés et, plus tard, les versions publiées — à condition
+  que le publié soit un instantané figé, jamais un document qu'on édite.
+
+### Les paires dans leur propre collection
+
+Décidé le 2026-11-27. **Le vrai défaut de `tradingSettings` n'est pas sa taille, c'est l'écrasement.** `PATCH
+/auth/strategy` remplace tout le champ d'un bloc, depuis la copie que la page a chargée : le PC qui modifie ETH à 10 h 10
+renvoie la version de BTC qu'il a lue à 10 h 00, et efface sans un mot le réglage fait sur le téléphone à 10 h 05 — que
+le bot exécute ensuite. Sur des paires qui pilotent de l'argent réel.
+
+- **Une collection `pairs`** dans la base des comptes, un document par paire (propriétaire, exchange, nom, ratio,
+  intervalle, activation, stratégie, version), écrite **paire par paire**, avec la version attendue et un `409` sur une
+  écriture périmée — le même mécanisme que la bibliothèque ;
+- **le compte fait autorité, sans file locale** : une paire pilote de l'argent réel, l'écrire exige un jeton (c'est déjà
+  le cas). Le modèle « compte seul », écarté pour la bibliothèque, est le bon ici ;
+- **le bot n'y voit rien** : `/internal/users` assemble `tradingSettings.<exchange>.pairs` depuis la collection, dans la
+  forme `IExchange` d'aujourd'hui, et le _watcher_ surveille aussi `pairs` pour déclencher le webhook ;
+- **une migration explicite** déplace les paires de `tradingSettings`, et dit ce qu'elle déplace ; l'activation de chaque
+  exchange reste sur le compte ;
+- **la limite des 10 000 caractères perd son objet** : elle ne protège plus que les réglages d'exchange, et une paire est
+  bornée seule.
+
+Commencer par les paires plutôt que par la bibliothèque (5a avant 5b) éprouve la version et le `409` côté serveur sur le
+cas le plus simple, sans file d'attente locale.
+
 Le webhook de `nest-mongo-user` ne surveille que la collection `users` (`mongo-watcher.service.ts`) : enregistrer une
 stratégie dans la bibliothèque ne resynchronise donc ni le bot ni le gateway, et c'est voulu. Le bot n'exécute que la
-copie rangée dans la paire, qui vit, elle, dans `tradingSettings`.
+copie rangée dans la paire, qui vit, elle, dans `tradingSettings` — dans la collection `pairs` après 5a, que le
+_watcher_ surveillera aussi.
 
 ⚠️ **Elle ne peut pas rejoindre `tradingSettings`.** Ce champ est un objet non typé (`Record<string, unknown>`), écrit en
 bloc par `PATCH /auth/strategy`, et refusé au-delà de **10 000 caractères** de JSON (`users.service.ts`,
@@ -442,6 +520,37 @@ seule l'adresse du wallet étant mémorisée, alors que `nest-mongo-user` exige 
 5. la bibliothèque locale est rangée par wallet, le serveur par compte : la correspondance est à établir.
 
 Le même mécanisme servira plus tard aux watchlists : il se construit une fois, pour deux collections.
+
+**Local d'abord, confirmé le 2026-11-27**, en connaissant son coût. Le jeton ne vit qu'une heure
+(`JWT_EXPIRES_IN=3600s` dans `nest-mongo-user`) : une bibliothèque « non synchronisée » sera l'état courant, et la
+synchronisation se fera surtout à la connexion suivante — entre le PC et le téléphone, les conflits seront réels.
+L'option écartée, le compte seul (lire hors connexion, n'enregistrer qu'avec un jeton, comme TradingView pour ses
+scripts), était plus simple mais demandait un mot de passe par heure d'édition. Allonger le jeton n'est pas une issue :
+le même jeton autorise les ordres auprès du gateway.
+
+**Le contrat vit dans `trading-shared-types`** (`strategy-library.ts`, 0.40.0) — `nest-mongo-user` en dépend donc, comme
+le bot et l'app :
+
+- le compte range le document tel que l'app l'écrit (`StrategyLibraryDocument`), et y ajoute `version` (1 à la première
+  écriture, +1 à chacune, suppression comprise), `storedAt` et `deletedAt` (`StrategyLibraryRecord`) ;
+- `PUT /strategies/:id` porte la version attendue (`expectedVersion`, **0** pour un document jamais rangé) ; toute autre
+  valeur que la version réelle donne `409 STALE_VERSION` avec ce que le compte range, création comprise ;
+- une suppression laisse une trace, contenu compris : l'autre appareil l'apprend, et la réécrire la fait revivre ;
+- `checkStrategyLibraryDocument` contrôle la forme et la taille, partagé pour que l'app sache avant d'envoyer : un champ
+  inconnu est nommé et refusé, la forme 1 refusée (l'app migre avant), 32 768 caractères de JSON au plus par document,
+  500 documents au plus par compte ;
+- les `id` restent ceux de l'app (`st_…`), et les références de la watchlist (`strategyId`) survivent au passage sur le
+  compte. ⚠️ L'import JSON accepte aujourd'hui n'importe quel `id` non vide ; un `id` hors du motif partagé
+  (`STRATEGY_ID_PATTERN`) sera refusé à la synchronisation, et l'app devra en donner un neuf, références comprises.
+
+Le compte et le wallet sont en 1:1 (`walletAddress` est unique dans le schéma `User`) : la correspondance du point 5
+ci-dessus est donc l'adresse du wallet, sans table à tenir.
+
+⚠️ **`tradingSettings` approche sa limite** — le « à mesurer » ci-dessus, mesuré le 2026-11-27 : une paire HMA 9/21 des
+deux côtés, avec un latent et deux protections par côté, fait 1 879 caractères ; le compte en tient **5** sous les
+10 000, moins avec des règles plus riches. Au-delà, `updateStrategy` lève une `Error` nue, donc un `500` anonyme. La
+limite date du squelette initial de `nest-mongo-user`, sans motif écrit. Résolu par 5a, qui sort les paires de ce champ
+(voir « Les paires dans leur propre collection ») ; jusque-là, ce refus reste anonyme.
 
 **La validation** (décidé le 2026-11-23). `nest-mongo-user` ne connaît pas le catalogue, qui appartient au bot. La
 bibliothèque accepte donc les **brouillons**, comme aujourd'hui en local : le service ne contrôle que la forme et la
@@ -506,27 +615,35 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
        l'un l'autre » ;
    - **4d — Bot Strategies ouvre le builder sur la copie de la paire**, et la modale Protective est retirée.
 5. **La bibliothèque sur le compte** (le module `strategies` de `nest-mongo-user` et sa synchronisation), puis le rôle
-   `admin` et ses droits, puis la marketplace : publier, lire, importer.
+   `admin` et ses droits, puis la marketplace : publier, lire, importer. En cinq temps (2026-11-27) :
+   - **5a — les paires dans leur collection** : écriture paire par paire avec version et `409`, assemblage pour l'app et
+     le bot, _watcher_, migration explicite de `tradingSettings`, Bot Strategies qui écrit paire par paire ;
+   - **5b — le module `strategies`** côté serveur, dans sa base, sur le même mécanisme, avec le contrat déjà écrit ;
+   - **5c — la synchronisation dans l'app**, l'état « non synchronisé » visible, « Save to library » depuis une paire, et
+     la provenance des paires avec le geste « appliquer la nouvelle version » ;
+   - **5d — `roles`, les droits**, leur lecture dans `/auth/me`, et le script qui accorde le rôle ;
+   - **5e — la marketplace** : publier une version figée, lister, importer (`forkedFrom`).
 6. **L'outil d'aide au placement des SL, TP et trailing stops** (une échelle de niveaux calculée par le bot).
 
 Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`.
 
 ### Où en est la réalisation
 
-⚠️ État au 2026-11-27 — les étapes 1 à 4c sont committées, 4d ne l'est pas ; le bot et l'app sont épinglés sur trading-shared-types
+⚠️ État au 2026-11-27 — les étapes 1 à 4d sont committées, 5a commence ; le bot et l'app sont épinglés sur trading-shared-types
 **0.39.0** (la taille des latents d'un côté bornée à l'allocation).
 
-| étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 — le modèle                | **fait** : types, validation par côté (`LEGACY_STRATEGY_SHAPE`, `UNKNOWN_EXIT_BEHAVIOR`, `INVALID_SIDE_SIGNALS`, `SIGNALS_ON_CODED_STRATEGY`, `NOTHING_CAN_ACT`, `RETIRED_LATENT_SIDE`, `UNSUPPORTED_LATENT_ORDER_TYPE`), `migrateLegacyPair`. Le bot lit la forme par côté ; l'app l'écrit et fait migrer                                                                                                                                                                                                                                                                                                                          |
-| 2 — le bot tient la promesse | **fait** : latents à déclencheur refusés ; « règles désactivées » ne fait plus sortir (`decidingSides`, éprouvé sur le faux gateway) ; une garde ne touche à rien à plat ; une position prend les protections de **son** côté ; le placement respecte le drapeau `enabled` d'une protection, que l'app montre et rend éditable ; l'app prévient à la pose d'un ordre manuel, avec l'heure du prochain passage servie par le bot                                                                                                                                                                                                     |
-| 3 — le backtest du bloc      | **fait** : `POST /analysis` reçoit le bloc entier (`strategy`) et le bot le rejoue avec les fonctions du réel (latents limite en maker sur traversée stricte, stops et cibles en taker, le pire d'abord dans une bougie, une position à la fois) ; en position, il annule les ordres limite non `reduceOnly`. L'app envoie le bloc, dessine les positions simulées, et backtest une paire depuis Bot Strategies                                                                                                                                                                                                                     |
-| 3 bis — la sortie            | **fait** — le bot : les règles ne ferment plus que sur un changement d'avis après l'ouverture. L'app : la confirmation avant d'ouvrir à la main sur une paire activée, et l'avis d'ordre manuel qui décrit la nouvelle règle                                                                                                                                                                                                                                                                                                                                                                                                        |
-| 4a — le format               | **fait** : `StrategyDocument` 2 (`block`) et sa migration, à la lecture comme à l'import (enveloppe de transfert 2) ; le builder règle le comportement de sortie et l'interrupteur de chaque côté, et écrit sous chaque côté ce qui ferme une position (`signalExitOf`) ; backtest et validation reçoivent le bloc rangé ; le chart n'évalue que les côtés allumés ; la modale de paire reprend le comportement et les interrupteurs du document choisi ou édité                                                                                                                                                                    |
-| 4b — les protections         | **fait** : la liste d'un côté de la modale Protective est un composant, `ProtectionListEditorComponent` (`bot-strategies/components/protection-list-editor/`), que la modale et le builder emploient ; le builder édite les protections de chaque côté, les range dans le bloc et refuse d'enregistrer une protection invalide en le disant ; ouvert depuis une paire, il s'ouvre sur les latents et protections de la paire, et ce qu'il rend fait foi                                                                                                                                                                             |
-| 4c — les latents             | **fait** : `LatentListEditorComponent` (`bot-strategies/components/latent-list-editor/`) édite l'ancre (sans `ENTRY`, que le bot n'offre pas à un latent), la distance, la taille et l'interrupteur de chaque latent ; la somme des latents actifs d'un côté s'affiche et se borne à 100 %, comme la validation partagée 0.39.0 ; la `condition` et le type d'ordre voyagent sans champ, et la carte dit qu'ils sont là ; le builder refuse d'enregistrer un latent invalide en le disant ; le chart backteste un document fait de latents seuls. Vu à 360 px dans les deux thèmes le 2026-11-27                                    |
-| 4d — la copie de la paire    | **fait (non committé)** : le builder s'ouvre sur la copie de la paire (`pairCopy`) — depuis la modale de paire (« Edit strategy ») et directement depuis le bouton glissé de la carte, qui enregistre au retour ; il fait juger au bot la stratégie réelle de la paire (`pairStrategyOf`) et n'écrit rien dans la bibliothèque. La modale de paire ne garde que marché, ratio, intervalle, activation, choix et réglages de stratégie, plus un résumé. La modale Protective est retirée. Choisir un document de la bibliothèque prend son bloc entier, après confirmation si des latents ou protections de la paire disparaîtraient |
-| 5 et 6                       | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 — le modèle                | **fait** : types, validation par côté (`LEGACY_STRATEGY_SHAPE`, `UNKNOWN_EXIT_BEHAVIOR`, `INVALID_SIDE_SIGNALS`, `SIGNALS_ON_CODED_STRATEGY`, `NOTHING_CAN_ACT`, `RETIRED_LATENT_SIDE`, `UNSUPPORTED_LATENT_ORDER_TYPE`), `migrateLegacyPair`. Le bot lit la forme par côté ; l'app l'écrit et fait migrer                                                                                                                                                                                                                                                                                                           |
+| 2 — le bot tient la promesse | **fait** : latents à déclencheur refusés ; « règles désactivées » ne fait plus sortir (`decidingSides`, éprouvé sur le faux gateway) ; une garde ne touche à rien à plat ; une position prend les protections de **son** côté ; le placement respecte le drapeau `enabled` d'une protection, que l'app montre et rend éditable ; l'app prévient à la pose d'un ordre manuel, avec l'heure du prochain passage servie par le bot                                                                                                                                                                                      |
+| 3 — le backtest du bloc      | **fait** : `POST /analysis` reçoit le bloc entier (`strategy`) et le bot le rejoue avec les fonctions du réel (latents limite en maker sur traversée stricte, stops et cibles en taker, le pire d'abord dans une bougie, une position à la fois) ; en position, il annule les ordres limite non `reduceOnly`. L'app envoie le bloc, dessine les positions simulées, et backtest une paire depuis Bot Strategies                                                                                                                                                                                                      |
+| 3 bis — la sortie            | **fait** — le bot : les règles ne ferment plus que sur un changement d'avis après l'ouverture. L'app : la confirmation avant d'ouvrir à la main sur une paire activée, et l'avis d'ordre manuel qui décrit la nouvelle règle                                                                                                                                                                                                                                                                                                                                                                                         |
+| 4a — le format               | **fait** : `StrategyDocument` 2 (`block`) et sa migration, à la lecture comme à l'import (enveloppe de transfert 2) ; le builder règle le comportement de sortie et l'interrupteur de chaque côté, et écrit sous chaque côté ce qui ferme une position (`signalExitOf`) ; backtest et validation reçoivent le bloc rangé ; le chart n'évalue que les côtés allumés ; la modale de paire reprend le comportement et les interrupteurs du document choisi ou édité                                                                                                                                                     |
+| 4b — les protections         | **fait** : la liste d'un côté de la modale Protective est un composant, `ProtectionListEditorComponent` (`bot-strategies/components/protection-list-editor/`), que la modale et le builder emploient ; le builder édite les protections de chaque côté, les range dans le bloc et refuse d'enregistrer une protection invalide en le disant ; ouvert depuis une paire, il s'ouvre sur les latents et protections de la paire, et ce qu'il rend fait foi                                                                                                                                                              |
+| 4c — les latents             | **fait** : `LatentListEditorComponent` (`bot-strategies/components/latent-list-editor/`) édite l'ancre (sans `ENTRY`, que le bot n'offre pas à un latent), la distance, la taille et l'interrupteur de chaque latent ; la somme des latents actifs d'un côté s'affiche et se borne à 100 %, comme la validation partagée 0.39.0 ; la `condition` et le type d'ordre voyagent sans champ, et la carte dit qu'ils sont là ; le builder refuse d'enregistrer un latent invalide en le disant ; le chart backteste un document fait de latents seuls. Vu à 360 px dans les deux thèmes le 2026-11-27                     |
+| 4d — la copie de la paire    | **fait** : le builder s'ouvre sur la copie de la paire (`pairCopy`) — depuis la modale de paire (« Edit strategy ») et directement depuis le bouton glissé de la carte, qui enregistre au retour ; il fait juger au bot la stratégie réelle de la paire (`pairStrategyOf`) et n'écrit rien dans la bibliothèque. La modale de paire ne garde que marché, ratio, intervalle, activation, choix et réglages de stratégie, plus un résumé. La modale Protective est retirée. Choisir un document de la bibliothèque prend son bloc entier, après confirmation si des latents ou protections de la paire disparaîtraient |
+| 5a — les paires              | **à faire** — en préparation : le contrat de la bibliothèque, pour 5b, est écrit dans `trading-shared-types` (`strategy-library.ts`, à taguer en 0.40.0)                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 5b à 6                       | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et
 `nest-trading-bot/docs/trading/analysis-api.md` ; l'écran dans [chart-overlays.md](../watchlist/chart-overlays.md#le-rapport-de-backtest),
