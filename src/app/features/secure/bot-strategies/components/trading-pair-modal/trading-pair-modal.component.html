@@ -175,36 +175,6 @@
       }
     </ion-list>
 
-    <!-- Exit Behavior -->
-    <ion-list inset>
-      <ion-item>
-        @if (isLoadingMetadata()) {
-          <ion-spinner name="crescent" slot="end" />
-        } @else if (metadataError()) {
-          <ion-note color="danger" slot="end">
-            <ion-icon name="alert-circle-outline" />
-            Failed to load
-          </ion-note>
-        }
-        <ion-select
-          formControlName="exitBehavior"
-          label="Exit Behavior"
-          labelPlacement="stacked"
-          interface="action-sheet"
-          placeholder="Select an exit behavior"
-        >
-          @for (eb of exitBehaviors(); track eb.value) {
-            <ion-select-option [value]="eb.value">{{ eb.label }}</ion-select-option>
-          }
-        </ion-select>
-      </ion-item>
-      @if (selectedExitBehaviorDescription()) {
-        <ion-note class="exit-behavior__description">
-          {{ selectedExitBehaviorDescription() }}
-        </ion-note>
-      }
-    </ion-list>
-
     <!-- Strategy Parameters (dynamiques) -->
     @if (currentStrategyParams().length > 0) {
       <ion-list inset [formGroup]="strategyParamsForm()">
@@ -240,54 +210,40 @@
       </ion-list>
     }
 
-    <!-- Strategy rules (stratégies pilotées par un arbre de conditions) -->
-    @if (usesRules()) {
+    <!-- La stratégie de la paire (étape 4d) : sa copie s'édite dans le builder — comportement de
+         sortie, règles, latents, protections —, pour une stratégie codée comme pour une à règles.
+         Le formulaire n'en porte plus aucun réglage : avant 4d, il en était un second exemplaire. -->
+    @if (form.controls.strategy.value) {
       <ion-list inset>
-        <ion-item button (click)="pickRules()">
-          <ion-label>
-            <p>Rules</p>
-            <h3>{{ ruleDocument()?.name ?? 'Choose from library' }}</h3>
-          </ion-label>
-          <ion-icon slot="end" name="chevron-forward-outline" />
-        </ion-item>
-
-        <ion-item button (click)="editRules()">
-          <!-- Retour à la ligne : avec les protections, le résumé dépasse une ligne à 360 px. -->
-          <ion-label class="ion-text-wrap">
-            <p>{{ rulesSummary() }}</p>
-            <h3>{{ ruleDocument() ? 'Edit rules' : 'Build rules' }}</h3>
-          </ion-label>
-          <ion-icon slot="end" name="chevron-forward-outline" />
-        </ion-item>
-
-        <!-- Un interrupteur par côté qui porte des règles (trading-shared-types 0.36.0). Éteint, le
-             côté n'entre plus et ses règles ne ferment plus jamais sa position : latents et
-             protections continuent. Ses règles restent enregistrées, pour le rallumer. -->
-        @for (side of ruleSides(); track side.key) {
-          <ion-item>
-            <ion-toggle [formControlName]="side.control" justify="space-between">
-              <ion-label class="ion-text-wrap">
-                {{ side.label }} rules active
-                @if (!form.controls[side.control].value) {
-                  <p>
-                    Off: no {{ side.key }} entry from the rules, and they never close a
-                    {{ side.key }} position. Latent orders and protections still apply.
-                  </p>
-                }
-              </ion-label>
-            </ion-toggle>
+        @if (usesRules()) {
+          <ion-item button (click)="pickRules()">
+            <ion-label class="ion-text-wrap">
+              <p>Start from a library strategy</p>
+              <h3>Pick from library</h3>
+            </ion-label>
+            <ion-icon slot="end" name="chevron-forward-outline" />
           </ion-item>
         }
 
-        @if (ruleDocument() && !rulesReady()) {
+        <ion-item button (click)="editStrategy()">
+          <ion-label class="ion-text-wrap">
+            @for (line of strategySummary(); track $index) {
+              <p>{{ line }}</p>
+            }
+            <h3>Edit strategy</h3>
+          </ion-label>
+          <ion-icon slot="end" name="chevron-forward-outline" />
+        </ion-item>
+
+        @if (usesRules() && !rulesReady()) {
           <ion-item lines="none">
             <ion-label class="ion-text-wrap">
               <ion-text color="warning">
                 <!-- `rulesReady` : des règles utilisables, et quelque chose qui agit — un côté
-                     allumé, ou des latents et protections reconduits (`blockCanAct`). -->
+                     allumé, un latent ou une protection actifs (`blockCanAct`). -->
                 <p>
-                  The bot cannot run this yet: it needs a side whose rules are on and usable, or
-                  protections.
+                  The bot cannot run this yet: it needs a side whose rules are on and usable, a
+                  latent entry or a protection.
                 </p>
               </ion-text>
             </ion-label>
@@ -299,7 +255,7 @@
         <ion-list inset>
           <ion-item lines="none">
             <ion-label>
-              <h3>The bot rejected these rules</h3>
+              <h3>The bot rejected this strategy</h3>
             </ion-label>
           </ion-item>
           @for (issue of serverIssues(); track issue.path + issue.code) {

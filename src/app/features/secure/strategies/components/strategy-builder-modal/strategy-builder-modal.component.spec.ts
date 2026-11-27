@@ -307,6 +307,158 @@ describe('StrategyBuilderModalComponent save flow', () => {
     });
   });
 
+  /**
+   * Ouvert depuis une paire (étape 4d) : le bloc édité est la copie de la paire, et rien n'entre dans
+   * la bibliothèque. Avant 4d, chaque édition depuis une paire y rangeait un document neuf,
+   * protections de la paire comprises. Le bot juge la stratégie **réelle** de la paire — son
+   * `shortname` et le bloc —, et non un document `advanced-rules` qui n'existera nulle part.
+   */
+  describe('on the copy of a pair (step 4d)', () => {
+    const RULES_ENVELOPE = { name: 'Advanced Logical Rules', shortname: 'advanced-rules' };
+    const CODED_ENVELOPE = {
+      name: 'Oracle Flow Reversion',
+      shortname: 'oracle-flow-reversion',
+      settings: { lookback: 20 },
+    };
+
+    function mountCopy(
+      rules: StrategyRules,
+      envelope: { name: string; shortname: string; settings?: Record<string, number> },
+      branches?: readonly never[],
+    ): void {
+      fixture = TestBed.createComponent(StrategyBuilderModalComponent);
+      component = fixture.componentInstance;
+      fixture.componentRef.setInput('initialDocument', document(rules));
+      fixture.componentRef.setInput('pairCopy', { pairName: 'xyz:BRENTOIL', envelope });
+      if (branches) fixture.componentRef.setInput('branches', branches);
+      fixture.detectChanges();
+    }
+
+    it('gives the copy back to the pair without writing to the library', async () => {
+      mountCopy({ long: { entry: filledGroup } }, RULES_ENVELOPE);
+
+      await component.save();
+
+      expect(saved).toEqual([]);
+      expect(modalCtrl.dismissed.at(-1)?.role).toBe('confirm');
+      const returned = modalCtrl.dismissed.at(-1)?.data as StrategyDocument;
+      expect(returned.block.long?.signals?.entry).toEqual(filledGroup);
+    });
+
+    it('asks the bot about the strategy of the pair, not about a library document', async () => {
+      mountCopy({ long: { entry: filledGroup } }, RULES_ENVELOPE);
+
+      await component.save();
+
+      expect(validated).toHaveLength(1);
+      expect(validated[0]).toMatchObject({
+        name: 'Advanced Logical Rules',
+        shortname: 'advanced-rules',
+        long: { signals: { enabled: true, entry: filledGroup } },
+      });
+    });
+
+    // Une stratégie codée n'a ni branche ni signal : le builder ne garde que ses ordres. Le bot la
+    // juge sous son propre `shortname`, réglages compris.
+    it('judges a coded strategy under its own name, with its settings and no signal', async () => {
+      mountCopy({}, CODED_ENVELOPE, []);
+      component.protections.controls.long.push(
+        protectiveEntryGroup({ tpsl: 'sl', sizePercent: 100 }),
+      );
+      component.onProtectionsChanged('long');
+
+      await component.save();
+
+      expect(validated).toHaveLength(1);
+      expect(validated[0]).toMatchObject({
+        shortname: 'oracle-flow-reversion',
+        settings: { lookback: 20 },
+      });
+      expect(validated[0].long?.signals).toBeUndefined();
+      expect(validated[0].long?.protective).toHaveLength(1);
+      expect(modalCtrl.dismissed.at(-1)?.role).toBe('confirm');
+    });
+
+    // Le filet : la page et la modale de paire retirent les signaux avant d'ouvrir une stratégie
+    // codée, mais une copie qui en porterait encore ne doit pas les faire juger — ni écrire.
+    it('never sends signals for a coded strategy, even from a copy that carries some', async () => {
+      mountCopy({ long: { entry: filledGroup } }, CODED_ENVELOPE, []);
+      component.protections.controls.long.push(
+        protectiveEntryGroup({ tpsl: 'sl', sizePercent: 100 }),
+      );
+      component.onProtectionsChanged('long');
+
+      await component.save();
+
+      expect(validated).toHaveLength(1);
+      expect(validated[0].long?.signals).toBeUndefined();
+    });
+
+    // Pas de brouillon ici : une paire ne s'enregistre pas sur ce que le bot refuse.
+    it('stays open on what the bot rejects', async () => {
+      validationResult = {
+        valid: false,
+        issues: [
+          { code: 'MISSING_ANCHOR', path: 'strategy.long.protective[0].anchor', message: 'x' },
+        ],
+      } as StrategyValidationResult;
+      mountCopy({ long: { entry: filledGroup } }, RULES_ENVELOPE);
+
+      await component.save();
+
+      expect(modalCtrl.dismissed).toEqual([]);
+      expect(saved).toEqual([]);
+      expect(toastCtrl.messages.at(-1)).toContain('rejected');
+    });
+
+    it('stays open on rules this build knows will not run, without asking the bot', async () => {
+      mountCopy(
+        {
+          long: { entry: { type: 'logical', operator: 'AND', conditions: [] }, exit: filledGroup },
+        } as StrategyRules,
+        RULES_ENVELOPE,
+      );
+
+      await component.save();
+
+      expect(validated).toEqual([]);
+      expect(modalCtrl.dismissed).toEqual([]);
+      expect(toastCtrl.messages.at(-1)).toContain('Not applied');
+    });
+
+    // Comme la modale de paire à l'enregistrement : un bot qui tousse ne bloque pas la configuration.
+    it('gives the copy back with a word when the bot cannot be reached', async () => {
+      validationFails = true;
+      mountCopy({ long: { entry: filledGroup } }, RULES_ENVELOPE);
+
+      await component.save();
+
+      expect(modalCtrl.dismissed.at(-1)?.role).toBe('confirm');
+      expect(toastCtrl.messages.at(-1)).toContain('could not be reached');
+    });
+
+    // Une stratégie codée ne déclare aucune branche : sans ses deux côtés, ses latents et
+    // protections n'auraient plus aucun éditeur depuis que la modale Protective est retirée.
+    it('shows both sides of a coded strategy, with no branch', () => {
+      mountCopy({}, CODED_ENVELOPE, []);
+
+      expect(component.sides().map((side) => [side.key, side.branches.length])).toEqual([
+        ['long', 0],
+        ['short', 0],
+      ]);
+    });
+
+    it('names the pair instead of asking for a name', () => {
+      mountCopy({}, CODED_ENVELOPE, []);
+      const host = fixture.nativeElement as HTMLElement;
+
+      expect(host.querySelector('.pair-copy')?.textContent).toContain(
+        'xyz:BRENTOIL · Oracle Flow Reversion',
+      );
+      expect(host.querySelector('ion-input[label="Name"]')).toBeNull();
+    });
+  });
+
   it('does nothing without a name', async () => {
     mount({ long: { entry: filledGroup } });
     component.store.setName('   ');

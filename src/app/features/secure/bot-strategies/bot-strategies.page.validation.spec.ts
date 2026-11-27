@@ -11,8 +11,8 @@ import type {
   StrategyValidationResult,
 } from '@syldel/trading-shared-types';
 import { Observable, of, throwError } from 'rxjs';
+import { StrategyBuilderModalComponent } from '../strategies/components/strategy-builder-modal/strategy-builder-modal.component';
 import { BotStrategiesPage } from './bot-strategies.page';
-import { ProtectiveModalComponent } from './components/protective-modal/protective-modal.component';
 import { TradingPairModalComponent } from './components/trading-pair-modal/trading-pair-modal.component';
 
 /**
@@ -183,15 +183,21 @@ describe('BotStrategiesPage — a strategy the bot refuses', () => {
     expect(asked).toHaveLength(2);
   });
 
-  it('opens the protections of a pair refused for its protections', async () => {
+  // Depuis l'étape 4d, les protections d'une paire s'éditent dans le builder, sur sa copie : la modale Protective
+  // n'existe plus.
+  it('opens the builder on the pair copy for a refusal of its protections', async () => {
     await load();
     const create = vi.spyOn(TestBed.inject(ModalController), 'create');
 
     page.fixPair('hyperliquid', pair('BTC'), new Event('click'));
+    await vi.waitFor(() => expect(create).toHaveBeenCalled());
 
-    expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ component: ProtectiveModalComponent }),
-    );
+    const options = create.mock.calls[0][0] as {
+      component: unknown;
+      componentProps: { pairCopy: () => { pairName: string } };
+    };
+    expect(options.component).toBe(StrategyBuilderModalComponent);
+    expect(options.componentProps.pairCopy().pairName).toBe('BTC');
   });
 
   it('opens the pair form for a refusal of its rules', async () => {

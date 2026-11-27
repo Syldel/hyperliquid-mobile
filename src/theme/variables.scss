@@ -111,11 +111,14 @@ $dark-text: #feffff;
   //   fond de page `#feffff`                        6,26:1
   //   `--ion-background-color-step-100` `#e8e8e8`   5,12:1   ← bandeau backtest
   //   `rgba(success-rgb, .1)` sur blanc             5,43:1   ← puces user-fills
-  //   `--ion-background-color-step-50` `#f3f4f4`    5,69:1   ← protective-modal
+  //   `--ion-background-color-step-50` `#f3f4f4`    5,69:1   ← cartes des éditeurs de liste
   //
   // Le quatrième a été trouvé après coup, en relisant les feuilles : les cartes
-  // de `protective-modal` ont leur propre fond, et le vert d'Ionic y tombait à
-  // 1,77:1. Une liste de fonds ne se devine pas, elle se relit.
+  // de `protective-modal` avaient leur propre fond, et le vert d'Ionic y tombait à
+  // 1,77:1. Une liste de fonds ne se devine pas, elle se relit. La modale est
+  // retirée depuis l'étape 4d ; ses cartes vivent dans
+  // `bot-strategies/components/_order-entry-list.scss`, que compilent l'éditeur de
+  // protections et celui de latents, sur le même fond.
   //
   // Le vert le plus clair qui passe les trois est `#187732` (4,60 sur le palier
   // 100), à 0,1 du seuil : un fond un peu différent le ferait retomber. Deux

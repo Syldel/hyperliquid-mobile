@@ -38,8 +38,8 @@ import { addIcons } from 'ionicons';
 import {
   addOutline,
   alertCircleOutline,
+  optionsOutline,
   pencilOutline,
-  shieldCheckmarkOutline,
   statsChartOutline,
   swapHorizontalOutline,
   trashOutline,
@@ -47,10 +47,16 @@ import {
   trendingUpOutline,
 } from 'ionicons/icons';
 import { EMPTY, catchError, debounceTime, firstValueFrom, Subject, switchMap } from 'rxjs';
+import { StrategyBuilderModalComponent } from '../strategies/components/strategy-builder-modal/strategy-builder-modal.component';
 import {
-  ProtectiveModalComponent,
-  ProtectiveModalResult,
-} from './components/protective-modal/protective-modal.component';
+  ruleBranchesOf,
+  toStrategyDocument,
+  withBlockRules,
+  type StrategyDocument,
+} from '../strategies/models/strategy-document.model';
+import { generateStrategyId } from '../strategies/services/strategy-library.service';
+import { exchangeCatalogue, resolveStrategyMeta } from './domain/exchange-catalogue.util';
+import { envelopeOf, pairStrategyOf } from './domain/pair-strategy.util';
 import {
   TradingPairModalComponent,
   TradingPairModalResult,
@@ -141,7 +147,7 @@ export class BotStrategiesPage extends MenuBasePage {
       alertCircleOutline,
       pencilOutline,
       trashOutline,
-      shieldCheckmarkOutline,
+      optionsOutline,
       swapHorizontalOutline,
       trendingUpOutline,
       trendingDownOutline,
@@ -368,15 +374,15 @@ export class BotStrategiesPage extends MenuBasePage {
       void this.openMigration(exchangeKey, pair);
       return;
     }
-    // Une stratégie refusée pour ses protections se corrige dans leur modale ; tout le reste — marché, stratégie
-    // inconnue, règles refusées — dans celle de la paire. Un marché ou une stratégie inexécutable prime : sans eux, les
-    // protections ne servent à rien.
+    // Une stratégie refusée pour ses protections se corrige dans le builder, sur la copie de la paire ; tout le
+    // reste — marché, stratégie inconnue, règles refusées — dans la modale de la paire. Un marché ou une stratégie
+    // inexécutable prime : sans eux, les protections ne servent à rien.
     const fixesProtections =
       !isKnownUnexecutableMarket(this.marketStatus(pair)) &&
       !isKnownUnexecutable(this.strategyStatus(exchangeKey, pair)) &&
       this.refusalIsProtective(exchangeKey, pair);
     void (fixesProtections
-      ? this.openProtectiveStrategyModal(exchangeKey, pair)
+      ? this.openPairStrategy(exchangeKey, pair)
       : this.openEditModal(exchangeKey, pair));
   }
 
@@ -469,43 +475,54 @@ export class BotStrategiesPage extends MenuBasePage {
   }
 
   // ------------------------------------------------------------------ //
-  //  Protective
+  //  Strategy of a pair
   // ------------------------------------------------------------------ //
 
-  async openProtectiveStrategyModal(exchangeKey: string, pair: TradingPair): Promise<void> {
+  /**
+   * Ouvre le builder sur la copie de stratégie de la paire, et l'enregistre au compte au retour
+   * (étape 4d) : régler un stop ou un latent reste un seul geste, comme du temps de la modale
+   * Protective, qu'il remplace. Le builder juge la stratégie réelle de la paire avec le bot avant
+   * de la rendre (`pairCopy`), et rien n'entre dans la bibliothèque.
+   *
+   * Une paire sans stratégie, ou dont le catalogue ne sert pas (ou pas encore) la stratégie, passe
+   * par la modale de paire : c'est elle qui le dit et fait choisir. Les branches de règles viennent
+   * du catalogue, jamais de la paire — une stratégie codée n'en a aucune.
+   */
+  async openPairStrategy(exchangeKey: string, pair: TradingPair): Promise<void> {
     if (this.isLegacy(pair)) return this.openMigration(exchangeKey, pair);
 
+    const meta = resolveStrategyMeta(
+      exchangeCatalogue(this.botService.strategiesByExchange(), exchangeKey),
+      pair.strategy?.shortname,
+    );
+    if (!pair.strategy || !meta) return this.openEditModal(exchangeKey, pair);
+
+    const branches = ruleBranchesOf(meta.parameters);
+    const usesRules = branches.length > 0;
+    const copy = toStrategyDocument(pair.strategy, generateStrategyId());
+    const envelope = envelopeOf(pair.strategy);
+
     const modal = await this.modalCtrl.create({
-      component: ProtectiveModalComponent,
+      component: StrategyBuilderModalComponent,
       componentProps: {
-        pair: () => pair,
+        // Une stratégie codée ne montre ni n'emporte de signaux (`SIGNALS_ON_CODED_STRATEGY`).
+        initialDocument: () =>
+          usesRules ? copy : { ...copy, block: withBlockRules(copy.block, {}) },
+        branches: () => branches,
+        pairCopy: () => ({ pairName: pair.name, envelope }),
       },
       breakpoints: [0, 1],
       initialBreakpoint: 1,
-      cssClass: 'protective-modal',
     });
-
     await modal.present();
 
-    const { data, role } = await modal.onDidDismiss<ProtectiveModalResult>();
-    if (role === 'confirm' && data) {
-      this.applyProtectiveStrategy(data.pair, exchangeKey, pair.name);
-    }
-  }
+    const { data, role } = await modal.onDidDismiss<StrategyDocument>();
+    if (role !== 'confirm' || !data) return;
 
-  private applyProtectiveStrategy(
-    updatedPair: TradingPair,
-    exchangeKey: string,
-    originalName: string,
-  ): void {
-    this.user.update((user) => {
-      if (!user?.tradingSettings?.[exchangeKey]) return user;
-      const pairs = user.tradingSettings[exchangeKey].pairs.map((p) =>
-        p.name === originalName ? updatedPair : p,
-      );
-      return this.patchExchange(user, exchangeKey, { pairs });
-    });
-    this.triggerSave();
+    this.applyEdit(
+      { exchangeKey, pair: { ...pair, strategy: pairStrategyOf(envelope, data.block, usesRules) } },
+      pair.name,
+    );
   }
 
   protGroups(entries: ProtectiveOrderEntry[]) {

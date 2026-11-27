@@ -51,6 +51,10 @@ import {
   protectionListValue,
   type ProtectionList,
 } from '../../../bot-strategies/components/protection-list-editor/protection-list.form';
+import {
+  pairStrategyOf,
+  type PairStrategyEnvelope,
+} from '../../../bot-strategies/domain/pair-strategy.util';
 import { signalExitOf } from '../../../open-orders/open-form/bot-pair-notice.util';
 import { locateIssue } from '../../domain/strategy-issues.util';
 import { createLogicalGroup } from '../../domain/strategy-node.factory';
@@ -117,6 +121,16 @@ export class StrategyBuilderModalComponent implements OnInit {
   readonly initialDocument = input<StrategyDocument | null>(null);
   /** Branches proposées — voir `DEFAULT_STRATEGY_BRANCHES` pour le choix de les passer en entrée. */
   readonly branches = input<readonly StrategyBranch[]>(DEFAULT_STRATEGY_BRANCHES);
+  /**
+   * Ouvert sur la **copie d'une paire** (étape 4d) : le bloc édité est celui de la paire, et rien
+   * n'est écrit dans la bibliothèque. Le bot juge la stratégie réelle de la paire — son
+   * enveloppe (`shortname`, réglages) et le bloc —, codée ou à règles. `null` : un document de la
+   * bibliothèque, qu'enregistrer range dans la bibliothèque.
+   *
+   * Avant 4d, le builder ouvert depuis une paire rangeait un document neuf dans la bibliothèque à
+   * chaque édition, protections de la paire comprises.
+   */
+  readonly pairCopy = input<{ pairName: string; envelope: PairStrategyEnvelope } | null>(null);
 
   readonly store = inject(StrategyBuilderStore);
   private readonly bot = inject(BotService);
@@ -143,13 +157,13 @@ export class StrategyBuilderModalComponent implements OnInit {
    * s'allume ou s'éteint, et la phrase de sortie parle d'un côté, pas d'une branche.
    */
   readonly sides = computed<SideSection[]>(() =>
-    (['long', 'short'] as const)
-      .map((key) => ({
-        key,
-        label: key === 'long' ? 'Long' : 'Short',
-        branches: this.branches().filter((branch) => branch.id.startsWith(`${key}.`)),
-      }))
-      .filter((side) => side.branches.length > 0),
+    // Les deux côtés, toujours : une stratégie codée ne déclare aucune branche de règles, et ses
+    // latents et protections s'éditent ici depuis que la modale Protective est retirée (4d).
+    (['long', 'short'] as const).map((key) => ({
+      key,
+      label: key === 'long' ? 'Long' : 'Short',
+      branches: this.branches().filter((branch) => branch.id.startsWith(`${key}.`)),
+    })),
   );
 
   /**
@@ -291,6 +305,12 @@ export class StrategyBuilderModalComponent implements OnInit {
       return;
     }
 
+    const pairCopy = this.pairCopy();
+    if (pairCopy) {
+      await this.applyToPair(document, pairCopy.envelope);
+      return;
+    }
+
     this.saving.set(true);
     this.store.noteSaveAttempt();
     this.store.setServerIssues([]);
@@ -352,6 +372,46 @@ export class StrategyBuilderModalComponent implements OnInit {
         await this.toast('Saved. The bot could not be reached to validate it.', 'warning');
         await this.modalCtrl.dismiss(saved, 'confirm');
       }
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  /**
+   * Rend la copie éditée à la paire, après le verdict du bot sur la stratégie **réelle** de la
+   * paire (`pairStrategyOf`). Rien n'est écrit ici : c'est la paire qui s'enregistre ensuite.
+   *
+   * Pas de brouillon dans ce mode : une paire ne s'enregistre pas avec des règles que ce build sait
+   * cassées, ni avec ce que le bot refuse. La modale reste donc ouverte sur le rapport. Bot
+   * injoignable : on le dit et on rend la copie, comme la modale de paire le fait à
+   * l'enregistrement — un blocage rendrait la configuration impossible dès que le service tousse.
+   */
+  private async applyToPair(
+    document: StrategyDocument,
+    envelope: PairStrategyEnvelope,
+  ): Promise<void> {
+    this.saving.set(true);
+    this.store.noteSaveAttempt();
+    this.store.setServerIssues([]);
+
+    try {
+      if (this.store.localIssues().length > 0) {
+        await this.toast('Not applied — fix the issues below first.', 'warning');
+        return;
+      }
+
+      const strategy = pairStrategyOf(envelope, document.block, this.branches().length > 0);
+      try {
+        const result = await firstValueFrom(this.bot.validateStrategy(strategy));
+        if (!result.valid) {
+          this.store.setServerIssues(result.issues);
+          await this.toast('Not applied — the bot rejected this strategy, see below.', 'warning');
+          return;
+        }
+      } catch {
+        await this.toast('The bot could not be reached to validate this strategy.', 'warning');
+      }
+      await this.modalCtrl.dismiss(document, 'confirm');
     } finally {
       this.saving.set(false);
     }

@@ -3,7 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TradingPair } from '@models/user.interface';
 import { AvailableCapitalService } from '@services/available-capital.service';
 import { BotService } from '@services/bot.service';
-import { ModalController } from '@ionic/angular/standalone';
+import { AlertController, ModalController } from '@ionic/angular/standalone';
 import type {
   ExchangesMetaResponse,
   LatentOrderEntry,
@@ -17,6 +17,7 @@ import {
   toStrategyDocument,
   type StrategyDocument,
 } from '../../../strategies/models/strategy-document.model';
+import { StrategyLibraryService } from '../../../strategies/services/strategy-library.service';
 import {
   TradingPairModalComponent,
   type TradingPairModalResult,
@@ -61,8 +62,15 @@ const META = {
   intervals: ['60', '240'],
   exchanges: ['hyperliquid'],
   strategies: { hyperliquid: [ORACLE_FLOW, ADVANCED_RULES] },
+  // Les trois comportements que le bot sert, recopiés de `EXIT_BEHAVIORS` dans
+  // `nest-trading-bot/src/exchanges/exchanges.service.ts`. Ce double a longtemps servi une valeur
+  // `NO_ALGO_EXIT` que le bot n'a jamais connue : « No Algo Exit » est le libellé de `NEVER`.
   globalOptions: {
-    exitBehaviors: [{ label: 'No Algo Exit', value: 'NO_ALGO_EXIT', description: '' }],
+    exitBehaviors: [
+      { label: 'Pure Strategy Signal', value: 'STRATEGY_SIGNAL', description: '' },
+      { label: 'Exit on Profit Only', value: 'EXIT_ON_PROFIT_ONLY', description: '' },
+      { label: 'No Algo Exit', value: 'NEVER', description: '' },
+    ],
   },
 } as unknown as ExchangesMetaResponse;
 
@@ -76,7 +84,7 @@ function pair(overrides: Partial<TradingPair> = {}): TradingPair {
     strategy: {
       name: 'Oracle Flow Reversion',
       shortname: 'oracle-flow-reversion',
-      exitBehavior: 'NO_ALGO_EXIT' as never,
+      exitBehavior: 'NEVER',
     },
     ...overrides,
   } as TradingPair;
@@ -129,8 +137,10 @@ describe('TradingPairModalComponent prefill', () => {
       ratio: 20,
       interval: '60',
       enabled: true,
-      exitBehavior: 'NO_ALGO_EXIT',
     });
+    // Le comportement de sortie appartient à la stratégie depuis 0.36.0, et ne s'édite plus que dans
+    // le builder (4d) : il voyage dans la copie, pas dans le formulaire.
+    expect(component.strategyCopy()?.block.exitBehavior).toBe('NEVER');
   });
 
   /**
@@ -163,10 +173,10 @@ describe('TradingPairModalComponent prefill', () => {
         },
       } as Partial<TradingPair>),
     );
-    expect(component.ruleDocument()?.name).toBe('Stored');
+    expect(component.strategyCopy()?.name).toBe('Stored');
 
     // L'utilisateur en choisit une autre dans sa bibliothèque.
-    component.ruleDocument.set({
+    component.strategyCopy.set({
       id: 'st_picked',
       name: 'Picked',
       block: { exitBehavior: 'STRATEGY_SIGNAL' },
@@ -177,7 +187,7 @@ describe('TradingPairModalComponent prefill', () => {
 
     component.ngOnInit();
 
-    expect(component.ruleDocument()?.name).toBe('Picked');
+    expect(component.strategyCopy()?.name).toBe('Picked');
   });
 
   /**
@@ -217,8 +227,8 @@ describe('TradingPairModalComponent prefill', () => {
       } as Partial<TradingPair>),
     );
 
-    expect(component.ruleDocument()?.name).toBe('Breakout');
-    expect(documentRules(component.ruleDocument()!)).toEqual({
+    expect(component.strategyCopy()?.name).toBe('Breakout');
+    expect(documentRules(component.strategyCopy()!)).toEqual({
       long: { entry: { type: 'logical', operator: 'AND', conditions: [] } },
     });
   });
@@ -227,7 +237,7 @@ describe('TradingPairModalComponent prefill', () => {
     mount(undefined);
 
     expect(component.form.getRawValue().pairName).toBe('');
-    expect(component.ruleDocument()).toBeNull();
+    expect(component.strategyCopy()).toBeNull();
   });
 });
 
@@ -349,7 +359,7 @@ describe('TradingPairModalComponent exchange-scoped catalogue', () => {
     exchanges: ['hyperliquid', 'binance'],
     strategies: { hyperliquid: [ORACLE_FLOW, ADVANCED_RULES], binance: [SPOT_GRID] },
     globalOptions: {
-      exitBehaviors: [{ label: 'No Algo Exit', value: 'NO_ALGO_EXIT', description: '' }],
+      exitBehaviors: META.globalOptions.exitBehaviors,
     },
   } as unknown as ExchangesMetaResponse;
 
@@ -496,7 +506,7 @@ describe('TradingPairModalComponent exchange-scoped catalogue', () => {
     component.form.patchValue({ exchangeKey: 'binance' });
 
     expect(component.form.getRawValue().strategy).toBeNull();
-    expect(component.ruleDocument()?.name).toBe('Breakout');
+    expect(component.strategyCopy()?.name).toBe('Breakout');
   });
 
   it('announces an exchange the bot declares nothing for', () => {
@@ -554,8 +564,13 @@ describe('TradingPairModalComponent exchange-scoped catalogue', () => {
  * Ce que l'enregistrement écrit, dans la forme par côté de
  * trading-shared-types 0.36.0 : `exitBehavior` dans la stratégie, les signaux
  * de chaque côté avec leur interrupteur, et les latents et protections de
- * chaque côté reconduits — ils appartiennent à la paire, et changer de règles
- * ne doit pas effacer en silence les TP/SL réglés ailleurs.
+ * chaque côté.
+ *
+ * Depuis l'étape 4d, tout ce bloc vit dans la **copie** de la paire
+ * (`strategyCopy`), que seul le builder édite : le formulaire n'en porte plus
+ * aucun réglage. Ce qui est gardé ici, c'est qu'il l'écrive sans rien en
+ * perdre, que le builder s'ouvre sur elle, et qu'un document de la
+ * bibliothèque ne la remplace pas sans le dire.
  */
 describe('TradingPairModalComponent — what saving writes', () => {
   let fixture: ComponentFixture<TradingPairModalComponent>;
@@ -668,24 +683,16 @@ describe('TradingPairModalComponent — what saving writes', () => {
     expect(pair.strategy?.short?.protective).toEqual(sidedPair().strategy?.short?.protective);
   });
 
-  // Éteindre un côté ne doit pas effacer ses règles : on les rallume plus tard.
-  it('writes a side switched off with its rules kept and its signals disabled', async () => {
-    mount(sidedPair());
+  // Éteindre un côté ne doit pas effacer ses règles : on les rallume plus tard. L'interrupteur vit
+  // dans le builder depuis 4d ; le formulaire doit seulement ne rien perdre en ré-enregistrant.
+  it('keeps a side switched off, its rules kept, when the pair is saved again', async () => {
+    const off = sidedPair();
+    off.strategy!.long!.signals!.enabled = false;
+    mount(off);
 
-    component.form.patchValue({ longActive: false });
     const pair = await saved();
 
     expect(pair.strategy?.long?.signals).toEqual({ enabled: false, entry: ABOVE_100 });
-  });
-
-  it('shows a side that was switched off as off when the pair is reopened', () => {
-    const off = sidedPair();
-    off.strategy!.long!.signals!.enabled = false;
-
-    mount(off);
-
-    expect(component.form.getRawValue().longActive).toBe(false);
-    expect(documentRules(component.ruleDocument()!)).toEqual({ long: { entry: ABOVE_100 } });
   });
 
   // Le filet de la page, qui fait migrer avant d'ouvrir cette modale : sur
@@ -700,7 +707,7 @@ describe('TradingPairModalComponent — what saving writes', () => {
         protective: { entries: [STOP] },
       },
     } as unknown as TradingPair);
-    component.ruleDocument.set(
+    component.strategyCopy.set(
       toStrategyDocument(
         {
           name: 'Breakout',
@@ -715,14 +722,83 @@ describe('TradingPairModalComponent — what saving writes', () => {
     expect(modalCtrl.dismissed).toHaveLength(0);
   });
 
-  describe('the block of a library document (schema 2)', () => {
+  describe('a coded strategy', () => {
+    /** Oracle Flow, codée : aucun signal, mais un stop long et un latent, édités dans le builder. */
+    const codedPair = (): TradingPair => ({
+      ...sidedPair(),
+      strategy: {
+        name: 'Oracle Flow Reversion',
+        shortname: 'oracle-flow-reversion',
+        exitBehavior: 'NEVER',
+        long: { latent: [LATENT], protective: [STOP] },
+      },
+    });
+
+    it('carries its latents and protections over', async () => {
+      mount(codedPair());
+
+      const pair = await saved();
+
+      expect(pair.strategy).toMatchObject({
+        shortname: 'oracle-flow-reversion',
+        exitBehavior: 'NEVER',
+        long: { latent: [LATENT], protective: [STOP] },
+      });
+    });
+
+    // `SIGNALS_ON_CODED_STRATEGY` : des règles reprises d'une stratégie à règles choisie avant ne
+    // partent pas avec une stratégie codée — mais latents et protections, eux, restent la paire.
+    it('drops the signals left from a rule strategy, and keeps the orders', async () => {
+      mount(sidedPair());
+
+      component.form.patchValue({ strategy: ORACLE_FLOW });
+      const pair = await saved();
+
+      expect(pair.strategy?.shortname).toBe('oracle-flow-reversion');
+      expect(pair.strategy?.long).toEqual({ latent: [LATENT], protective: [STOP] });
+    });
+
+    // Avant 4d, seule une stratégie à règles passait par le verdict du bot. Une stratégie codée
+    // porte désormais elle aussi un bloc édité ici : ses protections se jugent avant d'être écrites.
+    it('asks the bot before saving it, and stays open on a refusal', async () => {
+      mount(codedPair());
+      const validate = vi.spyOn(TestBed.inject(BotService), 'validateStrategy').mockReturnValue(
+        of({
+          valid: false,
+          issues: [
+            {
+              code: 'MISSING_ANCHOR',
+              path: 'strategy.long.protective[0].anchor',
+              message: 'Missing anchor.',
+            },
+          ],
+        }) as never,
+      );
+
+      await component.submit();
+
+      expect(validate).toHaveBeenCalledWith(
+        expect.objectContaining({ shortname: 'oracle-flow-reversion' }),
+      );
+      expect(modalCtrl.dismissed).toHaveLength(0);
+      expect(component.serverIssues().map((issue) => issue.code)).toEqual(['MISSING_ANCHOR']);
+    });
+  });
+
+  describe('editing the strategy in the builder (step 4d)', () => {
+    interface BuilderProps {
+      initialDocument: () => StrategyDocument;
+      branches: () => readonly { id: string }[];
+      pairCopy: () => { pairName: string; envelope: { shortname: string; name: string } };
+    }
+
     /** Le builder ouvert depuis la paire : rend ce qu'il a reçu, et ce qu'il renverra. */
-    function builderReturning(returned: StrategyDocument | null): { opened?: StrategyDocument } {
-      const seen: { opened?: StrategyDocument } = {};
+    function builderReturning(returned: StrategyDocument | null): { props?: BuilderProps } {
+      const seen: { props?: BuilderProps } = {};
       vi.spyOn(TestBed.inject(ModalController), 'create').mockImplementation((async (options: {
-        componentProps: { initialDocument: () => StrategyDocument };
+        componentProps: BuilderProps;
       }) => {
-        seen.opened = options.componentProps.initialDocument();
+        seen.props = options.componentProps;
         return {
           present: async () => {},
           onDidDismiss: async () => ({ data: returned, role: returned ? 'confirm' : 'cancel' }),
@@ -730,6 +806,176 @@ describe('TradingPairModalComponent — what saving writes', () => {
       }) as never);
       return seen;
     }
+
+    const returnedDocument = (block: StrategyDocument['block']): StrategyDocument => ({
+      id: 'st_copy',
+      name: 'Breakout',
+      block,
+      createdAt: 1,
+      updatedAt: 1,
+      schemaVersion: 2,
+    });
+
+    // Le builder doit s'ouvrir sur la paire entière : il rend ce bloc, et c'est lui qui s'écrit.
+    it('opens the builder on the whole block of the pair', async () => {
+      mount(sidedPair());
+      const seen = builderReturning(null);
+
+      await component.editStrategy();
+
+      const block = seen.props!.initialDocument().block;
+      expect(block.exitBehavior).toBe('EXIT_ON_PROFIT_ONLY');
+      expect(block.long?.signals).toEqual({ enabled: true, entry: ABOVE_100 });
+      expect(block.long?.latent).toEqual([LATENT]);
+      expect(block.short?.protective).toEqual(sidedPair().strategy?.short?.protective);
+    });
+
+    // Sans `pairCopy`, le builder rangerait la copie dans la bibliothèque — ce que 4d a retiré.
+    it('opens it as the copy of this pair, judged under the strategy picked', async () => {
+      mount(sidedPair());
+      const seen = builderReturning(null);
+
+      await component.editStrategy();
+
+      expect(seen.props!.pairCopy()).toMatchObject({
+        pairName: 'SOL',
+        envelope: { shortname: 'advanced-rules', name: 'Advanced Logical Rules' },
+      });
+      expect(seen.props!.branches().map((branch) => branch.id)).toEqual([
+        'long.entry',
+        'long.exit',
+      ]);
+    });
+
+    // Une stratégie codée n'a ni branches ni signaux : le builder ne montre que ses latents et
+    // protections — et rien qui ne partirait pas.
+    it('opens a coded strategy with no branch and no signal', async () => {
+      mount(sidedPair());
+      component.form.patchValue({ strategy: ORACLE_FLOW });
+      const seen = builderReturning(null);
+
+      await component.editStrategy();
+
+      expect(seen.props!.branches()).toEqual([]);
+      expect(seen.props!.initialDocument().block.long).toEqual({
+        latent: [LATENT],
+        protective: [STOP],
+      });
+    });
+
+    // Le côté long éteint, son stop retiré, un stop court ajouté : ce que le builder rend fait foi.
+    it('takes the block the builder returns, and saves it', async () => {
+      mount(sidedPair());
+      builderReturning(
+        returnedDocument({
+          exitBehavior: 'NEVER',
+          long: { signals: { enabled: false, entry: ABOVE_100 }, protective: [] },
+          short: { protective: [STOP] },
+        }),
+      );
+
+      await component.editStrategy();
+      const pair = await saved();
+
+      expect(pair.strategy?.exitBehavior).toBe('NEVER');
+      expect(pair.strategy?.long).toEqual({
+        signals: { enabled: false, entry: ABOVE_100 },
+        protective: [],
+      });
+      expect(pair.strategy?.short).toEqual({ protective: [STOP] });
+    });
+
+    it('changes nothing when the builder is dismissed', async () => {
+      mount(sidedPair());
+      const before = component.strategyCopy();
+      builderReturning(null);
+
+      await component.editStrategy();
+
+      expect(component.strategyCopy()).toBe(before);
+    });
+
+    // La garde sans règles : elle agit par ses protections seules.
+    it('saves a guard with no rule at all, protected by what the builder returns', async () => {
+      mount(sidedPair());
+      builderReturning(returnedDocument({ exitBehavior: 'NEVER', long: { protective: [STOP] } }));
+
+      await component.editStrategy();
+
+      expect(component.isValid()).toBe(true);
+      // « No rule yet » seul faisait lire la garde comme une stratégie vide.
+      expect(component.strategySummary()).toEqual([
+        'No rule',
+        'Exit: No Algo Exit',
+        'Protections: Long 1 SL',
+      ]);
+      const pair = await saved();
+      expect(pair.strategy?.long).toEqual({ protective: [STOP] });
+    });
+
+    // `NOTHING_CAN_ACT`, dit avant le bot : rien n'ouvre ni ne protège.
+    it('refuses rules that are all off on a pair with nothing else', async () => {
+      const bare = sidedPair();
+      bare.strategy = {
+        name: 'Breakout',
+        shortname: 'advanced-rules',
+        exitBehavior: 'STRATEGY_SIGNAL',
+        long: { signals: { enabled: true, entry: ABOVE_100 } },
+      };
+      mount(bare);
+      expect(component.isValid()).toBe(true);
+      builderReturning(
+        returnedDocument({
+          exitBehavior: 'STRATEGY_SIGNAL',
+          long: { signals: { enabled: false, entry: ABOVE_100 } },
+        }),
+      );
+
+      await component.editStrategy();
+
+      expect(component.isValid()).toBe(false);
+    });
+  });
+
+  describe('the summary of the strategy', () => {
+    it('names the branches, the exit, the latents and the protections', () => {
+      mount(sidedPair());
+
+      expect(component.strategySummary()).toEqual([
+        'Long Entry Rules',
+        'Exit: Exit on Profit Only',
+        'Latent entries: Long 1',
+        'Protections: Long 1 SL · Short 1 SL',
+      ]);
+    });
+
+    // Les interrupteurs ont quitté le formulaire : sans cette ligne, un côté éteint se lirait comme
+    // une règle qui décide.
+    it('says a side is switched off', () => {
+      const off = sidedPair();
+      off.strategy!.long!.signals!.enabled = false;
+      mount(off);
+
+      expect(component.strategySummary()[1]).toBe('Long rules off');
+    });
+
+    it('names no branch for a coded strategy', () => {
+      mount({
+        ...sidedPair(),
+        strategy: {
+          name: 'Oracle Flow Reversion',
+          shortname: 'oracle-flow-reversion',
+          exitBehavior: 'NEVER',
+          long: { protective: [STOP] },
+        },
+      });
+
+      expect(component.strategySummary()).toEqual(['Exit: No Algo Exit', 'Protections: Long 1 SL']);
+    });
+  });
+
+  describe('picking a library document', () => {
+    let alerts: { role: string; asked: number; header?: string };
 
     const libraryDocument = (block: StrategyDocument['block']): StrategyDocument => ({
       id: 'st_lib',
@@ -740,138 +986,115 @@ describe('TradingPairModalComponent — what saving writes', () => {
       schemaVersion: 2,
     });
 
-    // Le formulaire est ce qui s'enregistre : le builder doit s'ouvrir sur ce qu'il montre, pas sur
-    // l'état du document au moment où la paire a été ouverte.
-    it('opens the builder on the switches and exit behaviour the form shows', async () => {
-      mount(sidedPair());
-      component.form.patchValue({ longActive: false, exitBehavior: 'NEVER' });
-      const seen = builderReturning(null);
+    /** Le sélecteur rend `document`, et l'alerte de remplacement répond `role`. */
+    function picking(document: StrategyDocument, role: 'confirm' | 'cancel'): void {
+      const library = TestBed.inject(StrategyLibraryService);
+      vi.spyOn(library, 'load').mockResolvedValue(undefined as never);
+      vi.spyOn(library, 'getById').mockReturnValue(document);
+      vi.spyOn(TestBed.inject(ModalController), 'create').mockResolvedValue({
+        present: async () => {},
+        onDidDismiss: async () => ({ data: [document.id], role: 'confirm' }),
+      } as never);
+      alerts = { role, asked: 0 };
+      vi.spyOn(TestBed.inject(AlertController), 'create').mockImplementation((async (options: {
+        header: string;
+      }) => {
+        alerts.asked++;
+        alerts.header = options.header;
+        return { present: async () => {}, onDidDismiss: async () => ({ role: alerts.role }) };
+      }) as never);
+    }
 
-      await component.editRules();
-
-      expect(seen.opened?.block.exitBehavior).toBe('NEVER');
-      expect(seen.opened?.block.long?.signals?.enabled).toBe(false);
-    });
-
-    // Depuis le schéma 2, ils font partie de la stratégie : le formulaire qui les enregistre doit
-    // montrer ceux du document qu'on vient d'éditer.
-    it('takes the switches and exit behaviour of the document the builder returns', async () => {
-      mount(sidedPair());
-      builderReturning(
-        libraryDocument({
-          exitBehavior: 'NEVER',
-          long: { signals: { enabled: false, entry: ABOVE_100 } },
-          short: { signals: { enabled: true, entry: ABOVE_100 } },
-        }),
-      );
-
-      await component.editRules();
-
-      expect(component.form.getRawValue()).toMatchObject({
+    // Décision 1 de 4d : le document vient entier. Garder les ordres de la paire sous d'autres règles
+    // ferait un mélange que rien n'a backtesté.
+    it('takes the whole block of the document', async () => {
+      const guarded = libraryDocument({
         exitBehavior: 'NEVER',
-        longActive: false,
-        shortActive: true,
+        long: { signals: { enabled: true, entry: ABOVE_100 }, protective: [STOP] },
       });
+      mount(sidedPair());
+      picking(guarded, 'confirm');
+
+      await component.pickRules();
       const pair = await saved();
-      expect(pair.strategy?.long?.signals?.enabled).toBe(false);
+
       expect(pair.strategy?.exitBehavior).toBe('NEVER');
-    });
-
-    // Depuis l'étape 4b, le builder édite les protections : il doit s'ouvrir sur celles de la
-    // paire, sans quoi il rendrait — et ferait écrire — celles d'un autre document.
-    it('opens the builder on the latents and protections of the pair', async () => {
-      mount(sidedPair());
-      const seen = builderReturning(null);
-
-      await component.editRules();
-
-      expect(seen.opened?.block.long?.latent).toEqual([LATENT]);
-      expect(seen.opened?.block.long?.protective).toEqual([STOP]);
-      expect(seen.opened?.block.short?.protective).toEqual([
-        { ...STOP, distance: { unit: 'ATR', value: 3 } },
-      ]);
-    });
-
-    it('opens the builder on the pair protections even after picking another document', async () => {
-      mount(sidedPair());
-      component.ruleDocument.set(
-        libraryDocument({
-          exitBehavior: 'NEVER',
-          long: { signals: { enabled: true, entry: ABOVE_100 }, protective: [] },
-        }),
-      );
-      const seen = builderReturning(null);
-
-      await component.editRules();
-
-      expect(seen.opened?.block.long?.protective).toEqual([STOP]);
-    });
-
-    // Ce que le builder rend fait foi : il s'est ouvert sur les protections de la paire, et
-    // l'utilisateur vient de les éditer.
-    it('takes the protections the builder returns', async () => {
-      mount(sidedPair());
-      builderReturning(
-        libraryDocument({
-          exitBehavior: 'EXIT_ON_PROFIT_ONLY',
-          long: { signals: { enabled: true, entry: ABOVE_100 }, protective: [] },
-        }),
-      );
-
-      await component.editRules();
-      const pair = await saved();
-
-      expect(pair.strategy?.long?.protective).toEqual([]);
+      expect(pair.strategy?.long).toEqual(guarded.block.long);
       expect(pair.strategy?.short).toBeUndefined();
     });
 
-    // Un document choisi dans la bibliothèque, lui, ne remplace pas en silence les SL et TP de la
-    // paire : la modale Protective reste leur éditeur jusqu'à l'étape 4d.
-    it('keeps the pair protections over those of a document picked without the builder', async () => {
+    // Des SL et TP qui disparaissent ne se découvrent pas après l'enregistrement.
+    it('asks before replacing the latents and protections of the pair', async () => {
       mount(sidedPair());
-      component.ruleDocument.set(
-        libraryDocument({
-          exitBehavior: 'EXIT_ON_PROFIT_ONLY',
-          long: { signals: { enabled: true, entry: ABOVE_100 }, protective: [] },
-        }),
-      );
+      picking(libraryDocument({ exitBehavior: 'STRATEGY_SIGNAL' }), 'cancel');
+      const before = component.strategyCopy();
 
-      const pair = await saved();
+      await component.pickRules();
 
-      expect(pair.strategy?.long?.protective).toEqual([STOP]);
+      expect(alerts.asked).toBe(1);
+      expect(component.strategyCopy()).toBe(before);
     });
 
-    // La garde sans règles : elle agit par ses protections seules.
-    it('saves a guard with no rule at all, protected by what the builder returns', async () => {
+    // Un document sans ordre ne remplace rien, il retire : « brings its own » sur un brouillon vide
+    // cachait que la paire allait perdre ses SL et TP (vu dans le navigateur le 2026-11-27).
+    it('says the orders of the pair would be removed by a document that has none', async () => {
       mount(sidedPair());
-      builderReturning(
-        libraryDocument({ exitBehavior: 'EXIT_ON_PROFIT_ONLY', long: { protective: [STOP] } }),
-      );
+      picking(libraryDocument({ exitBehavior: 'STRATEGY_SIGNAL' }), 'confirm');
 
-      await component.editRules();
+      await component.pickRules();
 
-      expect(component.isValid()).toBe(true);
-      // « No rule yet » seul faisait lire la garde comme une stratégie vide.
-      expect(component.rulesSummary()).toBe('No rule · Protections: Long 1 SL');
-      const pair = await saved();
-      expect(pair.strategy?.long).toEqual({ protective: [STOP] });
+      expect(alerts.header).toBe('Remove latent entries and protections?');
+      expect(component.strategyCopy()?.block.long?.protective).toBeUndefined();
     });
 
-    // `NOTHING_CAN_ACT`, dit avant le bot : rien n'ouvre ni ne protège.
-    it('refuses rules that are all off on a pair with nothing else', () => {
-      const bare = sidedPair();
-      bare.strategy = {
-        name: 'Breakout',
-        shortname: 'advanced-rules',
+    it('says they would be replaced by a document that brings its own', async () => {
+      mount(sidedPair());
+      picking(
+        libraryDocument({ exitBehavior: 'STRATEGY_SIGNAL', short: { protective: [STOP] } }),
+        'cancel',
+      );
+
+      await component.pickRules();
+
+      expect(alerts.header).toBe('Replace latent entries and protections?');
+    });
+
+    it('asks nothing when the pair has no latent and no protection', async () => {
+      mount({
+        ...sidedPair(),
+        strategy: {
+          name: 'Breakout',
+          shortname: 'advanced-rules',
+          exitBehavior: 'STRATEGY_SIGNAL',
+          long: { signals: { enabled: true, entry: ABOVE_100 } },
+        },
+      });
+      const document = libraryDocument({
         exitBehavior: 'STRATEGY_SIGNAL',
-        long: { signals: { enabled: true, entry: ABOVE_100 } },
-      };
-      mount(bare);
-      expect(component.isValid()).toBe(true);
+        short: { protective: [STOP] },
+      });
+      picking(document, 'cancel');
 
-      component.form.patchValue({ longActive: false });
+      await component.pickRules();
 
-      expect(component.isValid()).toBe(false);
+      expect(alerts.asked).toBe(0);
+      expect(component.strategyCopy()).toBe(document);
+    });
+
+    // Le même ordre ailleurs que dans la paire n'est pas un remplacement : la question serait du bruit.
+    it('asks nothing when the document carries the same orders', async () => {
+      mount(sidedPair());
+      const same = libraryDocument({
+        exitBehavior: 'STRATEGY_SIGNAL',
+        long: { latent: [LATENT], protective: [STOP] },
+        short: sidedPair().strategy!.short,
+      });
+      picking(same, 'cancel');
+
+      await component.pickRules();
+
+      expect(alerts.asked).toBe(0);
+      expect(component.strategyCopy()).toBe(same);
     });
   });
 });

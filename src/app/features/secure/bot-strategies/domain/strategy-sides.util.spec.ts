@@ -5,6 +5,7 @@ import type {
   ProtectiveOrderEntry,
 } from '@syldel/trading-shared-types';
 import {
+  activeLatentsLine,
   activeProtectionsLine,
   composeSides,
   hasAnyProtectionBlock,
@@ -251,5 +252,28 @@ describe('activeProtectionsLine', () => {
     expect(activeProtectionsLine({ long: { protective: [{ ...SL, enabled: false }] } })).toBeNull();
     expect(activeProtectionsLine({ short: { protective: [] } })).toBeNull();
     expect(activeProtectionsLine(undefined)).toBeNull();
+  });
+});
+
+describe('activeLatentsLine', () => {
+  const LATENT = { orderType: 'limit', sizePercent: 50 } as LatentOrderEntry;
+
+  it('counts the active latent entries of each side', () => {
+    expect(
+      activeLatentsLine({ long: { latent: [LATENT, LATENT] }, short: { latent: [LATENT] } }),
+    ).toBe('Long 2 · Short 1');
+  });
+
+  // Un latent éteint n'est pas posé : le compter dirait une entrée qui n'arrivera pas.
+  it('leaves out a latent entry that is switched off', () => {
+    expect(activeLatentsLine({ long: { latent: [LATENT, { ...LATENT, enabled: false }] } })).toBe(
+      'Long 1',
+    );
+  });
+
+  it('is null when nothing is active, or nothing is there', () => {
+    expect(activeLatentsLine({ long: { latent: [{ ...LATENT, enabled: false }] } })).toBeNull();
+    expect(activeLatentsLine({ short: { latent: [] } })).toBeNull();
+    expect(activeLatentsLine(undefined)).toBeNull();
   });
 });

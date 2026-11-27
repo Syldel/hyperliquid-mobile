@@ -36,7 +36,9 @@ export const SIDE_LABELS: Readonly<Record<StrategySideKey, string>> = {
 };
 
 /** Les règles de chaque côté, **actives ou non** : ce que le builder édite. */
-export function sideRulesOf(strategy: IExchangeStrategy | undefined): StrategyRules {
+export function sideRulesOf(
+  strategy: Pick<IExchangeStrategy, StrategySideKey> | undefined,
+): StrategyRules {
   const rules: StrategyRules = {};
   for (const key of SIDE_KEYS) {
     const signals = strategy?.[key]?.signals;
@@ -178,6 +180,21 @@ export function activeProtectionsLine(
       .filter((type) => count(type) > 0)
       .map((type) => `${count(type)} ${type.toUpperCase()}`);
     return kinds.length > 0 ? [`${SIDE_LABELS[side]} ${kinds.join(', ')}`] : [];
+  });
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/**
+ * Les latents **actifs** de chaque côté, en une ligne : « Long 2 · Short 1 », ou `null`. Pour le
+ * résumé de la modale de paire, à côté des protections (étape 4d) : la stratégie d'une paire se
+ * lit sans ouvrir le builder. Un latent éteint n'est pas posé : il n'est pas compté.
+ */
+export function activeLatentsLine(
+  strategy: Pick<IExchangeStrategy, StrategySideKey> | undefined,
+): string | null {
+  const parts = SIDE_KEYS.flatMap((side) => {
+    const count = (strategy?.[side]?.latent ?? []).filter((e) => e.enabled !== false).length;
+    return count > 0 ? [`${SIDE_LABELS[side]} ${count}`] : [];
   });
   return parts.length > 0 ? parts.join(' · ') : null;
 }

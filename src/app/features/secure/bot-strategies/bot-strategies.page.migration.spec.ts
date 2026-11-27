@@ -11,9 +11,9 @@ import {
   type IExchangePair,
 } from '@syldel/trading-shared-types';
 import { of } from 'rxjs';
+import { StrategyBuilderModalComponent } from '../strategies/components/strategy-builder-modal/strategy-builder-modal.component';
 import { BotStrategiesPage } from './bot-strategies.page';
 import { LegacyMigrationModalComponent } from './components/legacy-migration-modal/legacy-migration-modal.component';
-import { ProtectiveModalComponent } from './components/protective-modal/protective-modal.component';
 import { TradingPairModalComponent } from './components/trading-pair-modal/trading-pair-modal.component';
 
 /**
@@ -133,11 +133,13 @@ describe('BotStrategiesPage — a pair in the pre-0.36.0 shape', () => {
     expect(create.mock.calls.some(([o]) => o.component === TradingPairModalComponent)).toBe(false);
   });
 
-  it('opens the migration instead of the protections', async () => {
-    await page.openProtectiveStrategyModal('hyperliquid', LEGACY_PAIR);
+  it('opens the migration instead of the strategy builder', async () => {
+    await page.openPairStrategy('hyperliquid', LEGACY_PAIR);
 
     expect(openedComponent()).toBe(LegacyMigrationModalComponent);
-    expect(create.mock.calls.some(([o]) => o.component === ProtectiveModalComponent)).toBe(false);
+    expect(create.mock.calls.some(([o]) => o.component === StrategyBuilderModalComponent)).toBe(
+      false,
+    );
   });
 
   it('opens the migration from the warning on the card', async () => {

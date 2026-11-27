@@ -157,8 +157,14 @@
           <ion-item-option color="primary" (click)="openEditModal(entry.key, pair)">
             <ion-icon slot="icon-only" name="pencil-outline" />
           </ion-item-option>
-          <ion-item-option color="tertiary" (click)="openProtectiveStrategyModal(entry.key, pair)">
-            <ion-icon slot="icon-only" name="shield-checkmark-outline" />
+          <!-- La stratégie de la paire dans le builder : comportement de sortie, règles, latents et
+               protections, enregistrés au compte au retour (étape 4d). -->
+          <ion-item-option
+            color="tertiary"
+            (click)="openPairStrategy(entry.key, pair)"
+            [attr.aria-label]="'Edit the strategy of ' + pair.name"
+          >
+            <ion-icon slot="icon-only" name="options-outline" />
           </ion-item-option>
           <ion-item-option color="danger" (click)="deletePair(entry.key, pair.name)">
             <ion-icon slot="icon-only" name="trash-outline" />

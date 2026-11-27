@@ -46,15 +46,26 @@
     <app-rule-tree [path]="focused" [depth]="0" />
   } @else {
     <ion-list inset>
-      <ion-item>
-        <ion-input
-          label="Name"
-          labelPlacement="stacked"
-          placeholder="Breakout on rising volume"
-          [value]="store.name()"
-          (ionInput)="store.setName($event.detail.value ?? '')"
-        />
-      </ion-item>
+      @if (pairCopy(); as copy) {
+        <!-- La copie d'une paire (étape 4d) : pas de nom à donner, et rien n'entre dans la
+             bibliothèque. Le dire évite de chercher ensuite le document qui n'y est pas. -->
+        <ion-item lines="none" class="pair-copy">
+          <ion-label class="ion-text-wrap">
+            <h2>{{ copy.pairName }} · {{ copy.envelope.name }}</h2>
+            <p>Applied to this pair when you save it. Nothing is added to the library.</p>
+          </ion-label>
+        </ion-item>
+      } @else {
+        <ion-item>
+          <ion-input
+            label="Name"
+            labelPlacement="stacked"
+            placeholder="Breakout on rising volume"
+            [value]="store.name()"
+            (ionInput)="store.setName($event.detail.value ?? '')"
+          />
+        </ion-item>
+      }
       <ion-item>
         <ion-select
           label="Exit behavior"
