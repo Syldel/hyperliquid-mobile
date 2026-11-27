@@ -169,8 +169,10 @@ bot re-valider à l'exécution. La modale des paires suit le même précédent.
 # Attacher à une paire du bot
 
 Le catalogue déclare, pour la stratégie choisie, des paramètres `rule-builder` dont les
-`id` désignent les branches (`ruleBranchesOf`). C'est ce qui décide de l'affichage de la
-section « rules » dans `TradingPairModalComponent` — pas un test sur le `shortname`.
+`id` désignent les branches (`ruleBranchesOf`). C'est ce qui décide des branches que le
+builder montre pour une paire (aucune pour une stratégie codée), de « Pick from library »
+dans `TradingPairModalComponent`, et des signaux que la paire garde — pas un test sur le
+`shortname`.
 
 Contrat des types partagés, appliqué à la lettre : un paramètre `rule-builder` alimente
 `IExchangeStrategy.rules`, un paramètre `number` / `boolean` / `select` alimente
@@ -183,11 +185,18 @@ ce qu'un bot exécute déjà.
 
 Ce qui est enregistré sur le compte est du métier : `name`, `shortname`, `description`,
 `rules`, `settings`. Jamais `StrategyMeta.parameters`, qui décrit un formulaire et y
-faisait vieillir une copie du catalogue. `latent` et `protective` appartiennent à la paire
-et sont reconduits — sans quoi changer de stratégie effacerait les TP/SL réglés ailleurs.
+faisait vieillir une copie du catalogue. `latent` et `protective` font partie de la
+stratégie, rangés par côté avec ses signaux et son comportement de sortie : c'est le bloc
+qu'on backteste.
 
-⚠️ **Règle remise en cause le 2026-11-23**, toujours en vigueur tant que rien n'est implémenté : latents et protections
-doivent rejoindre la stratégie, rangée par côté. Voir [strategy-model.md](strategy-model.md).
+**Depuis l'étape 4d (2026-11-27), la paire garde une copie de ce bloc, que seul le builder
+édite** (`pairCopy`) : depuis la modale de paire (« Edit strategy ») ou directement depuis
+le bouton glissé de la carte. Le builder fait juger au bot la stratégie réelle de la paire
+(`pairStrategyOf`) et n'écrit rien dans la bibliothèque. Choisir un document de la
+bibliothèque prend son bloc entier, ordres compris, après confirmation si des latents ou
+protections de la paire disparaîtraient. Jusqu'à 4d, la règle était inverse — latents et
+protections « appartenaient à la paire et étaient reconduits » — et la modale Protective
+les éditait à part. Voir [strategy-model.md](strategy-model.md).
 
 En édition, la paire enregistrée est **re-appariée au catalogue par `shortname`**
 (`resolveEditedStrategy`) : le schéma du formulaire vient toujours de `/exchanges/meta`,
