@@ -513,8 +513,8 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`.
 
 ### Où en est la réalisation
 
-⚠️ État au 2026-11-26 — les étapes 1 à 3 sont committées ; le bot et l'app sont épinglés sur trading-shared-types
-**0.38.0** (le rapport bâti sur les positions simulées, `backtestabilityOf`).
+⚠️ État au 2026-11-27 — les étapes 1 à 4b sont committées ; le bot et l'app sont épinglés sur trading-shared-types
+**0.39.0** (la taille des latents d'un côté bornée à l'allocation).
 
 | étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -560,10 +560,12 @@ la bibliothèque, lui, ne remplace pas ceux de la paire éditée ; à la créati
 ouvert depuis une paire range ce document dans la bibliothèque, protections de la paire comprises : c'est le bloc
 complet, comme voulu, mais un document de la bibliothèque peut donc porter les SL et TP d'une paire précise.
 
-⚠️ **Plusieurs latents sur un côté : la taille cumulée n'est bornée nulle part.** Chaque latent prend son `sizePercent`
-du capital alloué à la paire, et une bougie qui en traverse plusieurs entre deux passages les remplit tous en réel, un
-seul dans le backtest (`nest-trading-bot/docs/known-gaps.md`). À trancher avec 4c : borner la somme d'un côté à 100 %,
-comme les protections, mettrait le pire cas à une allocation.
+**Plusieurs latents sur un côté : leur taille cumulée est bornée à l'allocation** (décidé le 2026-11-27, types partagés
+0.39.0). Chaque latent prend son `sizePercent` du capital alloué à la paire, et une bougie qui en traverse plusieurs entre
+deux passages les remplit tous en réel, un seul dans le backtest (`nest-trading-bot/docs/known-gaps.md`). La validation
+partagée refuse une taille hors de ]0, 100] (`INVALID_LATENT_SIZE`) et des latents actifs d'un côté au-delà de 100 %
+ensemble (`LATENT_SIZE_OVER_ALLOCATION`) : le bot écarte la paire, et le builder reçoit le refus à l'enregistrement. Un
+latent éteint ne compte pas. L'éditeur de 4c montrera la somme, comme celui des protections.
 
 Lu le 2026-11-26 dans le bot, en préparant 4c : la `condition` d'un latent est appliquée en réel (`evaluateCondition`
 dans la couche latente de `hl-protection.service.ts`) et rejouée par le backtest (`conditionReader`), testée des deux
