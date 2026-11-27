@@ -60,6 +60,19 @@ parce qu'elle a été écrite là.
 ⚠️ « Le seul service qui exige une authentification » ne veut pas dire « le seul qui reçoit
 le jeton » : le gateway le vérifie aussi. Qui le reçoit, et pourquoi : voir plus bas.
 
+**C'est aussi le seul service qui ait une base de données, et le développement n'écrit plus
+dans celle de la production** (depuis le 2026-11-27). La production vit dans la base `test`
+du cluster Atlas — son `MONGO_URI` n'en nomme aucune, et le pilote ouvre alors `test` ; le
+développement dans `nest-mongo-user-dev`, par un utilisateur Atlas qui n'a de droits que sur
+elle (vérifié : lire `test` lui est refusé). Jusque-là, le `.env` de développement visait la
+production, et les tests e2e y créaient et supprimaient des comptes. Le service refuse
+désormais, au démarrage, une base qui n'est pas la sienne (`database-target.ts`), et nomme
+celle qu'il ouvre. Détails et commande pour viser la production exprès : README de
+`nest-mongo-user`, « Which database ».
+
+⚠️ Isoler la base n'isole pas l'exchange : la copie de développement du compte garde sa clé
+d'agent, et un gateway local signe toujours de vrais ordres Hyperliquid.
+
 ## [nest-hyperliquid-gateway](https://github.com/Syldel/nest-hyperliquid-gateway)
 
 Le gateway Hyperliquid interne, pour ce qui engage un compte (statut d'ordre, actions
