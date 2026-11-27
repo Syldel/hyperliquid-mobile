@@ -146,10 +146,23 @@
           <p class="closing-rule">{{ closingRule(side) }}</p>
         }
 
+        <!-- Les latents de ce côté (étape 4c) : des ordres limite posés à plat, dont le
+             remplissage ouvre une position. Montrés même sans règles — une stratégie peut
+             n'entrer que par eux. -->
+        <div class="branch-head entries-head">
+          <h2>{{ side.label }} latent entries</h2>
+        </div>
+        <app-latent-list-editor
+          class="latents"
+          [entries]="latents.controls[side.key]"
+          [side]="side.key"
+          (changed)="onLatentsChanged(side.key)"
+        />
+
         <!-- Les protections d'une position de ce côté (étape 4b) : l'éditeur de la modale
              Protective, pour les mêmes champs, bornes et avis. Montré même sans règles — c'est
              tout ce que porte une garde. -->
-        <div class="branch-head protections-head">
+        <div class="branch-head entries-head">
           <h2>{{ side.label }} protections</h2>
         </div>
         <app-protection-list-editor

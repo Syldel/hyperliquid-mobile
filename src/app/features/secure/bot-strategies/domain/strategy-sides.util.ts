@@ -1,5 +1,6 @@
 import type {
   IExchangeStrategy,
+  LatentOrderEntry,
   ProtectiveOrderEntry,
   SideRules,
   StrategyRules,
@@ -110,8 +111,24 @@ export function withSideProtections<T extends Pick<IExchangeStrategy, StrategySi
   side: StrategySideKey,
   entries: ProtectiveOrderEntry[] | undefined,
 ): T {
-  const { protective: _previous, ...rest } = strategy[side] ?? {};
-  const updated: StrategySide = entries === undefined ? rest : { ...rest, protective: entries };
+  return withSideList(strategy, side, 'protective', entries);
+}
+
+/** Les latents d'un côté, remplacés : même règle que `withSideProtections` (étape 4c). */
+export function withSideLatents<T extends Pick<IExchangeStrategy, StrategySideKey>>(
+  strategy: T,
+  side: StrategySideKey,
+  entries: LatentOrderEntry[] | undefined,
+): T {
+  return withSideList(strategy, side, 'latent', entries);
+}
+
+function withSideList<
+  T extends Pick<IExchangeStrategy, StrategySideKey>,
+  K extends 'latent' | 'protective',
+>(strategy: T, side: StrategySideKey, key: K, entries: StrategySide[K] | undefined): T {
+  const { [key]: _previous, ...rest } = strategy[side] ?? {};
+  const updated: StrategySide = entries === undefined ? rest : { ...rest, [key]: entries };
   const { [side]: _side, ...others } = strategy;
   return (Object.keys(updated).length > 0 ? { ...others, [side]: updated } : others) as T;
 }

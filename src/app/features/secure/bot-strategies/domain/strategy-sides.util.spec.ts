@@ -12,6 +12,7 @@ import {
   sideProtections,
   sideRulesOf,
   sideSignalsActive,
+  withSideLatents,
   withSideProtections,
 } from './strategy-sides.util';
 
@@ -167,6 +168,28 @@ describe('withSideProtections', () => {
     withSideProtections(base, 'long', undefined);
 
     expect(base.long?.protective).toEqual([stop(1)]);
+  });
+});
+
+describe('withSideLatents', () => {
+  const base = strategy({
+    long: { signals: { enabled: true, entry: ENTRY }, latent: [LATENT], protective: [stop(1)] },
+  });
+
+  it('replaces the latent entries of one side and leaves its protections alone', () => {
+    const other = { ...LATENT, sizePercent: 30 };
+
+    expect(withSideLatents(base, 'long', [other]).long).toEqual({
+      signals: { enabled: true, entry: ENTRY },
+      latent: [other],
+      protective: [stop(1)],
+    });
+  });
+
+  it('removes the list on undefined, and a side left with nothing', () => {
+    expect('latent' in withSideLatents(base, 'long', undefined).long!).toBe(false);
+    const onlyLatent = strategy({ short: { latent: [LATENT] } });
+    expect('short' in withSideLatents(onlyLatent, 'short', undefined)).toBe(false);
   });
 });
 

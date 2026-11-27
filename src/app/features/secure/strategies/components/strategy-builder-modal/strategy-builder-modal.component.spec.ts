@@ -15,6 +15,7 @@ import {
   withBlockRules,
   type StrategyDocument,
 } from '../../models/strategy-document.model';
+import { latentEntryGroup } from '../../../bot-strategies/components/latent-list-editor/latent-list.form';
 import { protectiveEntryGroup } from '../../../bot-strategies/components/protection-list-editor/protection-list.form';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
 import { StrategyBuilderModalComponent } from './strategy-builder-modal.component';
@@ -174,6 +175,39 @@ describe('StrategyBuilderModalComponent save flow', () => {
     expect(saved).toEqual([]);
     expect(validated).toEqual([]);
     expect(toastCtrl.messages.at(-1)).toContain('fix the protections');
+    expect(modalCtrl.dismissed).toEqual([]);
+  });
+
+  // Étape 4c : les latents édités ici font partie du bloc rangé et jugé par le bot.
+  it('saves and sends the latent entries edited in the builder', async () => {
+    mount({ long: { entry: filledGroup } });
+
+    component.latents.controls.long.push(latentEntryGroup({ sizePercent: 50 }));
+    component.onLatentsChanged('long');
+    await component.save();
+
+    expect(saved[0]?.block.long?.latent).toHaveLength(1);
+    expect(validated[0]?.long?.latent?.[0]).toEqual({
+      orderType: 'limit',
+      anchor: { source: 'MARKET' },
+      distance: { unit: 'ATR', value: 1 },
+      sizePercent: 50,
+    });
+  });
+
+  // Ensemble, les latents actifs d'un côté n'engagent pas plus que l'allocation : le bot le
+  // refuserait, et le builder le dit avant de rien écrire.
+  it('saves nothing while the latent entries of a side exceed the allocation, and says why', async () => {
+    mount({ long: { entry: filledGroup } });
+
+    component.latents.controls.long.push(latentEntryGroup({ sizePercent: 60 }));
+    component.latents.controls.long.push(latentEntryGroup({ sizePercent: 50 }));
+    component.onLatentsChanged('long');
+    await component.save();
+
+    expect(saved).toEqual([]);
+    expect(validated).toEqual([]);
+    expect(toastCtrl.messages.at(-1)).toContain('fix the latent entries');
     expect(modalCtrl.dismissed).toEqual([]);
   });
 

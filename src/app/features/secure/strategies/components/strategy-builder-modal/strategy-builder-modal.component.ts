@@ -39,6 +39,12 @@ import type {
 import { addIcons } from 'ionicons';
 import { arrowBackOutline, arrowUndoOutline, chevronForwardOutline } from 'ionicons/icons';
 import { firstValueFrom } from 'rxjs';
+import { LatentListEditorComponent } from '../../../bot-strategies/components/latent-list-editor/latent-list-editor.component';
+import {
+  latentList,
+  latentListValue,
+  type LatentList,
+} from '../../../bot-strategies/components/latent-list-editor/latent-list.form';
 import { ProtectionListEditorComponent } from '../../../bot-strategies/components/protection-list-editor/protection-list-editor.component';
 import {
   protectionList,
@@ -101,6 +107,7 @@ interface SideSection {
     IonSelectOption,
     IonToggle,
     RuleTreeComponent,
+    LatentListEditorComponent,
     ProtectionListEditorComponent,
   ],
   templateUrl: './strategy-builder-modal.component.html',
@@ -170,6 +177,12 @@ export class StrategyBuilderModalComponent implements OnInit {
     short: protectionList([]),
   });
 
+  /** Les latents de chaque côté (étape 4c), sous le même contrat que les protections. */
+  latents = new FormGroup<Record<StrategySideKey, LatentList>>({
+    long: latentList([]),
+    short: latentList([]),
+  });
+
   constructor() {
     addIcons({ arrowBackOutline, arrowUndoOutline, chevronForwardOutline });
   }
@@ -180,6 +193,10 @@ export class StrategyBuilderModalComponent implements OnInit {
     this.protections = new FormGroup({
       long: protectionList(document?.block.long?.protective ?? []),
       short: protectionList(document?.block.short?.protective ?? []),
+    });
+    this.latents = new FormGroup({
+      long: latentList(document?.block.long?.latent ?? []),
+      short: latentList(document?.block.short?.latent ?? []),
     });
 
     this.bot.getExchangeFormMetadata().subscribe({
@@ -219,6 +236,10 @@ export class StrategyBuilderModalComponent implements OnInit {
     this.store.setProtections(side, protectionListValue(this.protections.controls[side]));
   }
 
+  onLatentsChanged(side: StrategySideKey): void {
+    this.store.setLatents(side, latentListValue(this.latents.controls[side]));
+  }
+
   /** Le côté porte-t-il des règles ? Sans elles, son interrupteur n'aurait aucun effet. */
   sideHasRules(side: StrategySideKey): boolean {
     return this.store.block()[side]?.signals !== undefined;
@@ -255,12 +276,18 @@ export class StrategyBuilderModalComponent implements OnInit {
     const document = this.store.toDocument();
     if (!document || !this.store.canSave()) return;
 
-    // Une protection invalide ne s'enregistre pas, même en brouillon : ses valeurs (une distance
-    // vide, une somme au-delà de 100 %) ne décrivent aucun ordre, et le bloc les porterait telles
-    // quelles. Les champs fautifs se montrent, plutôt qu'un bouton grisé sans raison.
-    if (this.protections.invalid) {
+    // Un latent ou une protection invalide ne s'enregistre pas, même en brouillon : ses valeurs
+    // (une distance vide, une somme au-delà de 100 %) ne décrivent aucun ordre, et le bloc les
+    // porterait telles quelles. Les champs fautifs se montrent, plutôt qu'un bouton grisé sans
+    // raison, et le message nomme la liste en cause.
+    const invalid = [
+      ...(this.latents.invalid ? ['latent entries'] : []),
+      ...(this.protections.invalid ? ['protections'] : []),
+    ];
+    if (invalid.length > 0) {
+      this.latents.markAllAsTouched();
       this.protections.markAllAsTouched();
-      await this.toast('Not saved — fix the protections marked below.', 'danger');
+      await this.toast(`Not saved — fix the ${invalid.join(' and the ')} marked below.`, 'danger');
       return;
     }
 

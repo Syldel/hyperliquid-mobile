@@ -43,14 +43,15 @@ ion-item {
   color: var(--ion-color-medium);
 }
 
-// Le titre des protections s'aligne sur ceux des branches ; leur liste prend le même retrait
-// (`--protection-gutter`, 14 px par défaut dans la modale Protective).
-.protections-head {
+// Les titres des latents et des protections s'alignent sur ceux des branches ; leurs listes
+// prennent le même retrait (`--entry-gutter`, 14 px par défaut, celui de la modale Protective).
+.entries-head {
   margin: 1.25rem 1rem 0;
 }
 
+.latents,
 .protections {
-  --protection-gutter: 1rem;
+  --entry-gutter: 1rem;
 }
 
 // Les branches ne sont pas des `ion-list` : elles s'alignent donc à la main

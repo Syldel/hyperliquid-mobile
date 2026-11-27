@@ -129,4 +129,42 @@ describe('partitionAttachedStrategies', () => {
     expect(evaluated.map((d) => d.id)).toEqual(['on']);
     expect(skipped.map((d) => d.id)).toEqual(['off']);
   });
+
+  // Étape 4c : une stratégie peut n'entrer que par ses latents. Le bot la backteste (des latents
+  // limite rejoués), et la retenir taisait ses positions simulées.
+  it('sends a strategy made of latent entries alone', () => {
+    const latentOnly = document('latents', {});
+    latentOnly.block.long = {
+      latent: [
+        {
+          orderType: 'limit',
+          anchor: { source: 'MARKET' },
+          distance: { unit: 'ATR', value: 1 },
+          sizePercent: 50,
+        },
+      ],
+    };
+
+    const { evaluated, skipped } = partitionAttachedStrategies([latentOnly]);
+
+    expect(evaluated.map((d) => d.id)).toEqual(['latents']);
+    expect(skipped).toEqual([]);
+  });
+
+  it('still keeps back a strategy whose only latent entry is off', () => {
+    const latentOff = document('off', {});
+    latentOff.block.long = {
+      latent: [
+        {
+          enabled: false,
+          orderType: 'limit',
+          anchor: { source: 'MARKET' },
+          distance: { unit: 'ATR', value: 1 },
+          sizePercent: 50,
+        },
+      ],
+    };
+
+    expect(partitionAttachedStrategies([latentOff]).skipped.map((d) => d.id)).toEqual(['off']);
+  });
 });

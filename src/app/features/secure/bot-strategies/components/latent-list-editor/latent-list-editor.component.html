@@ -1,0 +1,204 @@
+<!-- ── Part of the allocation engaged ─────────────────────────── -->
+@if (entries().length > 0) {
+  <section class="summary-section">
+    <div class="alloc-row">
+      <div class="alloc-meta">
+        <span class="alloc-label latent-label">
+          <ion-icon name="enter-outline" />
+          Of the pair's allocation
+        </span>
+        <span class="alloc-value" [class.over]="shareOver()">
+          {{ share() | number: '1.0-1' }}%
+          @if (!shareOver() && shareRemaining() > 0) {
+            <span class="alloc-remaining">· {{ shareRemaining() | number: '1.0-0' }}% free</span>
+          }
+          @if (shareOver()) {
+            <span class="alloc-warn">⚠ exceeds 100%</span>
+          }
+        </span>
+      </div>
+      <ion-progress-bar
+        [value]="shareProgress()"
+        [color]="shareOver() ? 'danger' : 'primary'"
+        class="alloc-bar"
+      />
+    </div>
+  </section>
+}
+
+<!-- Une bougie qui traverse tous les latents d'un côté les remplit tous avant le passage suivant :
+     ensemble, ils n'engagent pas plus que l'allocation (LATENT_SIZE_OVER_ALLOCATION, types
+     partagés 0.39.0). -->
+@if (entries().errors?.['latentShareOver100']) {
+  <div class="global-error share-error">
+    <ion-icon name="warning-outline" />
+    <span>
+      Active entries total {{ entries().errors?.['latentShareOver100']?.sum }}% — a candle that
+      crosses them all fills them all, so keep them ≤ 100%.
+    </span>
+  </div>
+}
+
+<!-- ── Entry cards ────────────────────────────────────────────── -->
+<div class="entries-container">
+  @for (ctrl of entries().controls; track ctrl; let i = $index) {
+    <ion-card
+      [formGroup]="ctrl"
+      class="entry-card latent-card"
+      [class.entry-card--off]="!isEnabled(i)"
+    >
+      <ion-card-header class="entry-header">
+        <div class="entry-header-left">
+          <ion-chip color="primary" class="type-chip">
+            <ion-icon name="enter-outline" />
+            {{ isLong() ? 'Limit buy' : 'Limit sell' }}
+          </ion-chip>
+          <span class="entry-index">#{{ i + 1 }}</span>
+        </div>
+        <ion-toggle
+          formControlName="enabled"
+          class="entry-enabled"
+          [attr.aria-label]="'Latent entry #' + (i + 1) + ' active'"
+          (ionChange)="onEntriesChanged()"
+        />
+        <ion-button
+          fill="clear"
+          color="medium"
+          size="small"
+          (click)="removeEntry(i)"
+          class="remove-btn"
+          [attr.aria-label]="'Remove latent entry #' + (i + 1)"
+        >
+          <ion-icon name="trash-outline" slot="icon-only" />
+        </ion-button>
+      </ion-card-header>
+
+      <ion-card-content class="entry-body">
+        @if (!isEnabled(i)) {
+          <p class="entry-off-note">Off: the bot does not place it, and its size is not counted.</p>
+        }
+        @if (unsupportedOrderType(i); as orderType) {
+          <p class="field-error kept-note">
+            Stored as a {{ orderType }} order, which the bot refuses: only a limit order can open a
+            position.
+          </p>
+        }
+        @if (hasCondition(i)) {
+          <p class="kept-note">
+            <ion-icon name="filter-outline" />
+            Placed only while its condition holds. The condition is kept as it is; it cannot be
+            edited here yet.
+          </p>
+        }
+
+        <!-- Anchor -->
+        <div class="field-group">
+          <label class="field-label">Anchor</label>
+          <ion-item lines="none" class="entry-item" button="true" (click)="openAnchorEditor(i)">
+            <ion-label>{{ anchorLabel(i) }}</ion-label>
+            <ion-icon name="create-outline" slot="end" />
+          </ion-item>
+        </div>
+
+        <!-- Distance -->
+        <div class="field-group">
+          <label class="field-label">Distance from the anchor</label>
+          <ion-item lines="none" class="entry-item">
+            <ion-input
+              formControlName="distanceValue"
+              type="number"
+              inputmode="decimal"
+              min="0.1"
+              step="0.1"
+              placeholder="1"
+              aria-label="Distance from the anchor"
+              (ionInput)="onEntriesChanged()"
+            />
+            <ion-note slot="end" class="unit-tag">{{ distanceUnitLabel(i) }}</ion-note>
+          </ion-item>
+          <ion-item lines="none" class="entry-item unit-item">
+            <ion-select
+              formControlName="distanceUnit"
+              interface="popover"
+              aria-label="Distance unit"
+              (ionChange)="onEntriesChanged()"
+            >
+              @for (unit of distanceUnits; track unit.value) {
+                <ion-select-option [value]="unit.value">{{ unit.label }}</ion-select-option>
+              }
+            </ion-select>
+          </ion-item>
+          @if (distanceUnitDescription(i); as description) {
+            <p class="atr-preview">
+              <span class="atr-formula">{{ description }}</span>
+            </p>
+          }
+          @if (
+            entryGroup(i).get('distanceValue')?.invalid &&
+            entryGroup(i).get('distanceValue')?.touched
+          ) {
+            <p class="field-error">Between 0.1 and {{ maxDistance(i) }}</p>
+          } @else if (distanceValue(i) !== null) {
+            <!-- Le sens que le bot applique : un achat limite sous l'ancre, une vente au-dessus
+                 (syncOrderBookStructure). -->
+            <p class="atr-preview">
+              <span class="atr-formula">
+                {{ anchorLabel(i) }} {{ isLong() ? '−' : '+' }} {{ distanceValue(i)
+                }}{{ distanceUnitLabel(i) }}
+              </span>
+              <span class="atr-dir">
+                {{ isLong() ? '↓ below the anchor' : '↑ above the anchor' }}
+              </span>
+            </p>
+          }
+        </div>
+
+        <!-- Size % -->
+        <div class="field-group">
+          <label class="field-label">Size</label>
+          <ion-item lines="none" class="entry-item">
+            <ion-input
+              formControlName="sizePercent"
+              type="number"
+              inputmode="decimal"
+              min="1"
+              max="100"
+              step="1"
+              placeholder="50"
+              aria-label="Size, in percent of the pair's allocation"
+              (ionInput)="onEntriesChanged()"
+            />
+            <ion-note slot="end" class="unit-tag">% of the allocation</ion-note>
+          </ion-item>
+          @if (
+            entryGroup(i).get('sizePercent')?.invalid && entryGroup(i).get('sizePercent')?.touched
+          ) {
+            <p class="field-error">1 – 100 %</p>
+          }
+        </div>
+      </ion-card-content>
+    </ion-card>
+  }
+</div>
+
+<!-- ── Empty state ────────────────────────────────────────────── -->
+@if (entries().length === 0) {
+  <p class="empty-line">
+    None. A latent entry is a limit order kept on the book while the pair is flat; once filled, it
+    opens a {{ side() }} position.
+  </p>
+}
+
+<!-- ── Add button ─────────────────────────────────────────────── -->
+<div class="add-row">
+  <ion-button
+    fill="outline"
+    color="primary"
+    (click)="addEntry()"
+    class="add-btn"
+    [disabled]="share() >= 100"
+  >
+    <ion-icon name="add-outline" slot="start" />
+    Add latent entry
+  </ion-button>
+</div>

@@ -2,6 +2,7 @@ import { computed, Injectable, signal } from '@angular/core';
 import type {
   ExitBehavior,
   LogicalGroup,
+  LatentOrderEntry,
   ProtectiveOrderEntry,
   PublicStrategyValidationIssue,
   RuleNode,
@@ -29,7 +30,10 @@ import {
   removeAtPath,
   replaceAtPath,
 } from '../domain/strategy-tree.ops';
-import { withSideProtections } from '../../bot-strategies/domain/strategy-sides.util';
+import {
+  withSideLatents,
+  withSideProtections,
+} from '../../bot-strategies/domain/strategy-sides.util';
 import {
   blockCanAct,
   DEFAULT_EXIT_BEHAVIOR,
@@ -49,8 +53,8 @@ import {
  * l'interrupteur de chaque côté et le comportement de sortie. L'arbre se garde
  * à part, sous la forme `StrategyRules` que toutes les opérations et tous les
  * chemins (`rules.long.entry…`) connaissent ; le bloc se recompose à la
- * lecture (`block`), avec les protections éditées (`setProtections`, étape 4b) et
- * les latents du document reconduits tels quels.
+ * lecture (`block`), avec les protections (`setProtections`, étape 4b) et les latents
+ * (`setLatents`, étape 4c) édités.
  *
  * Fourni **par modale** (`providers: [StrategyBuilderStore]`), pas en racine :
  * deux éditions simultanées ne doivent pas partager un brouillon.
@@ -80,6 +84,11 @@ export class StrategyBuilderStore {
   private readonly _protections = signal<
     Record<StrategySideKey, ProtectiveOrderEntry[] | undefined>
   >({ long: undefined, short: undefined });
+  /** Les latents de chaque côté, sous la même règle que les protections (étape 4c). */
+  private readonly _latents = signal<Record<StrategySideKey, LatentOrderEntry[] | undefined>>({
+    long: undefined,
+    short: undefined,
+  });
   /** Sous-arbres modifiés pendant CETTE session — voir `partitionStrategyIssues`. */
   private readonly _editedPaths = signal<string[]>([]);
   private readonly _history = signal<{ rules: StrategyRules; editedPaths: string[] }[]>([]);
@@ -117,8 +126,8 @@ export class StrategyBuilderStore {
 
   /**
    * Le bloc tel qu'il serait enregistré : règles élaguées, interrupteurs, comportement de sortie,
-   * protections éditées, et les latents du document reconduits. C'est lui que le bot valide et que
-   * les notes de sortie décrivent — pas l'arbre à l'écran.
+   * latents et protections édités. C'est lui que le bot valide et que les notes de sortie
+   * décrivent — pas l'arbre à l'écran.
    */
   readonly block = computed<StrategyBlock>(() => {
     const withRules = withBlockRules(
@@ -127,8 +136,10 @@ export class StrategyBuilderStore {
       this._active(),
     );
     const protections = this._protections();
+    const latents = this._latents();
     return (['long', 'short'] as const).reduce(
-      (block, side) => withSideProtections(block, side, protections[side]),
+      (block, side) =>
+        withSideProtections(withSideLatents(block, side, latents[side]), side, protections[side]),
       withRules,
     );
   });
@@ -272,6 +283,10 @@ export class StrategyBuilderStore {
       long: document.block.long?.protective,
       short: document.block.short?.protective,
     });
+    this._latents.set({
+      long: document.block.long?.latent,
+      short: document.block.short?.latent,
+    });
     this._editedPaths.set([]);
     this._history.set([]);
     this._focusedPath.set(null);
@@ -304,6 +319,20 @@ export class StrategyBuilderStore {
   setProtections(side: StrategySideKey, entries: ProtectiveOrderEntry[]): void {
     const hadBlock = this._document()?.block[side]?.protective !== undefined;
     this._protections.update((current) => ({
+      ...current,
+      [side]: entries.length > 0 || hadBlock ? entries : undefined,
+    }));
+  }
+
+  /**
+   * Les latents d'un côté. Une liste vide ne crée pas de bloc sur un côté qui n'en avait pas, et
+   * s'écrit vide sur un côté qui en portait : la règle des protections. Pour le bot, vide ou
+   * absent reviennent au même — aucun latent, ses ordres limite sont purgés à plat —, mais le
+   * document dit ce qui a été retiré.
+   */
+  setLatents(side: StrategySideKey, entries: LatentOrderEntry[]): void {
+    const hadBlock = this._document()?.block[side]?.latent !== undefined;
+    this._latents.update((current) => ({
       ...current,
       [side]: entries.length > 0 || hadBlock ? entries : undefined,
     }));

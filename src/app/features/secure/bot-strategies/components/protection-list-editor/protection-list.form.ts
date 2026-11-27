@@ -63,7 +63,7 @@ export type ProtectionList = FormArray<ProtectiveEntryGroup>;
  *
  * ⚠️ Lu à la construction du contrôle, donc figé quand l'unité change à l'écran.
  */
-const MAX_DISTANCE_BY_UNIT: Record<DistanceUnit, number> = {
+export const MAX_DISTANCE_BY_UNIT: Record<DistanceUnit, number> = {
   ATR: 20,
   PERCENT: 100,
 };

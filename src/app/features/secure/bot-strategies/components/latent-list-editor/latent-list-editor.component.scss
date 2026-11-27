@@ -1,0 +1,55 @@
+// Les latents d'un côté (étape 4c). Le dessin des cartes est celui des protections
+// (`../order-entry-list`) ; ici, ce qui est propre à une entrée.
+@use '../order-entry-list';
+
+:host {
+  display: block;
+  --entry-gutter: 14px;
+}
+
+.alloc-label.latent-label {
+  color: var(--ion-color-primary);
+}
+
+.latent-card {
+  border-left-color: var(--ion-color-primary);
+}
+
+.global-error.share-error {
+  align-items: flex-start;
+  background: rgba(var(--ion-color-danger-rgb), 0.1);
+  color: var(--ion-color-danger);
+  border: 1px solid rgba(var(--ion-color-danger-rgb), 0.3);
+  line-height: 1.4;
+
+  ion-icon {
+    margin-top: 2px;
+  }
+}
+
+// Ce que la carte garde sans l'éditer : même ton que la note d'une entrée éteinte.
+.kept-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--ion-color-medium);
+
+  ion-icon {
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  &.field-error {
+    color: var(--ion-color-danger);
+  }
+}
+
+.empty-line {
+  margin: 8px var(--entry-gutter) 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--ion-color-medium);
+}

@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import type {
+  LatentOrderEntry,
   LogicalGroup,
   ProtectiveOrderEntry,
   RuleNode,
@@ -638,6 +639,61 @@ describe('StrategyBuilderStore - local verdict', () => {
       expect(store.canAttach()).toBe(false);
 
       store.setProtections('long', [STOP]);
+
+      expect(store.canAttach()).toBe(true);
+    });
+  });
+
+  describe('latent entries (step 4c)', () => {
+    const LATENT = {
+      orderType: 'limit',
+      anchor: { source: 'MARKET' },
+      distance: { unit: 'ATR', value: 1 },
+      sizePercent: 50,
+    } as LatentOrderEntry;
+
+    it('opens on the latent entries the document stores, and saves them back', () => {
+      store.open({
+        ...document({ long: { entry: filledEntry } }),
+        block: {
+          exitBehavior: 'NEVER',
+          long: { signals: { enabled: true, entry: filledEntry }, latent: [LATENT] },
+        },
+      });
+
+      expect(store.toDocument()!.block.long?.latent).toEqual([LATENT]);
+    });
+
+    it('writes the latent entries set during the session, beside the protections', () => {
+      store.open(document({ long: { entry: filledEntry } }));
+
+      store.setLatents('short', [LATENT]);
+
+      expect(store.toDocument()!.block.short).toEqual({ latent: [LATENT] });
+    });
+
+    it('writes no block for a side that never had latent entries', () => {
+      store.open(document({ long: { entry: filledEntry } }));
+
+      store.setLatents('long', []);
+
+      expect('latent' in store.toDocument()!.block.long!).toBe(false);
+    });
+
+    it('writes an emptied list for a side that had latent entries', () => {
+      store.open({ ...document(), block: { exitBehavior: 'NEVER', long: { latent: [LATENT] } } });
+
+      store.setLatents('long', []);
+
+      expect(store.toDocument()!.block.long).toEqual({ latent: [] });
+    });
+
+    // Une stratégie peut n'entrer que par ses latents : sans aucune règle, elle agit.
+    it('can be attached with latent entries alone', () => {
+      store.open(document());
+      expect(store.canAttach()).toBe(false);
+
+      store.setLatents('long', [LATENT]);
 
       expect(store.canAttach()).toBe(true);
     });
