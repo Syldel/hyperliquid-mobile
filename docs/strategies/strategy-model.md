@@ -822,11 +822,10 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`. C'est le p
 
 ### Où en est la réalisation
 
-⚠️ État au 2026-12-01 — les étapes 1 à 5c2 sont committées ; 5a est vérifiée dans le navigateur et migrée sur la base
-de développement ; **rien de 5a à 5c n'est encore en production**. 5d est faite dans `trading-shared-types` (0.44.0,
-**non taguée**), `nest-mongo-user` et l'app, **rien n'en est committé**, et vérifiée contre une copie locale du
-contrat, pas encore contre le tag. Le bot, l'app et `nest-mongo-user` sont épinglés sur trading-shared-types
-**0.43.0** (la provenance des paires).
+⚠️ État au 2026-12-01 — les étapes 1 à 5d sont committées ; 5a est vérifiée dans le navigateur et migrée sur la base
+de développement ; **rien de 5a à 5d n'est encore en production**. 5d est vérifiée contre le tag 0.44.0 (tests et
+build des deux côtés). Le bot, l'app et `nest-mongo-user` sont épinglés sur trading-shared-types **0.44.0** (les
+droits du compte).
 
 | étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
