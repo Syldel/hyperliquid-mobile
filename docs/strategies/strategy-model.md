@@ -400,7 +400,9 @@ déploiement), mais **les données et le code du module `strategies` s'organisen
 l'extraire reviendrait alors à déplacer une base et un module, et à changer une URL.
 
 - **Une base Mongo séparée dès maintenant.** Le module ouvre sa propre connexion (`connectionName` de
-  `@nestjs/mongoose`) vers une base `strategies`, sur le même cluster que celle des comptes. Rien ne la relie aux
+  `@nestjs/mongoose`) vers une base `strategies`, sur le même cluster que celle des comptes. Fait à l'étape 5b avec
+  les identifiants de `MONGO_URI` et un autre nom de base (`STRATEGIES_DATABASE`, `strategies-dev` en
+  développement) : pas de seconde chaîne de connexion, seulement un droit Atlas de plus. Rien ne la relie aux
   `users` ; le _watcher_ des comptes ne la voit pas, ce qui est voulu (une stratégie de la bibliothèque n'est pas
   exécutée). Coût accepté : une chaîne de connexion de plus à configurer et à déployer.
 - **Aucune jointure avec les utilisateurs.** Un document porte `ownerId`, le `sub` du jeton, comme simple chaîne : ni
@@ -606,6 +608,12 @@ le bot et l'app :
 - `PUT /strategies/:id` porte la version attendue (`expectedVersion`, **0** pour un document jamais rangé) ; toute autre
   valeur que la version réelle donne `409 STALE_VERSION` avec ce que le compte range, création comprise ;
 - une suppression laisse une trace, contenu compris : l'autre appareil l'apprend, et la réécrire la fait revivre ;
+- **un seul document par `id`, jamais d'historique** : une écriture remplace le contenu, `version` ne fait que
+  compter. Une trace est purgée par MongoDB (index TTL) **90 jours** après sa suppression
+  (`STRATEGY_TRACE_RETENTION_DAYS`, décidé le 2026-12-01). Un appareil qui revient plus tard avec une écriture en
+  attente reçoit `409` avec `current: null` : rien ne revit en silence. ⚠️ L'app ne distingue plus alors une trace
+  purgée d'un document jamais vu : un document absent de la liste et sans écriture en attente se retire en local
+  (étape 5c) ;
 - `checkStrategyLibraryDocument` contrôle la forme et la taille, partagé pour que l'app sache avant d'envoyer : un champ
   inconnu est nommé et refusé, la forme 1 refusée (l'app migre avant), 32 768 caractères de JSON au plus par document,
   500 documents au plus par compte ;
@@ -702,7 +710,8 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`. C'est le p
 ### Où en est la réalisation
 
 ⚠️ État au 2026-12-01 — les étapes 1 à 4d sont committées ; 5a est committée côté serveur et dans l'app, vérifiée dans
-le navigateur, migrée sur la base de développement ; **pas encore en production**. Le bot, l'app et `nest-mongo-user` sont épinglés sur trading-shared-types
+le navigateur, migrée sur la base de développement ; **pas encore en production**. 5b est faite côté serveur, **non
+committée**. Le bot, l'app et `nest-mongo-user` sont épinglés sur trading-shared-types
 **0.41.0** (le contrat des paires).
 
 | étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -716,7 +725,8 @@ le navigateur, migrée sur la base de développement ; **pas encore en productio
 | 4c — les latents             | **fait** : `LatentListEditorComponent` (`bot-strategies/components/latent-list-editor/`) édite l'ancre (sans `ENTRY`, que le bot n'offre pas à un latent), la distance, la taille et l'interrupteur de chaque latent ; la somme des latents actifs d'un côté s'affiche et se borne à 100 %, comme la validation partagée 0.39.0 ; la `condition` et le type d'ordre voyagent sans champ, et la carte dit qu'ils sont là ; le builder refuse d'enregistrer un latent invalide en le disant ; le chart backteste un document fait de latents seuls. Vu à 360 px dans les deux thèmes le 2026-11-27                     |
 | 4d — la copie de la paire    | **fait** : le builder s'ouvre sur la copie de la paire (`pairCopy`) — depuis la modale de paire (« Edit strategy ») et directement depuis le bouton glissé de la carte, qui enregistre au retour ; il fait juger au bot la stratégie réelle de la paire (`pairStrategyOf`) et n'écrit rien dans la bibliothèque. La modale de paire ne garde que marché, ratio, intervalle, activation, choix et réglages de stratégie, plus un résumé. La modale Protective est retirée. Choisir un document de la bibliothèque prend son bloc entier, après confirmation si des latents ou protections de la paire disparaîtraient |
 | 5a — les paires              | **fait** — le contrat dans `trading-shared-types` (`exchange-pairs.ts`, tagué 0.41.0) ; `nest-mongo-user` : collection `pairs`, routes avec version et `409`, assemblage pour `/auth/me` et `/internal/users`, _watcher_, `PATCH /auth/strategy` en `410`, migration à blanc sur la base de développement ; l'app écrit paire par paire (`PairsApiService`), avec alerte de conflit et confirmation de suppression. vérifié dans le navigateur et migré sur la base de développement le 2026-12-01 (un compte, aucune paire à déplacer). ⚠️ Reste la production                                                      |
-| 5b à 6                       | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 5b — le module `strategies`  | **fait côté serveur** (2026-12-01) — le contrat complété dans `trading-shared-types` 0.42.0 (routes, `checkStrategyLibraryWrite`, purge à 90 jours) ; `nest-mongo-user` : module `strategies` dans sa propre base (`STRATEGIES_DATABASE`), `GET /strategies`, `PUT` et `DELETE` à la version attendue, trace de suppression, index TTL mesuré dans les tests e2e, bibliothèque retirée avec le compte. L'app ne l'appelle pas encore (5c). ⚠️ Droit Atlas de production sur `strategies` à vérifier avant le déploiement                                                                                             |
+| 5c à 6                       | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et
 `nest-trading-bot/docs/trading/analysis-api.md` ; l'écran dans [chart-overlays.md](../watchlist/chart-overlays.md#le-rapport-de-backtest),

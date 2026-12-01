@@ -62,6 +62,13 @@ réécrivait tout `tradingSettings` d'un bloc, répond `410 Gone`. Le contrat vi
 le contrat du compte seulement, et un test l'y tient (`shared-types-imports.spec.ts`). Voir
 [strategy-model.md](strategies/strategy-model.md#les-paires-dans-leur-propre-collection).
 
+**Depuis l'étape 5b (2026-12-01), la bibliothèque des stratégies y a son module**, `strategies`,
+dans **sa propre base** (`STRATEGIES_DATABASE`, mêmes identifiants que `MONGO_URI`) :
+`GET /strategies`, `PUT`/`DELETE /strategies/:id`, la version attendue et le `409` comme pour
+les paires. Une suppression laisse une trace que MongoDB purge au bout de 90 jours. L'app ne
+l'appelle pas encore : la synchronisation est l'étape 5c. Voir
+[strategy-model.md](strategies/strategy-model.md#un-module-organisé-comme-un-service-à-venir).
+
 C'est **le seul service qui exige une authentification**. Une paire du bot n'existe que
 parce qu'elle a été écrite là.
 
@@ -164,7 +171,7 @@ charge mémorisée ne soit pas expirée.
 
 | Service                    | Reçoit le jeton | Pourquoi                                                                                           |
 | -------------------------- | --------------- | -------------------------------------------------------------------------------------------------- |
-| `nest-mongo-user`          | **oui**         | il l'émet, et il le vérifie sur `/auth/me`, `/pairs` et `/exchanges`                               |
+| `nest-mongo-user`          | **oui**         | il l'émet, et il le vérifie sur `/auth/me`, `/pairs`, `/exchanges` et `/strategies`                |
 | `nest-hyperliquid-gateway` | **oui**         | `UserAuthGuard` sur ses contrôleurs d'ordres, de trade, d'info et de fills, même `JWT_USER_SECRET` |
 | `nest-trading-bot`         | non             | aucun garde sur les routes consommées ici                                                          |
 | `api.hyperliquid.xyz`      | **non**         | un tiers                                                                                           |
