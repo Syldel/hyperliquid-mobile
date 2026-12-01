@@ -51,8 +51,16 @@ tourne et que l'origine de l'app figure dans son `ALLOWED_ORIGINS`.
 
 ## [nest-mongo-user](https://github.com/Syldel/nest-mongo-user)
 
-Utilisateurs, clés privées, et la configuration de trading de chaque compte. Deux routes
-seulement sont consommées ici : `GET /auth/me` et `PATCH /auth/strategy`.
+Utilisateurs, clés privées, et la configuration de trading de chaque compte. L'app lit
+`GET /auth/me`, où les paires restent assemblées dans `tradingSettings` comme avant.
+
+**Depuis l'étape 5a (2026-12-01), les paires vivent dans une collection `pairs`**, écrites
+une par une avec la version attendue : `GET`/`POST /pairs`, `PUT`/`DELETE /pairs/:id`, et
+l'interrupteur d'un exchange par `PATCH /exchanges/:exchange`. `PATCH /auth/strategy`, qui
+réécrivait tout `tradingSettings` d'un bloc, répond `410 Gone`. Le contrat vit dans
+`trading-shared-types` (`exchange-pairs.ts`), dont `nest-mongo-user` dépend désormais — pour
+le contrat du compte seulement, et un test l'y tient (`shared-types-imports.spec.ts`). Voir
+[strategy-model.md](strategies/strategy-model.md#les-paires-dans-leur-propre-collection).
 
 C'est **le seul service qui exige une authentification**. Une paire du bot n'existe que
 parce qu'elle a été écrite là.
@@ -156,7 +164,7 @@ charge mémorisée ne soit pas expirée.
 
 | Service                    | Reçoit le jeton | Pourquoi                                                                                           |
 | -------------------------- | --------------- | -------------------------------------------------------------------------------------------------- |
-| `nest-mongo-user`          | **oui**         | il l'émet, et il le vérifie sur `/auth/me` et `/auth/strategy`                                     |
+| `nest-mongo-user`          | **oui**         | il l'émet, et il le vérifie sur `/auth/me`, `/pairs` et `/exchanges`                               |
 | `nest-hyperliquid-gateway` | **oui**         | `UserAuthGuard` sur ses contrôleurs d'ordres, de trade, d'info et de fills, même `JWT_USER_SECRET` |
 | `nest-trading-bot`         | non             | aucun garde sur les routes consommées ici                                                          |
 | `api.hyperliquid.xyz`      | **non**         | un tiers                                                                                           |
@@ -230,6 +238,20 @@ d'API (`AnalysisRequest`, `ExchangesMetaResponse`), la validation partagée
 (`github:Syldel/trading-shared-types#vX.Y.Z`). Faire évoluer ce tag est une décision de
 l'utilisateur : il lance `npm version` dans l'autre dépôt lui-même, et on ne touche
 jamais à `package.json("version")` à la main.
+
+Trois consommateurs depuis le 2026-12-01 : le bot, l'app, et `nest-mongo-user`, ce dernier
+pour le contrat du compte seulement (les paires, puis la bibliothèque).
+
+⚠️ **Une installation depuis un tag dépend du script `prepare`**, qui construit `dist/`.
+npm 11.19 le signale (`install-scripts … not yet covered by allowScripts`) mais le lance
+encore, `strict-allow-scripts` valant `false` : vérifié le 2026-12-01 en installant
+`#v0.40.0` dans un dossier vide, `dist/` est présent. Le jour où npm rendra ce mode strict
+par défaut, le paquet arrivera **sans `dist/`** dans les dépôts qui ne l'ont pas approuvé.
+
+- `nest-mongo-user` l'approuve dans `allowScripts` (`package.json`), depuis le 2026-12-01.
+  L'approbation est **épinglée au commit** du tag (`allow-scripts-pin`) : chaque montée de
+  version la demande à nouveau, par `npm install-scripts approve @syldel/trading-shared-types`.
+- le bot et l'app n'ont pas de liste `allowScripts` : ils comptent sur le mode non strict.
 
 ## [hl-shared-types](https://github.com/Syldel/hl-shared-types)
 

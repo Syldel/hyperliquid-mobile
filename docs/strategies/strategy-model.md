@@ -470,13 +470,63 @@ le bot exécute ensuite. Sur des paires qui pilotent de l'argent réel.
 Commencer par les paires plutôt que par la bibliothèque (5a avant 5b) éprouve la version et le `409` côté serveur sur le
 cas le plus simple, sans file d'attente locale.
 
-Le webhook de `nest-mongo-user` ne surveille que la collection `users` (`mongo-watcher.service.ts`) : enregistrer une
-stratégie dans la bibliothèque ne resynchronise donc ni le bot ni le gateway, et c'est voulu. Le bot n'exécute que la
-copie rangée dans la paire, qui vit, elle, dans `tradingSettings` — dans la collection `pairs` après 5a, que le
-_watcher_ surveillera aussi.
+**Réalisé côté serveur le 2026-12-01** (`nest-mongo-user`, `src/pairs/`), avec ce qui s'est tranché en route :
+
+- **le contrat** est dans `trading-shared-types` (`exchange-pairs.ts`) : `PairRecord` (la paire, plus `id`, `exchange`,
+  `version`, `createdAt`, `storedAt`), les corps de requête et les refus (`STALE_VERSION`, `PAIR_NAME_TAKEN`,
+  `INVALID_PAIR`, `UNKNOWN_EXCHANGE`, `PAIRS_FULL`, `PAIRS_NOT_MIGRATED`), et les contrôles partagés. Une écriture sur une
+  paire supprimée ailleurs répond `409 STALE_VERSION` avec `current: null` : une suppression est un changement comme un
+  autre, que l'app montre ;
+- **un nom par exchange**, tenu par un index unique (`ownerId`, `exchange`, `name`) : Hyperliquid ne tient qu'une
+  position par coin, et deux paires sur le même coin se la disputeraient. Le bot retrouvait une paire par nom **et**
+  intervalle, mais seul le formulaire de l'app empêchait le doublon ;
+- **l'`id` est donné par le serveur** (`pr_` et 24 chiffres hexadécimaux), jamais réutilisé : l'historique des paires
+  s'y rattachera ([roadmap.md](../roadmap.md#plus-tard--lhistorique-des-paires--quelle-stratégie-quand-pour-quel-résultat)) ;
+- **une suppression est réelle**, avec la version attendue, et laisse une ligne au journal du service (compte, paire,
+  version, stratégie). Décidé le 2026-12-01 : une trace `deletedAt` aurait rendu l'index du nom partiel, pour ne dire
+  que l'état final d'une paire, pas ce que le bot exécutait avant ;
+- **la bascule est bornée des deux côtés** : tant qu'un compte garde des paires dans `tradingSettings`, elles sont
+  servies telles quelles (le bot ne voit pas « zéro paire ») et toute écriture de paire est refusée
+  (`PAIRS_NOT_MIGRATED`) — les deux sources ne peuvent pas porter la même paire. ⚠️ Repli et refus à retirer une fois
+  la migration passée en production ;
+- **la migration** (`npm run migrate:pairs`, `--apply` pour écrire) est tout ou rien par compte, ne corrige ni n'écarte
+  aucune paire, et conditionne son écriture sur `tradingSettings` tel qu'elle l'a lu. À blanc sur la base de
+  développement le 2026-12-01 : le compte n'y a **aucune paire** (une liste vide sur `hyperliquid`) ;
+- **le _watcher_ surveille `pairs`, suppressions comprises** : une paire supprimée que le bot n'apprendrait qu'à la
+  synchronisation suivante continuerait d'être tradée. En passant, un défaut corrigé : un flux en erreur programmait une
+  relance **par** erreur levée — trente-deux d'un coup mesurées à la fermeture d'un test —, et en rouvrait après l'arrêt
+  du service ;
+- **`/auth/me` rend ce qui est rangé, objets vides compris** : il passait par le `minimize` du schéma `User`, qui
+  retirait par exemple un `settings: {}` d'une stratégie. Le bot ne l'a donc jamais reçu jusqu'ici ; il le reçoit
+  désormais, sans effet : il ne lit `settings` nulle part (aucune occurrence dans `nest-trading-bot/src`, vérifié le
+  2026-12-01).
+
+**Réalisé dans l'app le même jour.** Bot Strategies lit les paires dans `GET /pairs`, avec leur `id` et leur version, et
+`/auth/me` pour les exchanges ; chaque geste fait **une** requête (`PairsApiService`), et l'écran ne change qu'à la
+réponse du compte. Ce qui s'est tranché :
+
+- **une écriture part à la version lue**, jamais à la plus récente de la liste : une modale ouverte avant qu'un autre
+  geste aboutisse porte un contenu antérieur, et l'écrire sur la version suivante effacerait ce geste. Le compte refuse
+  (`409 STALE_VERSION`), et une alerte montre ce qui diffère, champ par champ, avant de choisir _Keep mine_ (réécrire
+  sur la version actuelle) ou _Keep theirs_ ; une paire supprimée ailleurs propose _Add it again_ ou _Discard mine_ ;
+- **supprimer demande confirmation**, et dit qu'une paire activée cesse d'être exécutée ; une paire changée entre-temps
+  redemande, en disant quoi ;
+- **un interrupteur refusé revient à l'état du compte.** Le toucher l'a basculé à l'écran, et la valeur liée n'ayant
+  pas changé, Angular ne le réécrivait pas : la page le remet elle-même. Il est grisé pendant l'écriture ;
+- **une paire ne change pas d'exchange** : le compte ne l'écrit pas, l'app le dit avant d'envoyer ;
+- **un compte non migré se signale** : ses paires sont nommées en tête d'écran (le bot les exécute, le compte refuse
+  toute écriture de paire avant la migration), au lieu d'une liste vide.
+
+Les specs de la page jouent le compte avec `FakePairsApi` (`src/app/shared/testing/`), copié des refus et des versions
+de `nest-mongo-user`, et dont les corps passent par les contrôles partagés (`checkPairWrite`) : un `id` envoyé dans la
+paire y est refusé comme sur le serveur.
+
+Le webhook de `nest-mongo-user` surveille les collections `users` et `pairs` (`mongo-watcher.service.ts`), pas la
+bibliothèque : enregistrer une stratégie dans la bibliothèque ne resynchronisera donc ni le bot ni le gateway, et c'est
+voulu. Le bot n'exécute que la copie rangée dans la paire, qui vit dans la collection `pairs` depuis 5a (2026-12-01).
 
 ⚠️ **Elle ne peut pas rejoindre `tradingSettings`.** Ce champ est un objet non typé (`Record<string, unknown>`), écrit en
-bloc par `PATCH /auth/strategy`, et refusé au-delà de **10 000 caractères** de JSON (`users.service.ts`,
+bloc par `PATCH /auth/strategy` (retirée par 5a), et refusé au-delà de **10 000 caractères** de JSON (`users.service.ts`,
 `updateStrategy`). Une bibliothèque y tiendrait mal ; il lui faut sa propre collection, typée. Et les copies portées par
 les paires vont grossir avec leurs latents et leurs protections par côté : **à mesurer** contre cette limite avant la
 migration.
@@ -549,8 +599,8 @@ ci-dessus est donc l'adresse du wallet, sans table à tenir.
 ⚠️ **`tradingSettings` approche sa limite** — le « à mesurer » ci-dessus, mesuré le 2026-11-27 : une paire HMA 9/21 des
 deux côtés, avec un latent et deux protections par côté, fait 1 879 caractères ; le compte en tient **5** sous les
 10 000, moins avec des règles plus riches. Au-delà, `updateStrategy` lève une `Error` nue, donc un `500` anonyme. La
-limite date du squelette initial de `nest-mongo-user`, sans motif écrit. Résolu par 5a, qui sort les paires de ce champ
-(voir « Les paires dans leur propre collection ») ; jusque-là, ce refus reste anonyme.
+limite date du squelette initial de `nest-mongo-user`, sans motif écrit. **Résolu côté serveur par 5a** (2026-12-01) : la
+route et sa limite sont retirées, et une paire est bornée seule (`MAX_PAIR_DOCUMENT_CHARS`, 32 768 caractères).
 
 **La validation** (décidé le 2026-11-23). `nest-mongo-user` ne connaît pas le catalogue, qui appartient au bot. La
 bibliothèque accepte donc les **brouillons**, comme aujourd'hui en local : le service ne contrôle que la forme et la
@@ -584,7 +634,7 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
   explicitement à la lecture (`migrateStrategyDocument`). Elle rejoindra le compte à l'étape 5.
 - **Le geste de migration est dans l'app** : une paire de l'ancienne forme s'affiche « Saved in the previous format »
   dans Bot Strategies, aucune modale d'édition ne s'ouvre dessus, et la migration (`migrateLegacyPair`, partagée) se
-  montre phrase par phrase avant d'être écrite par `PATCH /auth/strategy`. Le bot, lui, refuse l'ancienne forme
+  montre phrase par phrase avant d'être écrite comme toute modification de la paire (`PUT /pairs/:id` depuis 5a). Le bot, lui, refuse l'ancienne forme
   (`LEGACY_STRATEGY_SHAPE`) et ne la traduit jamais en douce.
 - Un document de l'ancienne forme qui arriverait après la migration (un import JSON, par exemple) est migré
   explicitement ou refusé avec un message, comme `atrMultiplier` l'a été pour `distance`.
@@ -631,8 +681,9 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`. C'est le p
 
 ### Où en est la réalisation
 
-⚠️ État au 2026-11-27 — les étapes 1 à 4d sont committées, 5a commence ; le bot et l'app sont épinglés sur trading-shared-types
-**0.39.0** (la taille des latents d'un côté bornée à l'allocation).
+⚠️ État au 2026-12-01 — les étapes 1 à 4d sont committées ; 5a est faite côté serveur et dans l'app, **non committée**,
+et ni vérifiée à l'écran ni migrée pour de bon. Le bot, l'app et `nest-mongo-user` sont épinglés sur trading-shared-types
+**0.41.0** (le contrat des paires).
 
 | étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -644,7 +695,7 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`. C'est le p
 | 4b — les protections         | **fait** : la liste d'un côté de la modale Protective est un composant, `ProtectionListEditorComponent` (`bot-strategies/components/protection-list-editor/`), que la modale et le builder emploient ; le builder édite les protections de chaque côté, les range dans le bloc et refuse d'enregistrer une protection invalide en le disant ; ouvert depuis une paire, il s'ouvre sur les latents et protections de la paire, et ce qu'il rend fait foi                                                                                                                                                              |
 | 4c — les latents             | **fait** : `LatentListEditorComponent` (`bot-strategies/components/latent-list-editor/`) édite l'ancre (sans `ENTRY`, que le bot n'offre pas à un latent), la distance, la taille et l'interrupteur de chaque latent ; la somme des latents actifs d'un côté s'affiche et se borne à 100 %, comme la validation partagée 0.39.0 ; la `condition` et le type d'ordre voyagent sans champ, et la carte dit qu'ils sont là ; le builder refuse d'enregistrer un latent invalide en le disant ; le chart backteste un document fait de latents seuls. Vu à 360 px dans les deux thèmes le 2026-11-27                     |
 | 4d — la copie de la paire    | **fait** : le builder s'ouvre sur la copie de la paire (`pairCopy`) — depuis la modale de paire (« Edit strategy ») et directement depuis le bouton glissé de la carte, qui enregistre au retour ; il fait juger au bot la stratégie réelle de la paire (`pairStrategyOf`) et n'écrit rien dans la bibliothèque. La modale de paire ne garde que marché, ratio, intervalle, activation, choix et réglages de stratégie, plus un résumé. La modale Protective est retirée. Choisir un document de la bibliothèque prend son bloc entier, après confirmation si des latents ou protections de la paire disparaîtraient |
-| 5a — les paires              | **à faire** — en préparation : le contrat de la bibliothèque, pour 5b, est écrit dans `trading-shared-types` (`strategy-library.ts`, à taguer en 0.40.0)                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 5a — les paires              | **fait, non committé** — le contrat dans `trading-shared-types` (`exchange-pairs.ts`, tagué 0.41.0) ; `nest-mongo-user` : collection `pairs`, routes avec version et `409`, assemblage pour `/auth/me` et `/internal/users`, _watcher_, `PATCH /auth/strategy` en `410`, migration à blanc sur la base de développement ; l'app écrit paire par paire (`PairsApiService`), avec alerte de conflit et confirmation de suppression. ⚠️ Reste à vérifier à l'écran et à migrer (`--apply`)                                                                                                                              |
 | 5b à 6                       | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et

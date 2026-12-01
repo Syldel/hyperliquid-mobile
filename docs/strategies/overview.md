@@ -22,7 +22,7 @@ Strategies (bibliothèque)          Watchlist                    Bot Strategies
         │                              │                              │
         └── bibliothèque locale ───────┴──────────────────────────────┘
                    │                                                  │
-          POST /exchanges/strategies/validate            PATCH /auth/strategy
+          POST /exchanges/strategies/validate            PUT /pairs/:id (à sa version)
                    │                                                  │
               POST /analysis (backtest, tracé)              le bot exécute
 ```
