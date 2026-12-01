@@ -337,6 +337,49 @@ Ce que ça demandera :
 
 Dans l'app, une petite feuille ouverte depuis la ligne du levier.
 
+## Plus tard : l'historique des paires — quelle stratégie, quand, pour quel résultat
+
+Demandé le 2026-12-01, pendant la préparation de 5a (les paires dans leur collection, voir
+[strategy-model.md](strategies/strategy-model.md#les-paires-dans-leur-propre-collection)). Pour chaque paire : quelle
+stratégie a été active, de quand à quand, à quel intervalle et pour quel ratio, et ce qu'elle a donné — nombre de trades,
+PnL net de frais.
+
+**Ce que 5a garantit dès maintenant**, pour que l'historique s'ajoute sans migration :
+
+- un `id` de paire stable (`pr_…`), donné par le serveur et jamais réutilisé. L'historique s'y rattache, et non au nom :
+  une paire supprimée puis recréée sous le même nom n'est pas la même ;
+- une `version` incrémentée, et une date, à chaque écriture. L'historique sera une ligne par version, ajoutée dans la
+  même écriture que la paire et jamais modifiée ensuite. Une période d'activité se lit entre deux versions : `enabled`
+  qui passe à vrai puis à faux, ou une stratégie remplacée ;
+- la provenance de la copie (`strategyId` et `version` de la bibliothèque, étape 5c), qui dira d'où venait la stratégie
+  exécutée.
+
+⚠️ **À faire avant la première activation avec de l'argent réel.** Un historique ne se reconstitue pas après coup : entre
+5a et ce chantier, une paire modifiée ou supprimée ne laisse que son dernier état. C'est sans perte aujourd'hui (aucune
+paire activée, aucun argent réel), et ça ne le sera plus ensuite.
+
+**Les résultats se rattachent au trade, pas à la période.** C'est ce que fait Freqtrade : chaque trade porte la stratégie
+et l'intervalle qui l'ont ouvert (`strategy`, `timeframe`, `enter_tag` et `exit_reason` dans
+`freqtrade/persistence/trade_model.py`, lu en brut le 2026-12-01). Déduire les résultats d'une période mélangerait :
+
+- les trades manuels sur le même coin, que la règle du bot prioritaire ne fait que confirmer, sans les empêcher ;
+- une position ouverte avant un changement de stratégie et fermée après.
+
+Il faudra donc :
+
+- **marquer les ordres du bot** (`cloid`, déjà « plus tard » dans
+  [strategy-model.md](strategies/strategy-model.md#lordre-de-réalisation)), et tenir quelque part la correspondance
+  entre un `cloid` et la paire et sa version : le bot n'a pas de base, `nest-mongo-user` en a une ;
+- lire les fills, avec leurs frais et le PnL réalisé. ⚠️ **Non relu** : les champs d'un fill chez Hyperliquid, et la
+  profondeur de l'historique que l'API rend. Si elle ne rend que les fills récents, les résultats devront s'enregistrer
+  au fil de l'eau, et non se recalculer plus tard.
+
+Un écart avec Freqtrade, voulu : Freqtrade range le **nom** de la stratégie, qui ne change pas quand on la modifie, si
+bien que ses résultats mêlent plusieurs versions. Ici, la version de la paire les sépare.
+
+Le prolongement naturel : rejouer le backtest de la même stratégie sur la même période, et le comparer au réel. C'est ce
+qui mesure la confiance qu'on peut avoir dans la simulation elle-même.
+
 ## En cours : le trailing stop natif, en plus du stop du bot
 
 Hyperliquid a ajouté le trailing stop natif le 2026-09-21. Le but est de pouvoir le **poser et le remplacer depuis

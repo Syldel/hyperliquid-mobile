@@ -625,7 +625,9 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
    - **5e — la marketplace** : publier une version figée, lister, importer (`forkedFrom`).
 6. **L'outil d'aide au placement des SL, TP et trailing stops** (une échelle de niveaux calculée par le bot).
 
-Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`.
+Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`. C'est le préalable de l'historique des paires
+(quelle stratégie, quand, pour quel résultat), à faire avant la première activation avec de l'argent réel : voir
+[roadmap.md](../roadmap.md#plus-tard--lhistorique-des-paires--quelle-stratégie-quand-pour-quel-résultat).
 
 ### Où en est la réalisation
 
