@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { ExternalUser } from '@syldel/trading-shared-types';
+import type { AccountProfile } from '@syldel/trading-shared-types';
 import { withWalletToken } from '../interceptors/auth.interceptor';
 import { ConfigService } from './config.service';
 
@@ -9,6 +9,10 @@ import { ConfigService } from './config.service';
  * `tradingSettings`, pour les écrans qui les lisent. Elles s'écrivent une par
  * une par `PairsApiService` depuis l'étape 5a (2026-12-01) ; `PATCH
  * /auth/strategy`, qui réécrivait tout le bloc, répond désormais `410`.
+ *
+ * Et ses droits depuis l'étape 5d (`AccountProfile`, trading-shared-types
+ * 0.44.0), à lire par `hasPermission` : ils disent quel geste offrir, jamais
+ * ce que le serveur acceptera — la route qui exige un droit le relit.
  */
 @Injectable({ providedIn: 'root' })
 export class UserService {
@@ -16,6 +20,9 @@ export class UserService {
   private readonly config = inject(ConfigService);
 
   getMe() {
-    return this.http.get<ExternalUser>(`${this.config.userServiceUrl}/auth/me`, withWalletToken());
+    return this.http.get<AccountProfile>(
+      `${this.config.userServiceUrl}/auth/me`,
+      withWalletToken(),
+    );
   }
 }
