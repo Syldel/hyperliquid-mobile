@@ -169,8 +169,18 @@ export class BotStrategiesPage extends MenuBasePage {
   /**
    * Les paires d'un compte que la migration n'a pas encore passé : le bot les exécute, mais le compte refuse
    * toute écriture de paire tant qu'il en reste (`PAIRS_NOT_MIGRATED`). L'écran les nomme au lieu de les taire.
+   *
+   * Fixé à chaque chargement, jamais recalculé depuis `records` : une écriture fait bouger `records`, pas la
+   * copie de `/auth/me`. Calculé en `computed`, il nommait « non migrée » une paire tout juste supprimée ici
+   * (vu dans le navigateur le 2026-12-01 : « The bot runs hyperliquid/xyz:BRENTOIL » après sa suppression) —
+   * un diagnostic faux, sur l'écran qui arme le bot.
+   *
+   * ⚠️ Les deux lectures partent ensemble mais ne sont pas atomiques : une paire supprimée sur un autre appareil
+   * entre `/auth/me` et `GET /pairs` serait nommée une fois, jusqu'au chargement suivant. Fenêtre de quelques
+   * millisecondes, sans effet sur ce qui s'écrit : le refus `PAIRS_NOT_MIGRATED` du compte fait autorité. L'avis
+   * disparaît avec le repli du serveur, une fois la migration passée en production.
    */
-  readonly unmigratedPairs = computed(() => unmigratedPairsOf(this.user(), this.records()));
+  readonly unmigratedPairs = signal<string[]>([]);
 
   /**
    * Les paires (par `id`) et les exchanges (par `exchange:<clé>`) dont une écriture est en vol. Leur interrupteur
@@ -202,6 +212,7 @@ export class BotStrategiesPage extends MenuBasePage {
   onLoaded(data: BotStrategiesData): void {
     this.user.set(data.user);
     this.records.set(data.pairs);
+    this.unmigratedPairs.set(unmigratedPairsOf(data.user, data.pairs));
   }
 
   isPending(key: string): boolean {

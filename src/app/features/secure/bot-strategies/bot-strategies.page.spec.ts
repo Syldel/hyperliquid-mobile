@@ -276,6 +276,17 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
       expect(shown(BTC_ID)).toBeDefined();
     });
 
+    // Vu dans le navigateur le 2026-12-01 : `/auth/me`, lu au chargement, nomme encore la paire supprimée ; recalculé
+    // sur la liste locale, l'avis la disait « non migrée », exécutée par le bot. Un diagnostic faux.
+    it('does not call a pair removed here unmigrated', async () => {
+      alertRoles = ['destructive'];
+
+      await page.deletePair(shown(BTC_ID)!);
+
+      expect(shown(BTC_ID)).toBeUndefined();
+      expect(page.unmigratedPairs()).toEqual([]);
+    });
+
     it('removes the pair at the version it read once confirmed', async () => {
       alertRoles = ['destructive'];
 

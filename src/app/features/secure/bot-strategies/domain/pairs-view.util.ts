@@ -66,6 +66,10 @@ export function exchangeEntriesOf(
  * absentes.
  *
  * En `exchange/nom`. Vide pour un compte migré.
+ *
+ * ⚠️ À appeler sur les deux lectures d'un même chargement, jamais sur des
+ * `records` qu'une écriture a fait bouger depuis : `/auth/me` n'en sait rien,
+ * et une paire supprimée ici serait nommée « non migrée ».
  */
 export function unmigratedPairsOf(
   user: ExternalUser | null,
