@@ -1,0 +1,32 @@
+<ion-header>
+  <ion-toolbar>
+    <ion-title>Sync log</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="close()">Close</ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<!--
+  L'heure est un `p` d'`ion-label`, pas une `ion-note` : le gris d'une `ion-note` tient 4,47:1 en
+  clair, sous le seuil, quand le `p` prend le palier corrigé de `styles.scss` (5,24:1, mesuré ici
+  le 2026-12-01). Voir docs/theming.md, « Deux gris d'Ionic à 1 % du seuil ».
+-->
+<ion-content>
+  <ion-list>
+    @for (line of lines(); track $index) {
+      <ion-item>
+        <ion-label class="ion-text-wrap">
+          {{ line.text }}
+          <p>{{ line.when }}</p>
+        </ion-label>
+      </ion-item>
+    } @empty {
+      <ion-item lines="none">
+        <ion-label class="ion-text-wrap">
+          <p>Nothing yet: the log fills in once the library is synced with your account.</p>
+        </ion-label>
+      </ion-item>
+    }
+  </ion-list>
+</ion-content>

@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@auth/auth.service';
 import { ActionSheetController, AlertController, ToastController } from '@ionic/angular/standalone';
 import type { StrategyDocument } from '../../models/strategy-document.model';
+import { StrategyLibrarySyncService } from '../../services/strategy-library-sync.service';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
 import { StrategiesPage, importSummary } from './strategies.page';
 
@@ -23,6 +24,20 @@ const document: StrategyDocument = {
   schemaVersion: 1,
 };
 
+/**
+ * La synchronisation a ses propres specs (`strategy-library-sync.service.spec.ts`) : ici, elle
+ * n'a jamais rien fait, et la page ne montre que la bibliothèque locale.
+ */
+const SYNC_AT_REST = {
+  provide: StrategyLibrarySyncService,
+  useValue: {
+    phase: () => ({ kind: 'idle' }),
+    problems: () => new Map(),
+    missing: () => [],
+    sync: async () => {},
+  },
+};
+
 describe('StrategiesPage when the library refuses to write', () => {
   let page: StrategiesPage;
   let toastCtrl: { messages: string[] };
@@ -35,9 +50,11 @@ describe('StrategiesPage when the library refuses to write', () => {
 
     TestBed.configureTestingModule({
       providers: [
+        SYNC_AT_REST,
         {
           provide: StrategyLibraryService,
           useValue: {
+            library: () => null,
             documents: () => [],
             load: async () => [],
             create: async () => {
@@ -124,9 +141,11 @@ describe('StrategiesPage after a write', () => {
     TestBed.configureTestingModule({
       imports: [StrategiesPage],
       providers: [
+        SYNC_AT_REST,
         {
           provide: StrategyLibraryService,
           useValue: {
+            library: () => null,
             documents: () => [...stored],
             load: async () => [...stored],
             create: async () => {
@@ -233,9 +252,11 @@ describe('StrategiesPage importing from the clipboard', () => {
 
     TestBed.configureTestingModule({
       providers: [
+        SYNC_AT_REST,
         {
           provide: StrategyLibraryService,
           useValue: {
+            library: () => null,
             documents: () => [stored],
             load: async () => [stored],
             importMissing: async (documents: StrategyDocument[]) => {
@@ -333,9 +354,11 @@ describe('StrategiesPage importing from the clipboard', () => {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
       providers: [
+        SYNC_AT_REST,
         {
           provide: StrategyLibraryService,
           useValue: {
+            library: () => null,
             documents: () => [],
             load: async () => [],
             importMissing: async () => {

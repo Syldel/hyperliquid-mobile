@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
+import { AuthService } from '@auth/auth.service';
 import {
   ActionSheetController,
   AlertController,
@@ -13,12 +22,26 @@ import {
   ModalController,
   ToastController,
 } from '@ionic/angular/standalone';
+import { LoginModalPage } from '@shared/components/login-modal/login-modal.page';
 import { RefreshableLayoutComponent } from '@shared/components/refreshable-layout/refreshable-layout.component';
 import { addIcons } from 'ionicons';
-import { addOutline, clipboardOutline, copyOutline, ellipsisHorizontal } from 'ionicons/icons';
+import {
+  addOutline,
+  clipboardOutline,
+  copyOutline,
+  ellipsisHorizontal,
+  timeOutline,
+} from 'ionicons/icons';
+import { LibrarySyncLogModalComponent } from '../../components/library-sync-log-modal/library-sync-log-modal.component';
+import {
+  describeJoinPlan,
+  syncStatusOf,
+  type SyncAction,
+} from '../../domain/library-sync-status.util';
 import { documentSummary } from '../../domain/strategy-summary.util';
 import { StrategyBuilderModalComponent } from '../../components/strategy-builder-modal/strategy-builder-modal.component';
 import { type StrategyDocument } from '../../models/strategy-document.model';
+import { StrategyLibrarySyncService } from '../../services/strategy-library-sync.service';
 import {
   StrategyLibraryService,
   generateStrategyId,
@@ -37,6 +60,10 @@ import {
  *
  * Les charts de la watchlist n'en garderont qu'une référence (`strategyRefs`),
  * jamais une copie — c'est donc ici que vit la seule version de chacune.
+ *
+ * Depuis l'étape 5c (2026-12-01), c'est aussi ici que la synchronisation avec
+ * le compte se voit : une ligne d'état en haut, ce qui n'est pas encore parti
+ * sous chaque document, et le journal de ce qu'elle a fait.
  */
 @Component({
   selector: 'app-strategies',
@@ -58,6 +85,8 @@ import {
 })
 export class StrategiesPage {
   private readonly library = inject(StrategyLibraryService);
+  private readonly sync = inject(StrategyLibrarySyncService);
+  private readonly auth = inject(AuthService);
   private readonly modalCtrl = inject(ModalController);
   private readonly actionSheetCtrl = inject(ActionSheetController);
   private readonly toastCtrl = inject(ToastController);
@@ -65,9 +94,156 @@ export class StrategiesPage {
 
   readonly documents = signal<StrategyDocument[]>([]);
   readonly fetchFn = signal(() => this.library.load());
+  /** Tirer pour rafraîchir passe par le compte quand il y a un jeton : c'est le geste « synchroniser ». */
+  readonly refreshFn = signal(() => this.sync.sync().then(() => this.library.load()));
+
+  /** La phrase et le geste de la ligne d'état. Sans bibliothèque chargée, rien à dire encore. */
+  readonly status = computed(() => {
+    const library = this.library.library();
+    if (!library) return null;
+    return syncStatusOf({
+      loggedIn: this.auth.isLoggedIn(),
+      library,
+      phase: this.sync.phase(),
+      problems: this.sync.problems().size,
+      missing: this.sync.missing().length,
+      now: Date.now(),
+    });
+  });
+
+  /** Les documents qui attendent d'être envoyés, une fois la bibliothèque liée au compte. */
+  private readonly notSyncedIds = computed(() => {
+    const library = this.library.library();
+    if (!library?.account) return new Set<string>();
+    return new Set(
+      library.entries
+        .filter((entry) => entry.pending === 'write')
+        .map((entry) => entry.document.id),
+    );
+  });
 
   constructor() {
-    addIcons({ addOutline, ellipsisHorizontal, copyOutline, clipboardOutline });
+    addIcons({ addOutline, ellipsisHorizontal, copyOutline, clipboardOutline, timeOutline });
+
+    // Un passage terminé a pu changer la bibliothèque — un document arrivé du compte, une copie
+    // « (conflict …) » — sans aucun geste sur cette page : la liste est redemandée à la mise en
+    // page, comme après un geste (voir `reload`). Seule la phase est suivie : recharger ne la
+    // change pas, et ne relance donc rien.
+    effect(() => {
+      if (this.sync.phase().kind === 'synced') untracked(() => this.reload());
+    });
+  }
+
+  /** À chaque arrivée sur la page : relire le compte, s'il y a un jeton. */
+  ionViewWillEnter(): void {
+    void this.sync.sync();
+  }
+
+  problemOf(id: string): string | undefined {
+    return this.sync.problems().get(id);
+  }
+
+  isNotSynced(id: string): boolean {
+    return this.notSyncedIds().has(id);
+  }
+
+  actionLabel(action: SyncAction): string {
+    switch (action) {
+      case 'sign-in':
+        return 'Sign in';
+      case 'sync':
+        return 'Sync now';
+      case 'retry':
+        return 'Retry';
+      case 'review-join':
+      case 'review-missing':
+        return 'Review';
+    }
+  }
+
+  async runStatusAction(action: SyncAction): Promise<void> {
+    switch (action) {
+      case 'sign-in':
+        return this.signIn();
+      case 'sync':
+      case 'retry':
+        return this.sync.sync();
+      case 'review-join':
+        return this.reviewJoin();
+      case 'review-missing':
+        return this.reviewMissing();
+    }
+  }
+
+  async openLog(): Promise<void> {
+    const journal = this.library.library()?.journal ?? [];
+    const modal = await this.modalCtrl.create({
+      component: LibrarySyncLogModalComponent,
+      componentProps: { journal: () => journal },
+    });
+    await modal.present();
+    await this.library.markJournalRead();
+  }
+
+  /** La connexion relance la synchronisation d'elle-même : le service suit l'arrivée du jeton. */
+  private async signIn(): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: LoginModalPage,
+      cssClass: 'login-modal',
+    });
+    await modal.present();
+  }
+
+  /**
+   * La jonction, décidée explicite le 2026-11-23 : la bibliothèque de cet appareil rejoint le
+   * compte une fois, après que l'utilisateur a vu ce qui partirait et ce qui deviendrait une copie.
+   */
+  private async reviewJoin(): Promise<void> {
+    const phase = this.sync.phase();
+    if (phase.kind !== 'join-needed') return;
+
+    const alert = await this.alertCtrl.create({
+      header: 'Sync with your account',
+      message: describeJoinPlan(phase.plan),
+      buttons: [
+        { text: 'Not now', role: 'cancel' },
+        { text: 'Send', role: 'confirm' },
+      ],
+    });
+    await alert.present();
+
+    const { role } = await alert.onDidDismiss();
+    if (role === 'confirm') await this.sync.confirmJoin();
+  }
+
+  /**
+   * Des documents synchronisés autrefois que le compte n'a plus, sans trace : une trace purgée
+   * après 90 jours, ou un compte vidé. Les deux se ressemblent ; l'utilisateur tranche.
+   */
+  private async reviewMissing(): Promise<void> {
+    const missing = this.sync.missing();
+    if (missing.length === 0) return;
+
+    const names = missing.map((document) => `“${document.name}”`).join(', ');
+    const [was, it] = missing.length === 1 ? ['was', 'it'] : ['were', 'them'];
+    const alert = await this.alertCtrl.create({
+      header: 'No longer on your account',
+      message:
+        `${names} ${was} synced with your account before, and the account no longer holds ${it}, ` +
+        'not even as a deletion: deleted on another device more than 90 days ago, or the account ' +
+        `was emptied. Remove ${it} here, or send ${it} back?`,
+      buttons: [
+        { text: 'Not now', role: 'cancel' },
+        { text: 'Send back', role: 'send-back' },
+        { text: 'Remove here', role: 'destructive' },
+      ],
+    });
+    await alert.present();
+
+    const { role } = await alert.onDidDismiss();
+    if (role === 'send-back') await this.sync.resolveMissing('send-back');
+    if (role === 'destructive') await this.sync.resolveMissing('remove');
+    this.reload();
   }
 
   onDataLoaded(documents: StrategyDocument[]): void {

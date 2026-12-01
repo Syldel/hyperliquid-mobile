@@ -65,9 +65,14 @@ le contrat du compte seulement, et un test l'y tient (`shared-types-imports.spec
 **Depuis l'étape 5b (2026-12-01), la bibliothèque des stratégies y a son module**, `strategies`,
 dans **sa propre base** (`STRATEGIES_DATABASE`, mêmes identifiants que `MONGO_URI`) :
 `GET /strategies`, `PUT`/`DELETE /strategies/:id`, la version attendue et le `409` comme pour
-les paires. Une suppression laisse une trace que MongoDB purge au bout de 90 jours. L'app ne
-l'appelle pas encore : la synchronisation est l'étape 5c. Voir
+les paires. Une suppression laisse une trace que MongoDB purge au bout de 90 jours. Voir
 [strategy-model.md](strategies/strategy-model.md#un-module-organisé-comme-un-service-à-venir).
+
+**Depuis l'étape 5c1 (2026-12-01), l'app la synchronise** (`StrategyLibrarySyncService`) : la
+bibliothèque reste locale d'abord, chaque document garde la version du compte sur laquelle il
+repose, et ce qui attend part quand un jeton est là. Un conflit garde la version du compte sous
+l'`id` et celle de l'appareil en copie « (conflict …) ». Voir
+[strategy-model.md](strategies/strategy-model.md#la-synchronisation-telle-que-5c1-la-faite).
 
 C'est **le seul service qui exige une authentification**. Une paire du bot n'existe que
 parce qu'elle a été écrite là.

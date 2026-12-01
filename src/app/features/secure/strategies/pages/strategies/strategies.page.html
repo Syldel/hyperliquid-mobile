@@ -1,6 +1,7 @@
 <app-refreshable-layout
   title="Strategies"
   [fetchFn]="fetchFn()"
+  [refreshFn]="refreshFn()"
   emptyMessage="No strategy yet. Tap + to build one."
   (dataLoaded)="onDataLoaded($event)"
 >
@@ -13,12 +14,37 @@
     </ion-button>
   </ng-template>
 
+  @if (status(); as status) {
+  <div filters class="sync-bar" [attr.data-tone]="status.tone">
+    <span class="sync-text" role="status">{{ status.text }}</span>
+    @if (status.action; as action) {
+    <ion-button size="small" fill="clear" (click)="runStatusAction(action)">
+      {{ actionLabel(action) }}
+    </ion-button>
+    }
+    <ion-button
+      size="small"
+      fill="clear"
+      color="medium"
+      (click)="openLog()"
+      aria-label="Show what syncing with the account did"
+    >
+      <ion-icon slot="icon-only" name="time-outline" />
+    </ion-button>
+  </div>
+  }
+
   <ion-list>
     @for (document of documents(); track document.id) {
     <ion-item button (click)="openBuilder(document)">
       <ion-label>
         <h2>{{ document.name }}</h2>
         <ion-note>{{ branchSummary(document) }}</ion-note>
+        @if (problemOf(document.id); as problem) {
+        <p class="sync-problem">Cannot sync: {{ problem }}</p>
+        } @else if (isNotSynced(document.id)) {
+        <p class="sync-pending">Not synced yet</p>
+        }
       </ion-label>
       <ion-icon
         name="ellipsis-horizontal"

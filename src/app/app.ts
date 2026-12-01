@@ -6,6 +6,7 @@ import { AppLifecycleService } from '@services/app-lifecycle.service';
 import { ConfigService } from '@services/config.service';
 import { PreferencesService } from '@services/preferences.service';
 import { ThemeService } from '@services/theme.service';
+import { StrategyLibrarySyncService } from './features/secure/strategies/services/strategy-library-sync.service';
 
 @Component({
   selector: 'app-root',
@@ -20,6 +21,12 @@ export class AppComponent {
   private readonly preferencesService = inject(PreferencesService);
   private readonly authService = inject(AuthService);
   private readonly lifecycleService = inject(AppLifecycleService);
+  /**
+   * Créé au démarrage, et pas à la première visite de la page Strategies : une stratégie
+   * enregistrée depuis la watchlist, ou un jeton obtenu ailleurs, doivent partir sans attendre
+   * qu'on ouvre la bibliothèque (étape 5c).
+   */
+  private readonly strategyLibrarySync = inject(StrategyLibrarySyncService);
 
   constructor() {
     effect(() => {

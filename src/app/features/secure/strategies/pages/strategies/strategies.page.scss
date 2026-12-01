@@ -1,3 +1,38 @@
 ion-note {
   font-size: 0.8rem;
 }
+
+// La ligne d'état de la synchronisation (étape 5c). Le texte passe à la ligne plutôt que de
+// pousser les boutons hors de l'écran à 360 px.
+.sync-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 16px;
+  min-height: 44px;
+  font-size: 0.85rem;
+
+  .sync-text {
+    flex: 1;
+    min-width: 0;
+  }
+
+  // Le texte d'un avertissement prend le `shade` de `warning`, jamais sa base : un jaune ne
+  // tient pas 4,5:1 sur du blanc (docs/theming.md).
+  &[data-tone='warning'] .sync-text {
+    color: var(--ion-color-warning-shade);
+  }
+
+  &[data-tone='danger'] .sync-text {
+    color: var(--ion-color-danger);
+  }
+}
+
+.sync-problem {
+  color: var(--ion-color-danger);
+  font-size: 0.8rem;
+}
+
+.sync-pending {
+  font-size: 0.8rem;
+}

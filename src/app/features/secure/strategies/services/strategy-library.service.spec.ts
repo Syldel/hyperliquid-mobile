@@ -3,6 +3,7 @@ import { AuthService } from '@auth/auth.service';
 import { BehaviorSubject } from 'rxjs';
 import { StorageService } from '@storage/storage.service';
 import type { LogicalGroup, StrategyRules } from '@syldel/trading-shared-types';
+import type { WalletLibrary } from '../domain/library-state.util';
 import { documentRules, withBlockRules } from '../models/strategy-document.model';
 import { StrategyLibraryService } from './strategy-library.service';
 
@@ -230,9 +231,69 @@ describe('StrategyLibraryService', () => {
     await service.load();
     await service.create('For B');
 
-    const all = storage.store.get('strategy_library') as Record<string, unknown[]>;
-    expect(all[WALLET_A]).toHaveLength(1);
-    expect(all[WALLET_B]).toHaveLength(1);
+    const all = storage.store.get('strategy_library') as Record<string, WalletLibrary>;
+    expect(all[WALLET_A].entries).toHaveLength(1);
+    expect(all[WALLET_B].entries).toHaveLength(1);
+  });
+
+  // Une écriture qui relirait l'état d'avant celle en cours effacerait celle-ci sans un mot.
+  it('keeps every write when two are made at once', async () => {
+    await Promise.all([service.create('First'), service.create('Second')]);
+
+    expect(service.documents().map((d) => d.name)).toEqual(['First', 'Second']);
+    expect((await service.load()).map((d) => d.name)).toEqual(['First', 'Second']);
+  });
+
+  it('marks each document written here as a change to send to the account', async () => {
+    const created = await service.create('Breakout');
+
+    expect(service.library()!.entries).toEqual([{ document: created, base: 0, pending: 'write' }]);
+  });
+
+  /**
+   * Rangé sur le compte, un document supprimé ici reste rangé, caché, jusqu'à ce que le compte ait
+   * pris la suppression : l'oublier tout de suite le ferait revenir au passage suivant.
+   */
+  it('hides a document already on the account until its deletion is sent', async () => {
+    const created = await service.create('On the account');
+    await service.update(WALLET_A, (library) => ({
+      ...library,
+      entries: [{ document: created, base: 3, pending: 'none' }],
+    }));
+
+    await service.remove(created.id);
+
+    expect(service.documents()).toEqual([]);
+    expect(service.getById(created.id)).toBeUndefined();
+    expect(service.library()!.entries).toEqual([{ document: created, base: 3, pending: 'delete' }]);
+  });
+
+  it('tells the synchronisation which wallet a gesture changed, and only when it changed something', async () => {
+    const changed: string[] = [];
+    service.localChanges$.subscribe((address) => changed.push(address));
+
+    const created = await service.create('Breakout');
+    await service.remove('st_unknown');
+    await service.importMissing([created]);
+
+    expect(changed).toEqual([WALLET_A]);
+  });
+
+  // Une synchronisation commencée pour un wallet n'écrit jamais dans celui choisi entre-temps.
+  it('writes to the wallet it is given, and shows it only if it is the current one', async () => {
+    await service.create('For A');
+
+    await service.update(WALLET_B, (library) => ({ ...library, journal: [] }));
+    expect(service.documents().map((d) => d.name)).toEqual(['For A']);
+
+    const all = storage.store.get('strategy_library') as Record<string, WalletLibrary>;
+    expect(all[WALLET_B]).toEqual({
+      format: 2,
+      entries: [],
+      account: null,
+      journal: [],
+      journalReadAt: 0,
+    });
   });
 
   describe('documents of schema version 1', () => {
@@ -274,9 +335,11 @@ describe('StrategyLibraryService', () => {
 
       await service.create('Another');
 
-      const stored = (storage.store.get('strategy_library') as Record<string, unknown[]>)[WALLET_A];
-      expect(stored?.[0]).toMatchObject({ id: 'st_v1', schemaVersion: 2 });
-      expect('rules' in (stored?.[0] as object)).toBe(false);
+      const stored = (storage.store.get('strategy_library') as Record<string, WalletLibrary>)[
+        WALLET_A
+      ];
+      expect(stored.entries[0].document).toMatchObject({ id: 'st_v1', schemaVersion: 2 });
+      expect('rules' in stored.entries[0].document).toBe(false);
     });
 
     // L'écarter, c'était l'effacer du stockage à la prochaine écriture, sans que personne l'ait vu.

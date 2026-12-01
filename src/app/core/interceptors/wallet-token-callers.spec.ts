@@ -6,6 +6,7 @@ import { ConfigService } from '@services/config.service';
 import { HyperliquidGatewayService } from '@services/hyperliquid-gateway.service';
 import { UserService } from '@services/user.service';
 import { PairsApiService } from '@services/pairs-api.service';
+import { StrategyLibraryApiService } from '@services/strategy-library-api.service';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { authInterceptor } from './auth.interceptor';
@@ -19,9 +20,10 @@ import { authInterceptor } from './auth.interceptor';
  * moitiés de ce contrat.
  *
  * **La liste.** Deux services seulement vérifient ce jeton — celui qui l'émet,
- * et le gateway (`UserAuthGuard`, même `JWT_USER_SECRET`). Le premier a deux
- * clients dans l'app depuis l'étape 5a (2026-12-01) : `UserService` pour le
- * compte, `PairsApiService` pour ses paires — un même destinataire. Le risque de la
+ * et le gateway (`UserAuthGuard`, même `JWT_USER_SECRET`). Le premier a trois
+ * clients dans l'app : `UserService` pour le compte, `PairsApiService` pour ses
+ * paires (étape 5a) et `StrategyLibraryApiService` pour sa bibliothèque (étape
+ * 5c, 2026-12-01) — un même destinataire. Le risque de la
  * conception par opt-in est qu'on recopie l'appel ailleurs ; c'est le seul
  * risque qu'elle introduit, et il se voit dans un diff. Ici il fait rougir.
  *
@@ -38,6 +40,7 @@ const ALLOWED_CALLERS: readonly string[] = [
   'src/app/core/interceptors/auth.interceptor.ts',
   'src/app/core/services/user.service.ts',
   'src/app/core/services/pairs-api.service.ts',
+  'src/app/core/services/strategy-library-api.service.ts',
   'src/app/core/services/hyperliquid-gateway.service.ts',
 ];
 
@@ -128,6 +131,15 @@ describe('wallet token callers', () => {
       TestBed.inject(PairsApiService).list().subscribe();
 
       expect(headerOf(httpMock, `${USER_SERVICE}/pairs`)).toBe(`Bearer ${TOKEN}`);
+      httpMock.verify();
+    });
+
+    it('StrategyLibraryApiService authenticates its calls to the user service', () => {
+      const httpMock = setup();
+
+      TestBed.inject(StrategyLibraryApiService).list().subscribe();
+
+      expect(headerOf(httpMock, `${USER_SERVICE}/strategies`)).toBe(`Bearer ${TOKEN}`);
       httpMock.verify();
     });
 

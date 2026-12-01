@@ -624,6 +624,46 @@ le bot et l'app :
 Le compte et le wallet sont en 1:1 (`walletAddress` est unique dans le schéma `User`) : la correspondance du point 5
 ci-dessus est donc l'adresse du wallet, sans table à tenir.
 
+#### La synchronisation telle que 5c1 l'a faite
+
+Décidé et fait le 2026-12-01. Le code : `library-state.util.ts` et `library-sync.util.ts` (les règles, en fonctions
+pures), `StrategyLibrarySyncService` (les passages), `StrategyLibraryApiService` (les trois routes).
+
+- **Chaque document garde la version du compte sur laquelle il repose** (`base`, 0 s'il n'a jamais été rangé) et **ce
+  qui reste à envoyer** (`pending` : rien, une écriture, une suppression). Le stockage local passe au format 2
+  (`WalletLibrary`) ; la liste nue d'avant se lit toujours, chaque document devenant une écriture en attente.
+- **Un conflit se règle comme Joplin le fait** — lu en brut dans sa documentation (`readme/apps/conflict.md`) : il copie
+  la note locale dans un carnet « Conflicts », puis la note distante la remplace. Ici, la version du compte garde
+  l'`id`, donc les références de la watchlist ; celle de l'appareil est gardée sous un nouvel `id`, nommée « (conflict
+  MM-DD HH:mm) », et envoyée comme une création. Le journal le dit. Rien ne bloque, rien n'est écrasé, rien n'est
+  perdu. Écarté : un choix à chaque conflit, qui laisse le document bloqué tant qu'on n'a pas répondu, pour une
+  bibliothèque qui n'exécute rien (une paire garde sa copie). Même règle quand le compte a supprimé le document, ou ne
+  l'a plus. Une suppression faite ici sur un document modifié ailleurs n'est pas appliquée, et c'est annoncé.
+- **La jonction est explicite**, comme décidé : tant que l'appareil n'a pas rejoint le compte, rien ne part. Le plan
+  (ce qui sera envoyé, ce qui est déjà là, ce qui deviendra une copie) s'affiche, et « Send » l'applique. Une jonction
+  qui n'enverrait rien se fait seule.
+- **Un document absent du compte sans trace n'est pas retiré sans demander**, à rebours de ce que le contrat prévoyait
+  (« se retire en local ») : une trace purgée et un compte vidé ou remplacé se ressemblent trait pour trait. L'écran
+  demande : le retirer ici, ou le renvoyer au compte.
+- **Les `base` sont liées à l'URL du service de comptes.** Si elle change (de développement à production), tout
+  redevient une écriture en attente et la jonction est redemandée. Sans cela, le compte de production vide aurait fait
+  retirer ici tout ce qui avait été synchronisé avec le développement.
+- **Quand ça part** : après chaque geste sur la bibliothèque, quand un jeton arrive (connexion, session restaurée,
+  wallet changé), à l'entrée de la page Strategies, au tirer-pour-rafraîchir. Jamais sur un minuteur. Un passage à la
+  fois ; un passage demandé pendant un autre est fait juste après, une fois.
+- **Un échec ne perd rien** : réseau, `401`, `500` laissent les écritures en attente, et la ligne d'état le dit. Un
+  document que le contrôle du contrat refuserait (`checkStrategyLibraryDocument`, un nom de plus de 120 caractères par
+  exemple) n'est pas envoyé, et la raison s'affiche sous lui.
+- **Ce qui se voit** : une ligne d'état en haut de la page Strategies (« 2 changes not on your account yet · Sign in »,
+  « Synced at 14:03 », « Sync failed: … · Retry »), « Not synced yet » ou « Cannot sync: … » sous un document, et le
+  journal des passages, signalé sur la ligne d'état tant qu'il n'a pas été ouvert.
+
+Vérifié le 2026-12-01 dans le navigateur, contre `strategies-dev` : jonction d'une bibliothèque vide, création et
+édition (`PUT` à la version attendue 0 puis 1), un vrai `409` — la copie locale ramenée à une version périmée, ce que
+le serveur ne distingue pas d'un autre appareil — réglé par une copie « (conflict …) » envoyée en création, puis deux
+`DELETE` acceptés, relus sur Atlas comme des traces datées. Contrastes calculés à 360 px dans les deux thèmes : 5,24:1
+au plus bas (« Not synced yet » et l'heure du journal, en clair). ⚠️ Reste un vrai conflit entre le PC et le téléphone.
+
 ⚠️ **`tradingSettings` approche sa limite** — le « à mesurer » ci-dessus, mesuré le 2026-11-27 : une paire HMA 9/21 des
 deux côtés, avec un latent et deux protections par côté, fait 1 879 caractères ; le compte en tient **5** sous les
 10 000, moins avec des règles plus riches. Au-delà, `updateStrategy` lève une `Error` nue, donc un `500` anonyme. La
@@ -698,7 +738,11 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
      le bot, _watcher_, migration explicite de `tradingSettings`, Bot Strategies qui écrit paire par paire ;
    - **5b — le module `strategies`** côté serveur, dans sa base, sur le même mécanisme, avec le contrat déjà écrit ;
    - **5c — la synchronisation dans l'app**, l'état « non synchronisé » visible, « Save to library » depuis une paire, et
-     la provenance des paires avec le geste « appliquer la nouvelle version » ;
+     la provenance des paires avec le geste « appliquer la nouvelle version ». En deux temps (2026-12-01) :
+     - **5c1 — la synchronisation**, dans l'app seule, sur le contrat 0.42.0 ;
+     - **5c2 — la provenance des paires** : un champ de plus sur la paire (`strategyId`, `version`), donc un contrat
+       0.43.0, `nest-mongo-user` et l'app ; « Save to library » y va, enregistrer la copie d'une paire devant poser sa
+       provenance ;
    - **5d — `roles`, les droits**, leur lecture dans `/auth/me`, et le script qui accorde le rôle ;
    - **5e — la marketplace** : publier une version figée, lister, importer (`forkedFrom`).
 6. **L'outil d'aide au placement des SL, TP et trailing stops** (une échelle de niveaux calculée par le bot).
@@ -711,8 +755,8 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`. C'est le p
 
 ⚠️ État au 2026-12-01 — les étapes 1 à 4d sont committées ; 5a est committée côté serveur et dans l'app, vérifiée dans
 le navigateur, migrée sur la base de développement ; **pas encore en production**. 5b est faite côté serveur, **non
-committée**. Le bot, l'app et `nest-mongo-user` sont épinglés sur trading-shared-types
-**0.41.0** (le contrat des paires).
+committée**. 5c1 est faite dans l'app, **non committée**. Le bot, l'app et `nest-mongo-user` sont épinglés sur
+trading-shared-types **0.42.0** (le contrat de la bibliothèque).
 
 | étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -726,7 +770,8 @@ committée**. Le bot, l'app et `nest-mongo-user` sont épinglés sur trading-sha
 | 4d — la copie de la paire    | **fait** : le builder s'ouvre sur la copie de la paire (`pairCopy`) — depuis la modale de paire (« Edit strategy ») et directement depuis le bouton glissé de la carte, qui enregistre au retour ; il fait juger au bot la stratégie réelle de la paire (`pairStrategyOf`) et n'écrit rien dans la bibliothèque. La modale de paire ne garde que marché, ratio, intervalle, activation, choix et réglages de stratégie, plus un résumé. La modale Protective est retirée. Choisir un document de la bibliothèque prend son bloc entier, après confirmation si des latents ou protections de la paire disparaîtraient                                                                                                               |
 | 5a — les paires              | **fait** — le contrat dans `trading-shared-types` (`exchange-pairs.ts`, tagué 0.41.0) ; `nest-mongo-user` : collection `pairs`, routes avec version et `409`, assemblage pour `/auth/me` et `/internal/users`, _watcher_, `PATCH /auth/strategy` en `410`, migration à blanc sur la base de développement ; l'app écrit paire par paire (`PairsApiService`), avec alerte de conflit et confirmation de suppression. vérifié dans le navigateur et migré sur la base de développement le 2026-12-01 (un compte, aucune paire à déplacer). ⚠️ Reste la production                                                                                                                                                                    |
 | 5b — le module `strategies`  | **fait côté serveur** (2026-12-01) — le contrat complété dans `trading-shared-types` 0.42.0 (routes, `checkStrategyLibraryWrite`, purge à 90 jours) ; `nest-mongo-user` : module `strategies` dans sa propre base (`STRATEGIES_DATABASE`), `GET /strategies`, `PUT` et `DELETE` à la version attendue, trace de suppression, index TTL mesuré dans les tests e2e, bibliothèque retirée avec le compte. Vérifié sur Atlas, base de développement, le 2026-12-01 : le service ouvre `strategies-dev`, y crée l'index unique et l'index TTL (7 776 000 s, soit 90 jours), et ses routes répondent `401` sans jeton. L'app ne l'appelle pas encore (5c). ⚠️ Droit Atlas de production sur `strategies` à vérifier avant le déploiement |
-| 5c à 6                       | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 5c1 — la synchronisation     | **fait dans l'app** (2026-12-01) — chaque document garde sa `base` et ce qui attend ; la jonction explicite ; un conflit réglé comme Joplin (la version du compte garde l'`id`, celle d'ici devient une copie « (conflict …) ») ; un document absent du compte retiré seulement après confirmation ; la jonction redemandée si l'URL du service change ; ligne d'état, puces et journal sur la page Strategies. Vérifié dans le navigateur contre `strategies-dev`, un vrai `409` compris. ⚠️ Reste un vrai conflit PC ↔ téléphone                                                                                                                                                                                                 |
+| 5c2 à 6                      | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et
 `nest-trading-bot/docs/trading/analysis-api.md` ; l'écran dans [chart-overlays.md](../watchlist/chart-overlays.md#le-rapport-de-backtest),
