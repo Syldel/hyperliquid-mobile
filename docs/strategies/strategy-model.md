@@ -664,6 +664,51 @@ le serveur ne distingue pas d'un autre appareil — réglé par une copie « (co
 `DELETE` acceptés, relus sur Atlas comme des traces datées. Contrastes calculés à 360 px dans les deux thèmes : 5,24:1
 au plus bas (« Not synced yet » et l'heure du journal, en clair). ⚠️ Reste un vrai conflit entre le PC et le téléphone.
 
+#### La provenance telle que 5c2 l'a faite
+
+Décidé et fait le 2026-12-01, sur le contrat **0.43.0**. Le code : `pair-provenance.util.ts` (les règles, en fonctions
+pures), la modale de paire et la page Bot Strategies (les gestes), `exchange-pairs.ts` dans `trading-shared-types`
+(le contrat), `pairs.service.ts` dans `nest-mongo-user` (le rangement).
+
+- **La provenance est `{ strategyId, version, name }`** (`PairProvenance`) : le document, la version **du compte**
+  appliquée, et son nom à ce moment-là. Le nom gardé est celui que la carte affiche, jamais le nom courant : un
+  renommage fait une nouvelle version, et « From “long only” v1 » attribuait à la v1 un nom qu'elle n'a jamais porté
+  (vu dans le navigateur le 2026-12-01). Il sert aussi quand le document a quitté la bibliothèque.
+- **Le bot ne la voit pas.** `pairDocumentOf` a disparu au profit de deux vues : `exchangePairOf` (ce que lit le bot,
+  `IExchangePair` sans provenance) et `storablePairOf` (ce que l'app réécrit, provenance comprise). Supprimé plutôt que
+  changé de sens, pour que chaque appel choisisse. Le compte retire la provenance d'une paire écrite sans elle : c'est
+  pourquoi chaque geste de la page — un interrupteur, un stop réglé — renvoie la paire par `storablePairOf`, sans quoi
+  il la délierait en silence.
+- **Quand elle se pose, se garde, se retire** : choisir un document dans la modale la pose, **après un passage de
+  synchronisation**, à la version que le compte range, et c'est ce contenu qui devient la copie ; un document dont des
+  changements d'ici n'ont pas rejoint le compte n'a pas de version à nommer, la paire en prend la copie sans lien, et la
+  modale le dit. Éditer la copie la garde. Choisir une stratégie codée la retire à l'enregistrement.
+- **Ce que dit la carte** : « From “X” v3 », puis « · edited since », « · v5 available · Apply », « · no longer in
+  your library » ou « · library not synced ». Un document absent n'est déclaré parti qu'après un passage de
+  synchronisation **lancé après la lecture des paires** — un autre appareil a pu le créer et y lier la paire entre-temps
+  ; d'où la synchronisation à l'entrée de Bot Strategies. « Edited since » compare la copie au document passés tous
+  deux par `pairStrategyOf`, pour qu'un `settings: {}` d'un build plus ancien ne se lise pas comme une édition.
+- **« Apply »** dit ce qui change, côté par côté (règles, interrupteur, latents, protections, comportement de sortie),
+  prévient si la paire est activée, demande le verdict du bot — un bot injoignable avertit et laisse passer, comme la
+  modale — puis écrit à la version lue de la paire. Le bloc vient entier, comme dans la modale. Paire par paire :
+  appliquer à plusieurs paires depuis la bibliothèque viendra plus tard.
+- **« Save to library »** (bouton glissé de la carte) range la copie comme un document, le synchronise, puis lie la
+  paire. Si le passage n'aboutit pas, le document reste sur l'appareil, la paire sans lien, et c'est dit. Une stratégie
+  codée est refusée : la bibliothèque est faite de règles.
+- ⚠️ **Pas d'empreinte, limite acceptée** : quand la bibliothèque est passée à une version plus récente, l'app ne sait
+  plus si la copie avait été éditée depuis celle qu'elle nomme (le compte ne garde pas les anciennes versions). La
+  carte dit « v5 available » sans prétendre que la paire est intacte.
+
+Vérifié le 2026-12-01 dans le navigateur, contre le compte de développement, sur une paire `xyz:BRENTOIL` **désactivée**
+créée pour l'occasion : la stratégie HMA 9/21 importée (v1), choisie dans la modale — un `GET /strategies` avant le
+lien, puis `POST /pairs` rendu avec la provenance v1 ; le document passé en v2 (règles short éteintes, renommé) ; la
+carte « v1 · v2 available · Apply » ; l'alerte « Short: rules turn off. », le verdict du bot, puis `PUT` à la version 1
+rendu en version 2 avec la provenance v2 ; « Save to library » : un document neuf en v1 et la paire en version 3, liée,
+lue « current » et non « edited since ». Contrastes calculés à 360 px dans les deux thèmes : ligne de provenance
+6,37:1 en clair et 6,00:1 en sombre, « Apply » 15,84:1 et 6,80:1, bouton glissé 6,39:1 et 7,48:1, la note « without a
+link » 5,43:1 et 8,68:1 — mise sur `warning-shade`, la base jaune d'Ionic tenant 1,59:1 en clair. Les cinq boutons
+glissés tiennent 324 px sur 360.
+
 ⚠️ **`tradingSettings` approche sa limite** — le « à mesurer » ci-dessus, mesuré le 2026-11-27 : une paire HMA 9/21 des
 deux côtés, avec un latent et deux protections par côté, fait 1 879 caractères ; le compte en tient **5** sous les
 10 000, moins avec des règles plus riches. Au-delà, `updateStrategy` lève une `Error` nue, donc un `500` anonyme. La
@@ -740,9 +785,9 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
    - **5c — la synchronisation dans l'app**, l'état « non synchronisé » visible, « Save to library » depuis une paire, et
      la provenance des paires avec le geste « appliquer la nouvelle version ». En deux temps (2026-12-01) :
      - **5c1 — la synchronisation**, dans l'app seule, sur le contrat 0.42.0 ;
-     - **5c2 — la provenance des paires** : un champ de plus sur la paire (`strategyId`, `version`), donc un contrat
-       0.43.0, `nest-mongo-user` et l'app ; « Save to library » y va, enregistrer la copie d'une paire devant poser sa
-       provenance ;
+     - **5c2 — la provenance des paires** : un champ de plus sur la paire (`strategyId`, `version`, `name`), donc un
+       contrat 0.43.0, `nest-mongo-user` et l'app ; « Save to library » y va, enregistrer la copie d'une paire devant
+       poser sa provenance ;
    - **5d — `roles`, les droits**, leur lecture dans `/auth/me`, et le script qui accorde le rôle ;
    - **5e — la marketplace** : publier une version figée, lister, importer (`forkedFrom`).
 6. **L'outil d'aide au placement des SL, TP et trailing stops** (une échelle de niveaux calculée par le bot).
@@ -753,10 +798,10 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`. C'est le p
 
 ### Où en est la réalisation
 
-⚠️ État au 2026-12-01 — les étapes 1 à 4d sont committées ; 5a est committée côté serveur et dans l'app, vérifiée dans
-le navigateur, migrée sur la base de développement ; **pas encore en production**. 5b est faite côté serveur, **non
-committée**. 5c1 est faite dans l'app, **non committée**. Le bot, l'app et `nest-mongo-user` sont épinglés sur
-trading-shared-types **0.42.0** (le contrat de la bibliothèque).
+⚠️ État au 2026-12-01 — les étapes 1 à 5c1 sont committées ; 5a est vérifiée dans le navigateur et migrée sur la base
+de développement ; **rien de 5a à 5c n'est encore en production**. 5c2 est committée dans `trading-shared-types`
+(0.43.0) et `nest-mongo-user`, faite dans l'app, **non committée**. Le bot, l'app et `nest-mongo-user` sont épinglés
+sur trading-shared-types **0.43.0** (la provenance des paires).
 
 | étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -771,7 +816,8 @@ trading-shared-types **0.42.0** (le contrat de la bibliothèque).
 | 5a — les paires              | **fait** — le contrat dans `trading-shared-types` (`exchange-pairs.ts`, tagué 0.41.0) ; `nest-mongo-user` : collection `pairs`, routes avec version et `409`, assemblage pour `/auth/me` et `/internal/users`, _watcher_, `PATCH /auth/strategy` en `410`, migration à blanc sur la base de développement ; l'app écrit paire par paire (`PairsApiService`), avec alerte de conflit et confirmation de suppression. vérifié dans le navigateur et migré sur la base de développement le 2026-12-01 (un compte, aucune paire à déplacer). ⚠️ Reste la production                                                                                                                                                                    |
 | 5b — le module `strategies`  | **fait côté serveur** (2026-12-01) — le contrat complété dans `trading-shared-types` 0.42.0 (routes, `checkStrategyLibraryWrite`, purge à 90 jours) ; `nest-mongo-user` : module `strategies` dans sa propre base (`STRATEGIES_DATABASE`), `GET /strategies`, `PUT` et `DELETE` à la version attendue, trace de suppression, index TTL mesuré dans les tests e2e, bibliothèque retirée avec le compte. Vérifié sur Atlas, base de développement, le 2026-12-01 : le service ouvre `strategies-dev`, y crée l'index unique et l'index TTL (7 776 000 s, soit 90 jours), et ses routes répondent `401` sans jeton. L'app ne l'appelle pas encore (5c). ⚠️ Droit Atlas de production sur `strategies` à vérifier avant le déploiement |
 | 5c1 — la synchronisation     | **fait dans l'app** (2026-12-01) — chaque document garde sa `base` et ce qui attend ; la jonction explicite ; un conflit réglé comme Joplin (la version du compte garde l'`id`, celle d'ici devient une copie « (conflict …) ») ; un document absent du compte retiré seulement après confirmation ; la jonction redemandée si l'URL du service change ; ligne d'état, puces et journal sur la page Strategies. Vérifié dans le navigateur contre `strategies-dev`, un vrai `409` compris. ⚠️ Reste un vrai conflit PC ↔ téléphone                                                                                                                                                                                                 |
-| 5c2 à 6                      | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 5c2 — la provenance          | **fait** (2026-12-01) — `PairProvenance` dans le contrat 0.43.0, `exchangePairOf` pour le bot et `storablePairOf` pour l'app ; `nest-mongo-user` la range, la retire d'une paire écrite sans elle, ne la passe jamais au bot ; l'app la pose au choix d'un document (après un passage de synchronisation), la garde à l'édition, la retire pour une stratégie codée, la montre sur la carte, applique une version plus récente (« Apply », avec le verdict du bot) et range la copie d'une paire (« Save to library »). Vérifié dans le navigateur sur une paire désactivée du compte de développement. ⚠️ Pas d'empreinte : une paire éditée avant une version plus récente ne se distingue pas                                   |
+| 5d à 6                       | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et
 `nest-trading-bot/docs/trading/analysis-api.md` ; l'écran dans [chart-overlays.md](../watchlist/chart-overlays.md#le-rapport-de-backtest),

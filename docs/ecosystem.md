@@ -74,6 +74,12 @@ repose, et ce qui attend part quand un jeton est là. Un conflit garde la versio
 l'`id` et celle de l'appareil en copie « (conflict …) ». Voir
 [strategy-model.md](strategies/strategy-model.md#la-synchronisation-telle-que-5c1-la-faite).
 
+**Depuis l'étape 5c2 (2026-12-01), une paire dit d'où vient sa stratégie** : sa `provenance`
+(`strategyId`, `version`, `name`, trading-shared-types 0.43.0) nomme le document de la
+bibliothèque et la version du compte qu'on lui a appliqués. `GET /pairs` la rend ;
+`tradingSettings`, donc le bot, jamais (`exchangePairOf`). Une écriture sans elle délie la paire.
+Voir [strategy-model.md](strategies/strategy-model.md#la-provenance-telle-que-5c2-la-faite).
+
 C'est **le seul service qui exige une authentification**. Une paire du bot n'existe que
 parce qu'elle a été écrite là.
 
