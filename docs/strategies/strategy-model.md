@@ -580,6 +580,30 @@ changerait un comportement en cours de route ; un rôle donne le même résultat
 Le jour où un utilisateur pourra publier, il suffira de lui accorder le droit : ni la forme des données ni les routes ne
 changent.
 
+#### Les droits tels que 5d les a faits
+
+Fait le 2026-12-01, sur le contrat **0.44.0**. Le code : `src/auth/permissions/` et `scripts/set-roles.ts` dans
+`nest-mongo-user`, `external-user.interface.ts` dans `trading-shared-types`, `account-permissions.util.ts` ici.
+
+- **`User.roles`** est en `select: false` : les rôles ne sortent que nommés dans une projection, donc ni par
+  `/auth/me` ni vers le bot, et l'inscription les retire de ce qu'elle rend. `enum` sur les rôles connus, appliqué à
+  la mise à jour par `runValidators` — sans lui, un rôle mal orthographié se rangeait sans un mot.
+- **`GET /auth/me` rend `permissions`** (`AccountProfile`), calculés par le serveur ; `/internal/users` rend toujours
+  `ExternalUser`, sans droits. `permissions` est typé `string[]` : un service plus récent peut nommer un droit que ce
+  build ne connaît pas. L'app lit par `hasPermission`, refusé par défaut — profil absent, champ absent (un service
+  d'avant 5d), chaîne au lieu d'une liste.
+- **`@RequirePermission('strategy:publish')`** pose `AuthGuard` puis `PermissionGuard`. Le refus est un `403
+PERMISSION_REQUIRED` qui nomme le droit (`PermissionRequiredBody`), journalisé avec le nom **relu en base** : le
+  journal nommait d'abord le `username` du jeton, donc ce que son signataire y avait écrit (trouvé par le test e2e).
+  Un rôle inconnu en base ne donne rien et se journalise. Un garde posé sans droit échoue en `500` qui le nomme.
+- **`npm run set:roles`** montre les rôles et les droits du compte, accorde ou retire, demande confirmation et relit.
+  Il partage avec `set-agent-key` la désignation du compte (`scripts/pick-user.ts`).
+- Prouvé dans `test/permissions.e2e-spec.ts`, sur une route montée pour le test (aucune vraie route n'exige encore
+  de droit) : un rôle écrit **dans le jeton** ne donne rien, un rôle retiré cesse d'agir à la requête suivante avec le
+  même jeton, un compte supprimé est refusé. Douze mutations du serveur et une de l'app, toutes attrapées.
+- ⚠️ **Rien n'est visible dans l'app** : `hasPermission` n'a pas encore d'appelant. Où lire `/auth/me` pour l'écran
+  de publication — `AgentStatusService` le lit déjà, un second `resource()` doublerait l'appel — se décidera à 5e.
+
 **La synchronisation**, rendue nécessaire par le modèle de session : on construit et on backteste aujourd'hui sans jeton,
 seule l'adresse du wallet étant mémorisée, alors que `nest-mongo-user` exige une authentification.
 
@@ -798,10 +822,11 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`. C'est le p
 
 ### Où en est la réalisation
 
-⚠️ État au 2026-12-01 — les étapes 1 à 5c1 sont committées ; 5a est vérifiée dans le navigateur et migrée sur la base
-de développement ; **rien de 5a à 5c n'est encore en production**. 5c2 est committée dans `trading-shared-types`
-(0.43.0) et `nest-mongo-user`, faite dans l'app, **non committée**. Le bot, l'app et `nest-mongo-user` sont épinglés
-sur trading-shared-types **0.43.0** (la provenance des paires).
+⚠️ État au 2026-12-01 — les étapes 1 à 5c2 sont committées ; 5a est vérifiée dans le navigateur et migrée sur la base
+de développement ; **rien de 5a à 5c n'est encore en production**. 5d est faite dans `trading-shared-types` (0.44.0,
+**non taguée**), `nest-mongo-user` et l'app, **rien n'en est committé**, et vérifiée contre une copie locale du
+contrat, pas encore contre le tag. Le bot, l'app et `nest-mongo-user` sont épinglés sur trading-shared-types
+**0.43.0** (la provenance des paires).
 
 | étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -817,7 +842,8 @@ sur trading-shared-types **0.43.0** (la provenance des paires).
 | 5b — le module `strategies`  | **fait côté serveur** (2026-12-01) — le contrat complété dans `trading-shared-types` 0.42.0 (routes, `checkStrategyLibraryWrite`, purge à 90 jours) ; `nest-mongo-user` : module `strategies` dans sa propre base (`STRATEGIES_DATABASE`), `GET /strategies`, `PUT` et `DELETE` à la version attendue, trace de suppression, index TTL mesuré dans les tests e2e, bibliothèque retirée avec le compte. Vérifié sur Atlas, base de développement, le 2026-12-01 : le service ouvre `strategies-dev`, y crée l'index unique et l'index TTL (7 776 000 s, soit 90 jours), et ses routes répondent `401` sans jeton. L'app ne l'appelle pas encore (5c). ⚠️ Droit Atlas de production sur `strategies` à vérifier avant le déploiement |
 | 5c1 — la synchronisation     | **fait dans l'app** (2026-12-01) — chaque document garde sa `base` et ce qui attend ; la jonction explicite ; un conflit réglé comme Joplin (la version du compte garde l'`id`, celle d'ici devient une copie « (conflict …) ») ; un document absent du compte retiré seulement après confirmation ; la jonction redemandée si l'URL du service change ; ligne d'état, puces et journal sur la page Strategies. Vérifié dans le navigateur contre `strategies-dev`, un vrai `409` compris. ⚠️ Reste un vrai conflit PC ↔ téléphone                                                                                                                                                                                                 |
 | 5c2 — la provenance          | **fait** (2026-12-01) — `PairProvenance` dans le contrat 0.43.0, `exchangePairOf` pour le bot et `storablePairOf` pour l'app ; `nest-mongo-user` la range, la retire d'une paire écrite sans elle, ne la passe jamais au bot ; l'app la pose au choix d'un document (après un passage de synchronisation), la garde à l'édition, la retire pour une stratégie codée, la montre sur la carte, applique une version plus récente (« Apply », avec le verdict du bot) et range la copie d'une paire (« Save to library »). Vérifié dans le navigateur sur une paire désactivée du compte de développement. ⚠️ Pas d'empreinte : une paire éditée avant une version plus récente ne se distingue pas                                   |
-| 5d à 6                       | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 5d — les droits              | **fait** (2026-12-01) — `User.roles` en `select: false`, la table rôle → droits dans le code, `@RequirePermission` relu en base à chaque requête, `permissions` dans `/auth/me` (`AccountProfile`, contrat 0.44.0), `set:roles` ; `hasPermission` dans l'app, sans appelant avant 5e                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 5e à 6                       | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et
 `nest-trading-bot/docs/trading/analysis-api.md` ; l'écran dans [chart-overlays.md](../watchlist/chart-overlays.md#le-rapport-de-backtest),

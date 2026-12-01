@@ -80,6 +80,11 @@ bibliothèque et la version du compte qu'on lui a appliqués. `GET /pairs` la re
 `tradingSettings`, donc le bot, jamais (`exchangePairOf`). Une écriture sans elle délie la paire.
 Voir [strategy-model.md](strategies/strategy-model.md#la-provenance-telle-que-5c2-la-faite).
 
+**Depuis l'étape 5d (2026-12-01), `/auth/me` rend les droits du compte** (`permissions`,
+`AccountProfile`, trading-shared-types 0.44.0), jamais ses rôles, que seul le script `set:roles`
+écrit. Ils disent quel geste offrir ; la route qui exige un droit le relit en base. Voir
+[strategy-model.md](strategies/strategy-model.md#les-droits-tels-que-5d-les-a-faits).
+
 C'est **le seul service qui exige une authentification**. Une paire du bot n'existe que
 parce qu'elle a été écrite là.
 
