@@ -515,11 +515,31 @@ réponse du compte. Ce qui s'est tranché :
   pas changé, Angular ne le réécrivait pas : la page le remet elle-même. Il est grisé pendant l'écriture ;
 - **une paire ne change pas d'exchange** : le compte ne l'écrit pas, l'app le dit avant d'envoyer ;
 - **un compte non migré se signale** : ses paires sont nommées en tête d'écran (le bot les exécute, le compte refuse
-  toute écriture de paire avant la migration), au lieu d'une liste vide.
+  toute écriture de paire avant la migration), au lieu d'une liste vide. La liste est **fixée à chaque chargement** :
+  recalculée sur la liste locale, elle nommait « non migrée » une paire qu'on venait de supprimer, puisque `/auth/me`,
+  lu avant, la contient encore. Trouvé dans le navigateur, corrigé, et tenu par un test. ⚠️ Les deux lectures partent
+  ensemble sans être atomiques : une paire supprimée ailleurs entre les deux serait nommée jusqu'au chargement suivant.
+  Le refus `PAIRS_NOT_MIGRATED` du compte fait autorité, et l'avis disparaît avec le repli du serveur.
 
 Les specs de la page jouent le compte avec `FakePairsApi` (`src/app/shared/testing/`), copié des refus et des versions
 de `nest-mongo-user`, et dont les corps passent par les contrôles partagés (`checkPairWrite`) : un `id` envoyé dans la
 paire y est refusé comme sur le serveur.
+
+**Vérifié dans le navigateur le 2026-12-01**, sur la base de développement, avec une paire de test `xyz:BRENTOIL`
+**désactivée** du début à la fin, puis supprimée. Un second onglet jouait l'autre appareil :
+
+- création (`POST /pairs` → `201`, version 1), modification (`PUT` → `200`, version 2) ;
+- une modale ouverte sur la version 3 pendant que l'autre onglet écrivait la 4 : `PUT` → `409`, l'alerte « Ratio: 9% on
+  the account, 8% here. », puis _Keep mine_ → `PUT` → `200`, version 5 ;
+- une suppression confirmée sur la version 5 alors que l'autre onglet avait écrit la 6 : `DELETE ?expectedVersion=5` →
+  `409`, l'alerte redemande en disant le changement, puis `DELETE ?expectedVersion=6` → `204` ;
+- à 360 px : les alertes en sombre (titre 16,83:1, message 7,75:1, boutons 6,8:1) et en clair (16,83:1, 5,24:1,
+  15,84:1) ; l'avis « non migrée » en clair (5,17:1 et 6,28:1) et en sombre (5,29:1), 16 px de marge de chaque côté,
+  aucun défilement horizontal.
+
+Non vérifié à l'écran : l'interrupteur d'une paire et celui d'un exchange (les basculer écrit sur le compte ce que le bot
+lit ; couverts par les specs), et la note « Not on the account », qu'aucun compte réel ne produit.
+⚠️ Le bouton _Remove_ des alertes a la couleur de _Cancel_ : Ionic ne colore pas le rôle `destructive` en mode Material.
 
 Le webhook de `nest-mongo-user` surveille les collections `users` et `pairs` (`mongo-watcher.service.ts`), pas la
 bibliothèque : enregistrer une stratégie dans la bibliothèque ne resynchronisera donc ni le bot ni le gateway, et c'est
@@ -681,8 +701,8 @@ Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`. C'est le p
 
 ### Où en est la réalisation
 
-⚠️ État au 2026-12-01 — les étapes 1 à 4d sont committées ; 5a est faite côté serveur et dans l'app, **non committée**,
-et ni vérifiée à l'écran ni migrée pour de bon. Le bot, l'app et `nest-mongo-user` sont épinglés sur trading-shared-types
+⚠️ État au 2026-12-01 — les étapes 1 à 4d sont committées ; 5a est committée côté serveur et dans l'app, vérifiée dans
+le navigateur, pas encore migrée pour de bon. Le bot, l'app et `nest-mongo-user` sont épinglés sur trading-shared-types
 **0.41.0** (le contrat des paires).
 
 | étape                        | état                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -695,7 +715,7 @@ et ni vérifiée à l'écran ni migrée pour de bon. Le bot, l'app et `nest-mong
 | 4b — les protections         | **fait** : la liste d'un côté de la modale Protective est un composant, `ProtectionListEditorComponent` (`bot-strategies/components/protection-list-editor/`), que la modale et le builder emploient ; le builder édite les protections de chaque côté, les range dans le bloc et refuse d'enregistrer une protection invalide en le disant ; ouvert depuis une paire, il s'ouvre sur les latents et protections de la paire, et ce qu'il rend fait foi                                                                                                                                                              |
 | 4c — les latents             | **fait** : `LatentListEditorComponent` (`bot-strategies/components/latent-list-editor/`) édite l'ancre (sans `ENTRY`, que le bot n'offre pas à un latent), la distance, la taille et l'interrupteur de chaque latent ; la somme des latents actifs d'un côté s'affiche et se borne à 100 %, comme la validation partagée 0.39.0 ; la `condition` et le type d'ordre voyagent sans champ, et la carte dit qu'ils sont là ; le builder refuse d'enregistrer un latent invalide en le disant ; le chart backteste un document fait de latents seuls. Vu à 360 px dans les deux thèmes le 2026-11-27                     |
 | 4d — la copie de la paire    | **fait** : le builder s'ouvre sur la copie de la paire (`pairCopy`) — depuis la modale de paire (« Edit strategy ») et directement depuis le bouton glissé de la carte, qui enregistre au retour ; il fait juger au bot la stratégie réelle de la paire (`pairStrategyOf`) et n'écrit rien dans la bibliothèque. La modale de paire ne garde que marché, ratio, intervalle, activation, choix et réglages de stratégie, plus un résumé. La modale Protective est retirée. Choisir un document de la bibliothèque prend son bloc entier, après confirmation si des latents ou protections de la paire disparaîtraient |
-| 5a — les paires              | **fait, non committé** — le contrat dans `trading-shared-types` (`exchange-pairs.ts`, tagué 0.41.0) ; `nest-mongo-user` : collection `pairs`, routes avec version et `409`, assemblage pour `/auth/me` et `/internal/users`, _watcher_, `PATCH /auth/strategy` en `410`, migration à blanc sur la base de développement ; l'app écrit paire par paire (`PairsApiService`), avec alerte de conflit et confirmation de suppression. ⚠️ Reste à vérifier à l'écran et à migrer (`--apply`)                                                                                                                              |
+| 5a — les paires              | **fait** — le contrat dans `trading-shared-types` (`exchange-pairs.ts`, tagué 0.41.0) ; `nest-mongo-user` : collection `pairs`, routes avec version et `409`, assemblage pour `/auth/me` et `/internal/users`, _watcher_, `PATCH /auth/strategy` en `410`, migration à blanc sur la base de développement ; l'app écrit paire par paire (`PairsApiService`), avec alerte de conflit et confirmation de suppression. vérifié dans le navigateur le 2026-12-01. ⚠️ Reste à migrer (`--apply`)                                                                                                                          |
 | 5b à 6                       | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et
