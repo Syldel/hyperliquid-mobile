@@ -170,6 +170,7 @@ export class IonRangeStub implements ControlValueAccessor {
 })
 export class IonToggleStub implements ControlValueAccessor {
   @Input() checked = false;
+  @Input() disabled = false;
   @Input() slot = '';
   @Output() ionChange = new EventEmitter<{ detail: { checked: boolean } }>();
 

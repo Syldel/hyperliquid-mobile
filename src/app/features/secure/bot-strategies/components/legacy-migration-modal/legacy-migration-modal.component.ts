@@ -39,7 +39,8 @@ export interface LegacyMigrationResult {
  * désormais vraiment, un côté sans règles qui ne ferme plus sa position).
  *
  * Accepter rend la paire migrée ; c'est la page qui l'écrit sur le compte, par
- * le même enregistrement que toute modification (`PATCH /auth/strategy`).
+ * la même écriture que toute modification de la paire (`PUT /pairs/:id`, à la
+ * version lue, depuis l'étape 5a).
  * ============================================================================
  */
 @Component({

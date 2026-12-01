@@ -3,22 +3,45 @@
   [fetchFn]="fetchFn"
   [requiresAuth]="true"
   emptyMessage="No bot strategy found"
-  (dataLoaded)="user.set($event)"
+  (dataLoaded)="onLoaded($event)"
 >
   <app-agent-expiry-notice />
+  @if (unmigratedPairs().length) {
+  <!-- Le compte sert ces paires depuis l'ancien emplacement : le bot les exécute, mais aucune
+       écriture de paire n'est acceptée avant la migration (étape 5a). Les taire les ferait croire
+       absentes. -->
+  <div class="stalled stalled--static unmigrated" role="status">
+    <ion-icon name="alert-circle-outline" aria-hidden="true" />
+    <span class="stalled__text">
+      <strong class="stalled__title">Pairs not migrated yet</strong>
+      <span class="stalled__why">
+        The bot runs {{ unmigratedPairs().join(', ') }}, but the account accepts no pair change
+        until its pairs are migrated to their own storage.
+      </span>
+    </span>
+  </div>
+  }
   <ion-list>
     @for (entry of botEntries(); track entry.key) {
     <ion-item-group>
       <ion-item-divider>
         <ion-label color="dark">{{ entry.key | titlecase }}</ion-label>
+        @if (entry.onAccount) {
         <ion-toggle
+          #exchangeToggle
           slot="end"
           [checked]="entry.value.enabled"
-          (ionChange)="onExchangeToggle(entry.key, $event.detail.checked)"
+          [disabled]="isPending('exchange:' + entry.key)"
+          (ionChange)="onExchangeToggle(entry.key, $event.detail.checked, exchangeToggle)"
         />
+        } @else {
+        <!-- Des paires nomment un exchange que le compte n'a plus : elles restent listées, sans
+             interrupteur à basculer. -->
+        <ion-note slot="end">Not on the account</ion-note>
+        }
       </ion-item-divider>
 
-      @for (pair of entry.value.pairs; track pair.name) { @let status = strategyStatus(entry.key,
+      @for (pair of entry.value.pairs; track pair.id) { @let status = strategyStatus(entry.key,
       pair); @let notRunning = notRunnable(entry.key, pair); @let market = marketStatus(pair); @let
       deadMarket = market === 'delisted' || market === 'unknown-market'; @let dexName =
       marketDexLabel(pair); @let verdict = validationStatus(entry.key, pair); @let fixesProtections
@@ -139,9 +162,11 @@
             </div>
           </ion-label>
           <ion-toggle
+            #pairToggle
             slot="end"
             [checked]="pair.enabled"
-            (ionChange)="onPairToggle(entry.key, pair.name, $event.detail.checked)"
+            [disabled]="isPending(pair.id)"
+            (ionChange)="onPairToggle(pair, $event.detail.checked, pairToggle)"
           />
         </ion-item>
 
@@ -166,7 +191,11 @@
           >
             <ion-icon slot="icon-only" name="options-outline" />
           </ion-item-option>
-          <ion-item-option color="danger" (click)="deletePair(entry.key, pair.name)">
+          <ion-item-option
+            color="danger"
+            (click)="deletePair(pair)"
+            [attr.aria-label]="'Remove ' + pair.name"
+          >
             <ion-icon slot="icon-only" name="trash-outline" />
           </ion-item-option>
         </ion-item-options>

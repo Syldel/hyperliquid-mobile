@@ -3,13 +3,15 @@ import { AuthService } from '@auth/auth.service';
 import { ModalController } from '@ionic/angular/standalone';
 import { BotService } from '@services/bot.service';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
+import { PairsApiService } from '@services/pairs-api.service';
 import { UserService } from '@services/user.service';
 import type {
   ExternalUser,
-  IExchange,
   IExchangeStrategy,
+  PairRecord,
   StrategyValidationResult,
 } from '@syldel/trading-shared-types';
+import { FakePairsApi, pairRecord } from '@shared/testing/fake-pairs-api';
 import { Observable, of, throwError } from 'rxjs';
 import { StrategyBuilderModalComponent } from '../strategies/components/strategy-builder-modal/strategy-builder-modal.component';
 import { BotStrategiesPage } from './bot-strategies.page';
@@ -57,33 +59,32 @@ const REFUSED: StrategyValidationResult = {
 
 const ACCEPTED: StrategyValidationResult = { valid: true, issues: [] };
 
-const settings = (enabled: boolean) =>
-  ({
-    hyperliquid: {
-      name: 'hyperliquid',
-      enabled: true,
-      pairs: [
-        { name: 'BTC', ratio: 12, interval: '60', enabled, strategy: LEGACY },
-        { name: 'SOL', ratio: 5, interval: '60', enabled, strategy: PLAIN },
-      ],
-    },
-  }) as unknown as Record<string, IExchange>;
+const records = (enabled: boolean): PairRecord[] => [
+  pairRecord(
+    { name: 'BTC', ratio: 12, interval: '60', enabled, strategy: LEGACY },
+    { id: 'pr_000000000000000000000010' },
+  ),
+  pairRecord(
+    { name: 'SOL', ratio: 5, interval: '60', enabled, strategy: PLAIN },
+    { id: 'pr_000000000000000000000011' },
+  ),
+];
 
 describe('BotStrategiesPage — a strategy the bot refuses', () => {
   let page: BotStrategiesPage;
+  let fake: FakePairsApi;
   let asked: string[];
   let reply: (strategy: IExchangeStrategy) => Observable<StrategyValidationResult>;
 
   beforeEach(() => {
     asked = [];
     reply = (strategy) => of(strategy === LEGACY ? REFUSED : ACCEPTED);
+    fake = new FakePairsApi();
 
     TestBed.configureTestingModule({
       providers: [
-        {
-          provide: UserService,
-          useValue: { getMe: () => of({}), updateStrategy: () => of({}) },
-        },
+        { provide: PairsApiService, useValue: fake },
+        { provide: UserService, useValue: { getMe: () => of({}) } },
         {
           provide: BotService,
           useValue: {
@@ -120,15 +121,20 @@ describe('BotStrategiesPage — a strategy the bot refuses', () => {
   });
 
   async function load(enabled = true): Promise<void> {
-    page.user.set({ tradingSettings: settings(enabled) } as ExternalUser);
+    fake.records = records(enabled);
+    page.onLoaded({
+      user: {
+        tradingSettings: { hyperliquid: { enabled: true, pairs: [] } },
+      } as unknown as ExternalUser,
+      pairs: records(enabled),
+    });
     TestBed.tick();
     await vi.waitFor(() => {
       if (page['validations'].isLoading()) throw new Error('still validating');
     });
   }
 
-  const pair = (name: string) =>
-    page.user()!.tradingSettings!['hyperliquid'].pairs.find((p) => p.name === name)!;
+  const pair = (name: string) => page.records().find((p) => p.name === name)!;
 
   it('flags the pair whose strategy the bot refuses, and only that one', async () => {
     await load();
@@ -177,9 +183,11 @@ describe('BotStrategiesPage — a strategy the bot refuses', () => {
     await load();
     expect(asked).toEqual(['Tol Langit ATR v7 Pro', 'Tol Langit ATR v7 AI Enhanced']);
 
-    page.onPairToggle('hyperliquid', 'SOL', false);
+    await page.onPairToggle(pair('SOL'), false);
     TestBed.tick();
 
+    // La paire a bien changé — version comprise —, sa stratégie non.
+    expect(pair('SOL')).toMatchObject({ enabled: false, version: 2 });
     expect(asked).toHaveLength(2);
   });
 

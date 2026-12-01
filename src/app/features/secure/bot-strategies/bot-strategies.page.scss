@@ -111,6 +111,16 @@
   }
 }
 
+/* Le même encadré, en avis plutôt qu'en bouton : rien à toucher, seulement à savoir. */
+.stalled--static {
+  cursor: default;
+}
+
+.unmigrated {
+  width: auto;
+  margin: 8px 16px 0;
+}
+
 .stalled__text {
   display: flex;
   flex-direction: column;

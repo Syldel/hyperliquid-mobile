@@ -3,14 +3,11 @@ import { AuthService } from '@auth/auth.service';
 import { ModalController } from '@ionic/angular/standalone';
 import { BotService } from '@services/bot.service';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
+import { PairsApiService } from '@services/pairs-api.service';
 import { UserService } from '@services/user.service';
-import {
-  migrateLegacyPair,
-  type ExternalUser,
-  type IExchange,
-  type IExchangePair,
-} from '@syldel/trading-shared-types';
-import { of } from 'rxjs';
+import { migrateLegacyPair, type IExchangePair } from '@syldel/trading-shared-types';
+import { FakePairsApi, pairRecord } from '@shared/testing/fake-pairs-api';
+import { firstValueFrom, of } from 'rxjs';
 import { StrategyBuilderModalComponent } from '../strategies/components/strategy-builder-modal/strategy-builder-modal.component';
 import { BotStrategiesPage } from './bot-strategies.page';
 import { LegacyMigrationModalComponent } from './components/legacy-migration-modal/legacy-migration-modal.component';
@@ -23,7 +20,7 @@ import { TradingPairModalComponent } from './components/trading-pair-modal/tradi
  * - aucune modale d'édition ne s'ouvre dessus — elles reconduisent latents et
  *   protections côté par côté, et les perdraient ;
  * - la migration se montre avant d'être écrite, et n'est écrite qu'acceptée,
- *   par l'enregistrement de toute modification.
+ *   par l'écriture de la paire, à la version lue.
  */
 const LEGACY_PAIR = {
   name: 'BTC',
@@ -63,32 +60,25 @@ const LEGACY_PAIR = {
   },
 } as unknown as IExchangePair;
 
-const settings = (): Record<string, IExchange> =>
-  ({
-    hyperliquid: { name: 'hyperliquid', enabled: true, pairs: [LEGACY_PAIR] },
-  }) as unknown as Record<string, IExchange>;
+const LEGACY_ID = 'pr_00000000000000000000000c';
 
 describe('BotStrategiesPage — a pair in the pre-0.36.0 shape', () => {
   let page: BotStrategiesPage;
-  let sent: Record<string, IExchange>[];
+  let fake: FakePairsApi;
   let create: ReturnType<typeof vi.fn>;
   let answer: { data: unknown; role: string };
 
-  beforeEach(() => {
-    vi.useFakeTimers();
-    sent = [];
+  beforeEach(async () => {
+    fake = new FakePairsApi([pairRecord(LEGACY_PAIR, { id: LEGACY_ID })]);
     answer = { data: undefined, role: 'cancel' };
 
     TestBed.configureTestingModule({
       providers: [
+        { provide: PairsApiService, useValue: fake },
         {
           provide: UserService,
           useValue: {
-            getMe: () => of({ tradingSettings: settings() }),
-            updateStrategy: (tradingSettings: Record<string, IExchange>) => {
-              sent.push(tradingSettings);
-              return of({});
-            },
+            getMe: () => of({ tradingSettings: { hyperliquid: { enabled: true, pairs: [] } } }),
           },
         },
         {
@@ -115,26 +105,26 @@ describe('BotStrategiesPage — a pair in the pre-0.36.0 shape', () => {
     (TestBed.inject(ModalController) as unknown as { create: typeof create }).create = create;
 
     page = TestBed.runInInjectionContext(() => new BotStrategiesPage());
-    page.user.set({ tradingSettings: settings() } as ExternalUser);
+    page.onLoaded(await firstValueFrom(page.fetchFn()));
   });
 
-  afterEach(() => vi.useRealTimers());
+  const legacy = () => page.records()[0];
 
   const openedComponent = () => (create.mock.calls.at(-1)?.[0] as { component: unknown }).component;
 
   it('recognises the pair as legacy', () => {
-    expect(page.isLegacy(LEGACY_PAIR)).toBe(true);
+    expect(page.isLegacy(legacy())).toBe(true);
   });
 
   it('opens the migration instead of the pair form', async () => {
-    await page.openEditModal('hyperliquid', LEGACY_PAIR);
+    await page.openEditModal('hyperliquid', legacy());
 
     expect(openedComponent()).toBe(LegacyMigrationModalComponent);
     expect(create.mock.calls.some(([o]) => o.component === TradingPairModalComponent)).toBe(false);
   });
 
   it('opens the migration instead of the strategy builder', async () => {
-    await page.openPairStrategy('hyperliquid', LEGACY_PAIR);
+    await page.openPairStrategy('hyperliquid', legacy());
 
     expect(openedComponent()).toBe(LegacyMigrationModalComponent);
     expect(create.mock.calls.some(([o]) => o.component === StrategyBuilderModalComponent)).toBe(
@@ -143,7 +133,7 @@ describe('BotStrategiesPage — a pair in the pre-0.36.0 shape', () => {
   });
 
   it('opens the migration from the warning on the card', async () => {
-    page.fixPair('hyperliquid', LEGACY_PAIR, new Event('click'));
+    page.fixPair('hyperliquid', legacy(), new Event('click'));
     await vi.waitFor(() => expect(create).toHaveBeenCalled());
 
     expect(openedComponent()).toBe(LegacyMigrationModalComponent);
@@ -153,21 +143,21 @@ describe('BotStrategiesPage — a pair in the pre-0.36.0 shape', () => {
     const migrated = migrateLegacyPair(LEGACY_PAIR).pair;
     answer = { data: { pair: migrated }, role: 'confirm' };
 
-    await page.openMigration('hyperliquid', LEGACY_PAIR);
-    vi.advanceTimersByTime(1000);
+    await page.openMigration('hyperliquid', legacy());
 
-    expect(sent).toHaveLength(1);
-    const [written] = sent[0]['hyperliquid'].pairs;
-    expect(written).toEqual(migrated);
+    expect(fake.writes).toEqual([
+      { method: 'PUT', id: LEGACY_ID, body: { pair: migrated, expectedVersion: 1 } },
+    ]);
+    const written = page.records()[0];
+    expect(written).toEqual(fake.records[0]);
     expect(page.isLegacy(written)).toBe(false);
     expect(written.strategy?.exitBehavior).toBe('EXIT_ON_PROFIT_ONLY');
   });
 
   it('writes nothing when the migration is dismissed', async () => {
-    await page.openMigration('hyperliquid', LEGACY_PAIR);
-    vi.advanceTimersByTime(1000);
+    await page.openMigration('hyperliquid', legacy());
 
-    expect(sent).toHaveLength(0);
-    expect(page.isLegacy(page.user()!.tradingSettings!['hyperliquid'].pairs[0])).toBe(true);
+    expect(fake.writes).toEqual([]);
+    expect(page.isLegacy(legacy())).toBe(true);
   });
 });

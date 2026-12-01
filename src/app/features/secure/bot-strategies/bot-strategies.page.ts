@@ -1,8 +1,8 @@
 import { TitleCasePipe, UpperCasePipe } from '@angular/common';
 import { Component, computed, inject, resource, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import type { HttpErrorResponse } from '@angular/common/http';
 import {
+  AlertController,
   IonBadge,
   IonFab,
   IonFabButton,
@@ -15,6 +15,7 @@ import {
   IonItemSliding,
   IonLabel,
   IonList,
+  IonNote,
   IonToggle,
   ModalController,
   ToastController,
@@ -23,14 +24,16 @@ import { TradingPair } from '@models/user.interface';
 import { BotService } from '@services/bot.service';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
 import { UserService } from '@services/user.service';
+import { PairsApiService } from '@services/pairs-api.service';
 import { MenuBasePage } from '@shared/components/base-page/menu-base-page';
 import { extractErrorMessage } from '@utils/hl-error.utils';
 import { RefreshableLayoutComponent } from '@shared/components/refreshable-layout/refreshable-layout.component';
 import { hlPerpDexOf } from '@syldel/hl-shared-types';
 import {
   ExternalUser,
-  IExchange,
   isLegacyPair,
+  PairDocument,
+  PairRecord,
   ProtectiveOrderEntry,
   StrategySideKey,
 } from '@syldel/trading-shared-types';
@@ -46,7 +49,7 @@ import {
   trendingDownOutline,
   trendingUpOutline,
 } from 'ionicons/icons';
-import { EMPTY, catchError, debounceTime, firstValueFrom, Subject, switchMap } from 'rxjs';
+import { firstValueFrom, forkJoin } from 'rxjs';
 import { StrategyBuilderModalComponent } from '../strategies/components/strategy-builder-modal/strategy-builder-modal.component';
 import {
   ruleBranchesOf,
@@ -94,6 +97,25 @@ import {
   type PairValidationStatus,
 } from './domain/pair-validation-status.util';
 import { AgentExpiryNoticeComponent } from '@shared/components/agent-expiry-notice/agent-expiry-notice.component';
+import {
+  describePairConflict,
+  exchangeEntriesOf,
+  sendablePair,
+  staleConflictOf,
+  unmigratedPairsOf,
+  withRecord,
+} from './domain/pairs-view.util';
+
+/** Ce que l'écran charge : le compte pour ses exchanges, la collection pour ses paires et leur version. */
+export interface BotStrategiesData {
+  user: ExternalUser;
+  pairs: PairRecord[];
+}
+
+/** Un interrupteur, remis d'accord avec le compte après une écriture (`IonToggle` en a la forme). */
+export interface ToggleElement {
+  checked: boolean;
+}
 
 @Component({
   selector: 'app-bot-strategies',
@@ -111,6 +133,7 @@ import { AgentExpiryNoticeComponent } from '@shared/components/agent-expiry-noti
     IonItemGroup,
     IonItemDivider,
     IonToggle,
+    IonNote,
     IonFab,
     IonFabButton,
     IonIcon,
@@ -122,19 +145,38 @@ import { AgentExpiryNoticeComponent } from '@shared/components/agent-expiry-noti
 })
 export class BotStrategiesPage extends MenuBasePage {
   private readonly userService = inject(UserService);
+  private readonly pairsApi = inject(PairsApiService);
   private readonly modalCtrl = inject(ModalController);
+  private readonly alertCtrl = inject(AlertController);
   private readonly botService = inject(BotService);
   private readonly hlMarket = inject(HyperliquidMarketService);
   private readonly toastCtrl = inject(ToastController);
 
+  /** Le compte, pour ses exchanges et leur interrupteur. Ses paires assemblées ne servent qu'à `unmigratedPairs`. */
   user = signal<ExternalUser | null>(null);
-  fetchFn = () => this.userService.getMe();
 
-  botEntries = computed(() =>
-    Object.entries(this.user()?.tradingSettings ?? {}).map(([key, value]) => ({ key, value })),
-  );
+  /**
+   * Les paires de la collection, avec leur `id` et leur version (étape 5a) : ce sont elles que l'écran montre et
+   * écrit, une par une. `/auth/me` les rend aussi, assemblées dans `tradingSettings`, mais sans version — en
+   * écrire une depuis là écraserait ce qu'un autre appareil vient de faire.
+   */
+  readonly records = signal<PairRecord[]>([]);
 
-  private readonly save$ = new Subject<Record<string, IExchange>>();
+  fetchFn = () => forkJoin({ user: this.userService.getMe(), pairs: this.pairsApi.list() });
+
+  botEntries = computed(() => exchangeEntriesOf(this.user(), this.records()));
+
+  /**
+   * Les paires d'un compte que la migration n'a pas encore passé : le bot les exécute, mais le compte refuse
+   * toute écriture de paire tant qu'il en reste (`PAIRS_NOT_MIGRATED`). L'écran les nomme au lieu de les taire.
+   */
+  readonly unmigratedPairs = computed(() => unmigratedPairsOf(this.user(), this.records()));
+
+  /**
+   * Les paires (par `id`) et les exchanges (par `exchange:<clé>`) dont une écriture est en vol. Leur interrupteur
+   * est grisé jusqu'à la réponse : un second geste partirait sur une version déjà dépassée.
+   */
+  readonly pending = signal<ReadonlySet<string>>(new Set());
 
   readonly exitBehaviorLabels = this.botService.exitBehaviorLabels;
   readonly protectiveDistanceLabel = protectiveDistanceLabel;
@@ -155,34 +197,15 @@ export class BotStrategiesPage extends MenuBasePage {
     });
 
     this.botService.getExchangeFormMetadata().subscribe();
+  }
 
-    /**
-     * ⚠️ Le `catchError` est **à l'intérieur** du `switchMap`, et ce n'est pas
-     * une préférence de style : posé sur le flux extérieur, il verrait passer
-     * la première erreur puis laisserait l'abonnement se terminer, ce qui est
-     * exactement le défaut corrigé ici.
-     *
-     * Il n'y en avait aucun. Une erreur du `PATCH` remontait donc à l'abonné,
-     * terminait la souscription, et **toutes les sauvegardes suivantes étaient
-     * ignorées en silence** : l'interrupteur restait allumé à l'écran, le
-     * compte n'avait rien reçu, et `ion-router-outlet` gardant la page vivante,
-     * quitter l'écran puis revenir ne la ressuscitait pas. Sur l'écran qui arme
-     * les paires du bot.
-     */
-    this.save$
-      .pipe(
-        debounceTime(1000),
-        switchMap((tradingSettings) =>
-          this.userService.updateStrategy(tradingSettings).pipe(
-            catchError((error: unknown) => {
-              void this.announceSaveFailure(extractErrorMessage(error as HttpErrorResponse));
-              return EMPTY;
-            }),
-          ),
-        ),
-        takeUntilDestroyed(),
-      )
-      .subscribe();
+  onLoaded(data: BotStrategiesData): void {
+    this.user.set(data.user);
+    this.records.set(data.pairs);
+  }
+
+  isPending(key: string): boolean {
+    return this.pending().has(key);
   }
 
   // ------------------------------------------------------------------ //
@@ -366,7 +389,7 @@ export class BotStrategiesPage extends MenuBasePage {
    * stratégie n'est choisie. Désactiver la paire d'office serait à la fois
    * intrusif et inutile — une paire que le bot ignore ne fait déjà rien.
    */
-  fixPair(exchangeKey: string, pair: TradingPair, event: Event): void {
+  fixPair(exchangeKey: string, pair: PairRecord, event: Event): void {
     event.stopPropagation();
     // Une paire de l'ancienne forme se migre d'abord : ses autres refus
     // éventuels se liront sur la forme que le bot sait lire.
@@ -400,10 +423,10 @@ export class BotStrategiesPage extends MenuBasePage {
     await modal.present();
 
     const { data, role } = await modal.onDidDismiss<TradingPairModalResult>();
-    if (role === 'confirm' && data) this.applyAdd(data);
+    if (role === 'confirm' && data) await this.applyAdd(data);
   }
 
-  async openEditModal(exchangeKey: string, pair: TradingPair): Promise<void> {
+  async openEditModal(exchangeKey: string, pair: PairRecord): Promise<void> {
     // La modale ne sait reconduire latents et protections que côté par côté :
     // ouverte sur l'ancienne forme, elle les perdrait. Migrer d'abord.
     if (this.isLegacy(pair)) return this.openMigration(exchangeKey, pair);
@@ -419,59 +442,207 @@ export class BotStrategiesPage extends MenuBasePage {
     await modal.present();
 
     const { data, role } = await modal.onDidDismiss<TradingPairModalResult>();
-    if (role === 'confirm' && data) this.applyEdit(data, pair.name);
+    if (role === 'confirm' && data) await this.applyEdit(data, pair);
   }
 
   // ------------------------------------------------------------------ //
-  //  CRUD operations
+  //  Writing the pairs, one at a time (step 5a)
   // ------------------------------------------------------------------ //
+  //
+  // Chaque geste fait **une** requête, et l'écran ne change qu'à la réponse du compte. Avant, tout
+  // `tradingSettings` repartait d'un bloc une seconde après le dernier geste, depuis la copie chargée :
+  // un appareil effaçait sans un mot ce qu'un autre venait de régler, et l'écran montrait un état que
+  // le compte n'avait pas encore. Une écriture porte la version lue ; le compte refuse une écriture
+  // périmée en rendant ce qu'il range, et l'écran montre le conflit au lieu d'écraser.
 
-  private applyAdd({ exchangeKey, pair }: TradingPairModalResult): void {
-    this.user.update((user) => {
-      if (!user?.tradingSettings?.[exchangeKey]) return user;
-      const pairs = [...user.tradingSettings[exchangeKey].pairs, pair];
-      return this.patchExchange(user, exchangeKey, { pairs });
-    });
-    this.triggerSave();
+  private async applyAdd({ exchangeKey, pair }: TradingPairModalResult): Promise<void> {
+    try {
+      const created = await firstValueFrom(this.pairsApi.create(exchangeKey, sendablePair(pair)));
+      this.records.update((records) => [...records, created]);
+    } catch (error) {
+      await this.announceSaveFailure(error);
+    }
   }
 
-  private applyEdit({ exchangeKey, pair }: TradingPairModalResult, nameRef: string): void {
-    this.user.update((user) => {
-      if (!user?.tradingSettings?.[exchangeKey]) return user;
-      const pairs = user.tradingSettings[exchangeKey].pairs.map((p) =>
-        p.name === nameRef ? pair : p,
+  private async applyEdit(
+    { exchangeKey, pair }: TradingPairModalResult,
+    record: PairRecord,
+  ): Promise<void> {
+    // Le compte range une paire sous son exchange et n'en écrit pas le déplacement. Le dire ici
+    // plutôt que d'envoyer une écriture vouée au refus.
+    if (exchangeKey !== record.exchange) {
+      await this.toast(
+        `Not saved — ${record.name} cannot move from ${record.exchange} to ${exchangeKey}. ` +
+          `Remove it, then add it on ${exchangeKey}.`,
+        'danger',
       );
-      return this.patchExchange(user, exchangeKey, { pairs });
-    });
-    this.triggerSave();
+      return;
+    }
+    await this.writePair(record, pair);
   }
 
-  deletePair(exchangeKey: string, pairName: string): void {
-    this.user.update((user) => {
-      if (!user?.tradingSettings?.[exchangeKey]) return user;
-      const pairs = user.tradingSettings[exchangeKey].pairs.filter((p) => p.name !== pairName);
-      return this.patchExchange(user, exchangeKey, { pairs });
-    });
-    this.triggerSave();
-  }
-
-  onExchangeToggle(exchangeKey: string, enabled: boolean): void {
-    this.user.update((user) => {
-      if (!user?.tradingSettings?.[exchangeKey]) return user;
-      return this.patchExchange(user, exchangeKey, { enabled });
-    });
-    this.triggerSave();
-  }
-
-  onPairToggle(exchangeKey: string, pairName: string, enabled: boolean): void {
-    this.user.update((user) => {
-      if (!user?.tradingSettings?.[exchangeKey]) return user;
-      const pairs = user.tradingSettings[exchangeKey].pairs.map((p) =>
-        p.name === pairName ? { ...p, enabled } : p,
+  /**
+   * Écrit `pair` à la place de `record`, à la version de `record`.
+   *
+   * La version est celle **lue**, jamais la plus récente de la liste : une modale ouverte avant qu'un autre geste
+   * aboutisse porte un contenu antérieur, et l'écrire sur la version suivante effacerait ce geste sans un mot. Le
+   * compte refuse alors, et le choix revient à l'utilisateur.
+   */
+  private async writePair(record: PairRecord, pair: PairDocument): Promise<void> {
+    this.setPending(record.id, true);
+    try {
+      const saved = await firstValueFrom(
+        this.pairsApi.replace(record.id, sendablePair(pair), record.version),
       );
-      return this.patchExchange(user, exchangeKey, { pairs });
+      this.records.update((records) => withRecord(records, saved));
+    } catch (error) {
+      const current = staleConflictOf(error);
+      if (current === undefined) await this.announceSaveFailure(error);
+      else await this.resolveConflict(record, pair, current);
+    } finally {
+      this.setPending(record.id, false);
+    }
+  }
+
+  /**
+   * Un refus pour version périmée : montrer ce qui diffère, puis garder la sienne (la réécrire sur la version
+   * actuelle) ou prendre celle du compte. Rien n'est réécrit sans ce choix.
+   */
+  private async resolveConflict(
+    record: PairRecord,
+    mine: PairDocument,
+    current: PairRecord | null,
+  ): Promise<void> {
+    const deleted = current === null;
+    const alert = await this.alertCtrl.create({
+      header: deleted
+        ? `${record.name} is no longer on the account`
+        : `${record.name} changed on the account`,
+      message: describePairConflict(mine, current).join(' '),
+      buttons: [
+        { text: deleted ? 'Discard mine' : 'Keep theirs', role: 'cancel' },
+        { text: deleted ? 'Add it again' : 'Keep mine', role: 'confirm' },
+      ],
     });
-    this.triggerSave();
+    await alert.present();
+    const { role } = await alert.onDidDismiss();
+
+    if (current === null) {
+      this.records.update((records) => records.filter((r) => r.id !== record.id));
+      if (role === 'confirm') await this.applyAdd({ exchangeKey: record.exchange, pair: mine });
+      return;
+    }
+
+    this.records.update((records) => withRecord(records, current));
+    if (role === 'confirm') await this.writePair(current, mine);
+  }
+
+  /**
+   * Retire une paire du compte, après confirmation. La suppression est réelle (décidé le 2026-12-01) : une paire
+   * activée cesse d'être exécutée au passage suivant du bot.
+   */
+  async deletePair(record: PairRecord): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: `Remove ${record.name}?`,
+      message:
+        `${record.name} and its strategy copy leave the account` +
+        (record.enabled ? ', and the bot stops running the pair from its next pass' : '') +
+        '. This cannot be undone.',
+      buttons: [
+        { text: 'Cancel', role: 'cancel' },
+        { text: 'Remove', role: 'destructive' },
+      ],
+    });
+    await alert.present();
+    const { role } = await alert.onDidDismiss();
+    if (role === 'destructive') await this.removePair(record);
+  }
+
+  private async removePair(record: PairRecord): Promise<void> {
+    this.setPending(record.id, true);
+    try {
+      await firstValueFrom(this.pairsApi.remove(record.id, record.version));
+      this.records.update((records) => records.filter((r) => r.id !== record.id));
+    } catch (error) {
+      const current = staleConflictOf(error);
+      if (current === undefined) {
+        await this.announceSaveFailure(error);
+      } else if (current === null) {
+        this.records.update((records) => records.filter((r) => r.id !== record.id));
+        await this.toast(`${record.name} was already removed from the account.`, 'medium');
+      } else {
+        await this.confirmRemovalOfChanged(record, current);
+      }
+    } finally {
+      this.setPending(record.id, false);
+    }
+  }
+
+  /** La paire a changé depuis qu'on l'a lue : dire en quoi, et ne la retirer que sur un second « oui ». */
+  private async confirmRemovalOfChanged(record: PairRecord, current: PairRecord): Promise<void> {
+    this.records.update((records) => withRecord(records, current));
+    const alert = await this.alertCtrl.create({
+      header: `${record.name} changed on the account`,
+      message: `${describePairConflict(record, current).join(' ')} Remove it anyway?`,
+      buttons: [
+        { text: 'Keep it', role: 'cancel' },
+        { text: 'Remove', role: 'destructive' },
+      ],
+    });
+    await alert.present();
+    const { role } = await alert.onDidDismiss();
+    if (role === 'destructive') await this.removePair(current);
+  }
+
+  async onPairToggle(record: PairRecord, enabled: boolean, toggle?: ToggleElement): Promise<void> {
+    await this.writePair(record, { ...record, enabled });
+    this.syncToggle(toggle, this.records().find((r) => r.id === record.id)?.enabled === true);
+  }
+
+  async onExchangeToggle(
+    exchangeKey: string,
+    enabled: boolean,
+    toggle?: ToggleElement,
+  ): Promise<void> {
+    const key = `exchange:${exchangeKey}`;
+    this.setPending(key, true);
+    try {
+      const state = await firstValueFrom(this.pairsApi.setExchangeEnabled(exchangeKey, enabled));
+      this.user.update((user) => {
+        const exchange = user?.tradingSettings?.[exchangeKey];
+        if (!user || !exchange) return user;
+        return {
+          ...user,
+          tradingSettings: {
+            ...user.tradingSettings,
+            [exchangeKey]: { ...exchange, enabled: state.enabled },
+          },
+        };
+      });
+    } catch (error) {
+      await this.announceSaveFailure(error);
+    } finally {
+      this.setPending(key, false);
+      this.syncToggle(toggle, this.user()?.tradingSettings?.[exchangeKey]?.enabled === true);
+    }
+  }
+
+  /**
+   * Remet un interrupteur sur ce que le compte tient. Le toucher l'a déjà basculé à l'écran ; si l'écriture
+   * échoue, la valeur liée (`[checked]`) n'a pas changé, Angular ne réécrit rien, et l'interrupteur resterait sur
+   * un état que le compte n'a pas — la défaillance muette que l'étape 5a retire.
+   */
+  private syncToggle(toggle: ToggleElement | undefined, checked: boolean): void {
+    if (toggle && toggle.checked !== checked) toggle.checked = checked;
+  }
+
+  private setPending(key: string, pending: boolean): void {
+    this.pending.update((current) => {
+      const next = new Set(current);
+      if (pending) next.add(key);
+      else next.delete(key);
+      return next;
+    });
   }
 
   // ------------------------------------------------------------------ //
@@ -488,7 +659,7 @@ export class BotStrategiesPage extends MenuBasePage {
    * par la modale de paire : c'est elle qui le dit et fait choisir. Les branches de règles viennent
    * du catalogue, jamais de la paire — une stratégie codée n'en a aucune.
    */
-  async openPairStrategy(exchangeKey: string, pair: TradingPair): Promise<void> {
+  async openPairStrategy(exchangeKey: string, pair: PairRecord): Promise<void> {
     if (this.isLegacy(pair)) return this.openMigration(exchangeKey, pair);
 
     const meta = resolveStrategyMeta(
@@ -519,9 +690,9 @@ export class BotStrategiesPage extends MenuBasePage {
     const { data, role } = await modal.onDidDismiss<StrategyDocument>();
     if (role !== 'confirm' || !data) return;
 
-    this.applyEdit(
+    await this.applyEdit(
       { exchangeKey, pair: { ...pair, strategy: pairStrategyOf(envelope, data.block, usesRules) } },
-      pair.name,
+      pair,
     );
   }
 
@@ -598,10 +769,10 @@ export class BotStrategiesPage extends MenuBasePage {
   }
 
   /**
-   * Montre ce que la migration changerait, et ne l'écrit qu'une fois acceptée,
-   * par l'enregistrement de toute modification. Voir `LegacyMigrationModalComponent`.
+   * Montre ce que la migration changerait, et ne l'écrit qu'une fois acceptée, par l'écriture de
+   * la paire. Voir `LegacyMigrationModalComponent`.
    */
-  async openMigration(exchangeKey: string, pair: TradingPair): Promise<void> {
+  async openMigration(exchangeKey: string, pair: PairRecord): Promise<void> {
     const modal = await this.modalCtrl.create({
       component: LegacyMigrationModalComponent,
       componentProps: { pair: () => pair },
@@ -611,54 +782,29 @@ export class BotStrategiesPage extends MenuBasePage {
     await modal.present();
 
     const { data, role } = await modal.onDidDismiss<LegacyMigrationResult>();
-    if (role === 'confirm' && data) this.applyEdit({ exchangeKey, pair: data.pair }, pair.name);
+    if (role === 'confirm' && data) await this.applyEdit({ exchangeKey, pair: data.pair }, pair);
   }
 
   // ------------------------------------------------------------------ //
   //  Private helpers
   // ------------------------------------------------------------------ //
 
-  private patchExchange(
-    user: ExternalUser,
-    exchangeKey: string,
-    patch: Partial<IExchange>,
-  ): ExternalUser {
-    return {
-      ...user,
-      tradingSettings: {
-        ...user.tradingSettings,
-        [exchangeKey]: { ...user.tradingSettings![exchangeKey], ...patch },
-      },
-    };
-  }
-
   /**
-   * Ce qu'un enregistrement refusé laisse à l'écran, dit une fois.
+   * Un enregistrement refusé, dit une fois avec le motif du compte (le `message` de ses refus nommés : version,
+   * nom pris, paire invalide, compte non migré…).
    *
-   * ⚠️ Le toast annonce l'échec ; il ne le répare pas. L'interrupteur continue
-   * d'afficher ce que l'utilisateur a demandé, alors que le compte tient encore
-   * l'état précédent — et plus rien ne le rappelle une fois les quatre secondes
-   * passées. Remettre l'écran d'accord avec le compte demanderait de relire le
-   * compte, ce que la page ne peut pas faire seule : `RefreshableLayoutComponent`
-   * garde sa propre copie des données et n'expose aucun rechargement (le piège
-   * déjà rencontré dans `strategies.page.spec.ts`). C'est une décision à part.
-   *
-   * ⚠️ Sa portée est plus étroite qu'il n'y paraît : un **401** ne l'atteint
-   * pas, l'intercepteur déconnectant et redirigeant avant
-   * (`auth.interceptor.ts`). Restent les `400`, les `5xx` et le réseau coupé.
+   * Depuis l'étape 5a, l'écran ne montre une écriture qu'une fois rangée : un refus laisse la liste telle que le
+   * compte la tient, et le toast le dit. ⚠️ Un **401** ne l'atteint pas : l'intercepteur déconnecte et redirige
+   * avant (`auth.interceptor.ts`).
    */
-  private async announceSaveFailure(reason: string): Promise<void> {
-    const toast = await this.toastCtrl.create({
-      message: `Not saved — ${reason} The account still holds the previous settings.`,
-      color: 'danger',
-      duration: 4000,
-    });
-    await toast.present();
+  private async announceSaveFailure(error: unknown): Promise<void> {
+    const reason = extractErrorMessage(error as HttpErrorResponse);
+    await this.toast(`Not saved — ${reason} The account still holds the previous state.`, 'danger');
   }
 
-  private triggerSave(): void {
-    const tradingSettings = this.user()?.tradingSettings;
-    if (tradingSettings) this.save$.next(tradingSettings);
+  private async toast(message: string, color: 'danger' | 'medium'): Promise<void> {
+    const toast = await this.toastCtrl.create({ message, color, duration: 5000 });
+    await toast.present();
   }
 }
 

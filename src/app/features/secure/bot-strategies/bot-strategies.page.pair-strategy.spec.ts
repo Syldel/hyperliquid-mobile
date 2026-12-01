@@ -3,16 +3,16 @@ import { AuthService } from '@auth/auth.service';
 import { ModalController } from '@ionic/angular/standalone';
 import { BotService } from '@services/bot.service';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
+import { PairsApiService } from '@services/pairs-api.service';
 import { UserService } from '@services/user.service';
 import type {
-  ExternalUser,
-  IExchange,
   IExchangePair,
   LogicalGroup,
   ProtectiveOrderEntry,
   StrategyMeta,
 } from '@syldel/trading-shared-types';
-import { of } from 'rxjs';
+import { FakePairsApi, pairRecord } from '@shared/testing/fake-pairs-api';
+import { firstValueFrom, of } from 'rxjs';
 import { StrategyBuilderModalComponent } from '../strategies/components/strategy-builder-modal/strategy-builder-modal.component';
 import type { StrategyDocument } from '../strategies/models/strategy-document.model';
 import { BotStrategiesPage } from './bot-strategies.page';
@@ -90,10 +90,8 @@ const RULED: IExchangePair = {
   },
 };
 
-const settings = (): Record<string, IExchange> =>
-  ({
-    hyperliquid: { name: 'hyperliquid', enabled: true, pairs: [CODED, RULED] },
-  }) as unknown as Record<string, IExchange>;
+const CODED_ID = 'pr_00000000000000000000000d';
+const RULED_ID = 'pr_00000000000000000000000e';
 
 interface BuilderProps {
   initialDocument: () => StrategyDocument;
@@ -103,7 +101,7 @@ interface BuilderProps {
 
 describe('BotStrategiesPage — the strategy of a pair, from its card', () => {
   let page: BotStrategiesPage;
-  let sent: Record<string, IExchange>[];
+  let fake: FakePairsApi;
   let create: ReturnType<typeof vi.fn>;
   let answer: { data: unknown; role: string };
   let catalogue: Record<string, StrategyMeta[]> | null;
@@ -111,22 +109,21 @@ describe('BotStrategiesPage — the strategy of a pair, from its card', () => {
   const opened = () =>
     create.mock.calls.at(-1)?.[0] as { component: unknown; componentProps: BuilderProps };
 
-  beforeEach(() => {
-    vi.useFakeTimers();
-    sent = [];
+  beforeEach(async () => {
+    fake = new FakePairsApi([
+      pairRecord(CODED, { id: CODED_ID }),
+      pairRecord(RULED, { id: RULED_ID }),
+    ]);
     answer = { data: undefined, role: 'cancel' };
     catalogue = { hyperliquid: [ORACLE_FLOW, ADVANCED_RULES] };
 
     TestBed.configureTestingModule({
       providers: [
+        { provide: PairsApiService, useValue: fake },
         {
           provide: UserService,
           useValue: {
-            getMe: () => of({ tradingSettings: settings() }),
-            updateStrategy: (tradingSettings: Record<string, IExchange>) => {
-              sent.push(tradingSettings);
-              return of({});
-            },
+            getMe: () => of({ tradingSettings: { hyperliquid: { enabled: true, pairs: [] } } }),
           },
         },
         {
@@ -153,13 +150,13 @@ describe('BotStrategiesPage — the strategy of a pair, from its card', () => {
     (TestBed.inject(ModalController) as unknown as { create: typeof create }).create = create;
 
     page = TestBed.runInInjectionContext(() => new BotStrategiesPage());
-    page.user.set({ tradingSettings: settings() } as ExternalUser);
+    page.onLoaded(await firstValueFrom(page.fetchFn()));
   });
 
-  afterEach(() => vi.useRealTimers());
+  const record = (id: string) => page.records().find((pair) => pair.id === id)!;
 
   it('opens the builder on the copy of a coded pair, with no branch and no signal', async () => {
-    await page.openPairStrategy('hyperliquid', CODED);
+    await page.openPairStrategy('hyperliquid', record(CODED_ID));
 
     expect(opened().component).toBe(StrategyBuilderModalComponent);
     const props = opened().componentProps;
@@ -175,7 +172,7 @@ describe('BotStrategiesPage — the strategy of a pair, from its card', () => {
   });
 
   it('opens a rule pair with the branches of the catalogue and its signals', async () => {
-    await page.openPairStrategy('hyperliquid', RULED);
+    await page.openPairStrategy('hyperliquid', record(RULED_ID));
 
     const props = opened().componentProps;
     expect(props.branches().map((branch) => branch.id)).toEqual(['long.entry', 'long.exit']);
@@ -199,12 +196,13 @@ describe('BotStrategiesPage — the strategy of a pair, from its card', () => {
     };
     answer = { data: returned, role: 'confirm' };
 
-    await page.openPairStrategy('hyperliquid', CODED);
-    vi.advanceTimersByTime(1000);
+    await page.openPairStrategy('hyperliquid', record(CODED_ID));
 
-    expect(sent).toHaveLength(1);
-    const written = sent[0]['hyperliquid'].pairs.find((pair) => pair.name === 'xyz:BRENTOIL');
-    expect(written?.strategy).toEqual({
+    expect(fake.writes).toHaveLength(1);
+    expect(fake.writes[0]).toMatchObject({ method: 'PUT', id: CODED_ID });
+    const written = record(CODED_ID);
+    expect(written).toEqual(fake.records[0]);
+    expect(written.strategy).toEqual({
       name: 'Oracle Flow Reversion',
       shortname: 'oracle-flow-reversion',
       exitBehavior: 'EXIT_ON_PROFIT_ONLY',
@@ -214,10 +212,9 @@ describe('BotStrategiesPage — the strategy of a pair, from its card', () => {
   });
 
   it('writes nothing when the builder is dismissed', async () => {
-    await page.openPairStrategy('hyperliquid', CODED);
-    vi.advanceTimersByTime(1000);
+    await page.openPairStrategy('hyperliquid', record(CODED_ID));
 
-    expect(sent).toHaveLength(0);
+    expect(fake.writes).toEqual([]);
   });
 
   // Sans entrée de catalogue, rien ne dit si la stratégie a des règles : c'est la modale de paire
@@ -225,7 +222,7 @@ describe('BotStrategiesPage — the strategy of a pair, from its card', () => {
   it('opens the pair form when the catalogue does not serve the strategy', async () => {
     catalogue = { hyperliquid: [ADVANCED_RULES] };
 
-    await page.openPairStrategy('hyperliquid', CODED);
+    await page.openPairStrategy('hyperliquid', record(CODED_ID));
 
     expect(opened().component).toBe(TradingPairModalComponent);
   });
