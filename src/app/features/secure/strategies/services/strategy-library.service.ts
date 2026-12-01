@@ -8,6 +8,7 @@ import {
   withJournalRead,
   withLocalRemoval,
   withLocalWrite,
+  type LibraryEntry,
   type WalletLibrary,
 } from '../domain/library-state.util';
 import { pruneEmptyRuleBranches } from '../domain/strategy-tree.ops';
@@ -115,6 +116,18 @@ export class StrategyLibraryService {
 
   getById(id: string): StrategyDocument | undefined {
     return this.documents().find((document) => document.id === id);
+  }
+
+  /**
+   * Un document **avec son état de synchronisation** : la version du compte sur laquelle il repose,
+   * et ce qui attend. Ce qu'il faut pour lier une paire à un document (`linkableProvenance`), qui
+   * ne nomme qu'une version que le compte range. Une suppression en attente n'en est plus un, comme
+   * pour `getById`.
+   */
+  entryOf(id: string): LibraryEntry | undefined {
+    return this.library()?.entries.find(
+      (entry) => entry.document.id === id && entry.pending !== 'delete',
+    );
   }
 
   /** La bibliothèque rangée pour `address`, relue après les écritures en cours. */

@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
   checkPairCreate,
   checkPairWrite,
-  pairDocumentOf,
+  storablePairOf,
   type ExchangeSwitchState,
   type PairConflict,
   type PairDocument,
@@ -95,7 +95,7 @@ export class FakePairsApi implements Pick<
       if (taken) return refusal(nameTaken(taken), 409);
 
       const id = `pr_${(this.nextId++).toString(16).padStart(24, '0')}`;
-      const created = this.stamp({ ...pairDocumentOf(pair as PairRecord), id, exchange }, 1, true);
+      const created = this.stamp({ ...storablePairOf(pair), id, exchange }, 1, true);
       this.records.push(created);
       return of(structuredClone(created));
     });
@@ -114,10 +114,11 @@ export class FakePairsApi implements Pick<
       );
       if (taken) return refusal(nameTaken(taken), 409);
 
-      // `$set` des champs du corps, `$unset` des facultatifs absents : rien de l'ancienne version.
+      // `$set` des champs du corps, `$unset` des facultatifs absents — provenance comprise
+      // (contrat 0.43.0) : rien de l'ancienne version.
       const replaced = this.stamp(
         {
-          ...pairDocumentOf(pair as PairRecord),
+          ...storablePairOf(pair),
           id,
           exchange: stored.exchange,
           createdAt: stored.createdAt,

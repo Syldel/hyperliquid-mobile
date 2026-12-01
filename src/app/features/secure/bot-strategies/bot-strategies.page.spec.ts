@@ -1,3 +1,4 @@
+import { FakeLibrary } from '@shared/testing/fake-library';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@auth/auth.service';
@@ -58,6 +59,7 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
 
     TestBed.configureTestingModule({
       providers: [
+        ...new FakeLibrary().providers,
         { provide: PairsApiService, useValue: fake },
         {
           provide: UserService,
@@ -436,6 +438,7 @@ describe('BotStrategiesPage — an account whose pairs are not migrated yet', ()
     const legacy: PairRecord[] = [];
     TestBed.configureTestingModule({
       providers: [
+        ...new FakeLibrary().providers,
         { provide: PairsApiService, useValue: new FakePairsApi(legacy) },
         {
           provide: UserService,

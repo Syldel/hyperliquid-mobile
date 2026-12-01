@@ -31,7 +31,9 @@ import { RefreshableLayoutComponent } from '@shared/components/refreshable-layou
 import { hlPerpDexOf } from '@syldel/hl-shared-types';
 import {
   ExternalUser,
+  IExchangeStrategy,
   isLegacyPair,
+  MAX_STRATEGY_NAME_LENGTH,
   PairDocument,
   PairRecord,
   ProtectiveOrderEntry,
@@ -41,6 +43,7 @@ import { addIcons } from 'ionicons';
 import {
   addOutline,
   alertCircleOutline,
+  libraryOutline,
   optionsOutline,
   pencilOutline,
   statsChartOutline,
@@ -57,7 +60,20 @@ import {
   withBlockRules,
   type StrategyDocument,
 } from '../strategies/models/strategy-document.model';
-import { generateStrategyId } from '../strategies/services/strategy-library.service';
+import {
+  generateStrategyId,
+  StrategyLibraryService,
+} from '../strategies/services/strategy-library.service';
+import { StrategyLibrarySyncService } from '../strategies/services/strategy-library-sync.service';
+import {
+  appliedStrategy,
+  blockOf,
+  describeStrategyChange,
+  linkableProvenance,
+  pairProvenanceStatus,
+  provenanceLine,
+  type PairProvenanceStatus,
+} from './domain/pair-provenance.util';
 import { exchangeCatalogue, resolveStrategyMeta } from './domain/exchange-catalogue.util';
 import { envelopeOf, pairStrategyOf } from './domain/pair-strategy.util';
 import {
@@ -151,6 +167,8 @@ export class BotStrategiesPage extends MenuBasePage {
   private readonly botService = inject(BotService);
   private readonly hlMarket = inject(HyperliquidMarketService);
   private readonly toastCtrl = inject(ToastController);
+  private readonly library = inject(StrategyLibraryService);
+  private readonly librarySync = inject(StrategyLibrarySyncService);
 
   /** Le compte, pour ses exchanges et leur interrupteur. Ses paires assemblées ne servent qu'à `unmigratedPairs`. */
   user = signal<ExternalUser | null>(null);
@@ -191,6 +209,23 @@ export class BotStrategiesPage extends MenuBasePage {
   readonly exitBehaviorLabels = this.botService.exitBehaviorLabels;
   readonly protectiveDistanceLabel = protectiveDistanceLabel;
   readonly refusalSummary = refusalSummary;
+  readonly provenanceLine = provenanceLine;
+
+  /**
+   * Un passage de synchronisation de la bibliothèque a abouti **après** la dernière lecture des
+   * paires (étape 5c2). Tant que ce n'est pas le cas, un document absent d'ici n'est pas annoncé
+   * « no longer in your library » : un autre appareil a pu le créer et y lier la paire depuis.
+   */
+  readonly libraryVerified = signal(false);
+
+  /** Où en est chaque paire par rapport à la bibliothèque, par `id`. */
+  private readonly provenanceStatuses = computed(() => {
+    const library = this.library.library();
+    const verified = this.libraryVerified();
+    return new Map(
+      this.records().map((record) => [record.id, pairProvenanceStatus(record, library, verified)]),
+    );
+  });
 
   constructor() {
     super();
@@ -204,6 +239,7 @@ export class BotStrategiesPage extends MenuBasePage {
       trendingUpOutline,
       trendingDownOutline,
       statsChartOutline,
+      libraryOutline,
     });
 
     this.botService.getExchangeFormMetadata().subscribe();
@@ -213,6 +249,28 @@ export class BotStrategiesPage extends MenuBasePage {
     this.user.set(data.user);
     this.records.set(data.pairs);
     this.unmigratedPairs.set(unmigratedPairsOf(data.user, data.pairs));
+    void this.checkLibrary();
+  }
+
+  /**
+   * La bibliothèque relue du compte **après** les paires (étape 5c2) : c'est ce qui permet de dire
+   * qu'une version plus récente existe, ou qu'un document est parti. Rien n'attend ce passage : la
+   * ligne de provenance s'affine quand il aboutit, et dit « library not synced » s'il échoue.
+   */
+  private async checkLibrary(): Promise<void> {
+    this.libraryVerified.set(false);
+    try {
+      await this.library.load();
+    } catch {
+      // Le stockage local illisible : la synchronisation le dira à son tour, et rien n'est vérifié.
+      return;
+    }
+    await this.librarySync.sync();
+    this.libraryVerified.set(this.librarySync.phase().kind === 'synced');
+  }
+
+  provenanceStatus(pair: PairRecord): PairProvenanceStatus {
+    return this.provenanceStatuses().get(pair.id) ?? { kind: 'none' };
   }
 
   isPending(key: string): boolean {
@@ -707,6 +765,182 @@ export class BotStrategiesPage extends MenuBasePage {
     );
   }
 
+  // ------------------------------------------------------------------ //
+  //  The library (step 5c2)
+  // ------------------------------------------------------------------ //
+
+  /**
+   * Applique à la paire la version de la bibliothèque plus récente que celle qu'elle nomme : ce qui
+   * change côté par côté, puis le verdict du bot, puis l'écriture **à la version lue** de la paire.
+   * Jamais sans ce geste : la bibliothèque accepte les brouillons, et la paire est peut-être activée.
+   *
+   * Le bloc vient entier, latents et protections compris, comme quand la modale prend un document
+   * de la bibliothèque : garder ceux de la paire sous d'autres règles ferait un mélange que rien
+   * n'a backtesté.
+   */
+  async applyLibraryVersion(record: PairRecord, event: Event): Promise<void> {
+    event.stopPropagation();
+    const status = this.provenanceStatus(record);
+    if (status.kind !== 'newer' || !record.strategy || this.isPending(record.id)) return;
+
+    const next = appliedStrategy(record.strategy, status.document.block);
+    const changes = describeStrategyChange(
+      record.strategy,
+      next,
+      (value) => this.exitBehaviorLabels()[value] || value,
+    );
+    const alert = await this.alertCtrl.create({
+      header: `Apply “${status.document.name}” v${status.version}?`,
+      message: [
+        ...(changes.length > 0
+          ? changes
+          : [
+              `Its rules, latent entries and protections stay as they are: only the link moves to v${status.version}.`,
+            ]),
+        ...(record.enabled
+          ? [`${record.name} is enabled: the bot runs this version from its next pass.`]
+          : []),
+      ].join('\n'),
+      cssClass: 'alert--lines',
+      buttons: [
+        { text: 'Cancel', role: 'cancel' },
+        { text: 'Apply', role: 'confirm' },
+      ],
+    });
+    await alert.present();
+    const { role } = await alert.onDidDismiss();
+    if (role !== 'confirm') return;
+
+    this.setPending(record.id, true);
+    let accepted = false;
+    try {
+      accepted = await this.botAccepts(record.name, next);
+    } finally {
+      this.setPending(record.id, false);
+    }
+    if (!accepted) return;
+
+    await this.writePair(record, {
+      ...record,
+      strategy: next,
+      provenance: {
+        strategyId: status.provenance.strategyId,
+        version: status.version,
+        name: status.document.name,
+      },
+    });
+  }
+
+  /**
+   * Le verdict du bot avant d'écrire une stratégie. Un refus arrête et dit pourquoi. Un bot
+   * injoignable laisse passer en le disant, comme la modale de paire : une paire mal formée sera
+   * refusée à l'exécution, alors qu'un blocage interdirait tout réglage dès que le bot tousse.
+   */
+  private async botAccepts(pairName: string, strategy: IExchangeStrategy): Promise<boolean> {
+    try {
+      const result = await firstValueFrom(this.botService.validateStrategy(strategy));
+      if (result.valid) return true;
+      const alert = await this.alertCtrl.create({
+        header: 'The bot refuses this version',
+        message: `${refusalSummary(result.issues)} ${pairName} is unchanged.`,
+        buttons: ['OK'],
+      });
+      await alert.present();
+      await alert.onDidDismiss();
+      return false;
+    } catch {
+      await this.toast(
+        'The bot could not be reached to validate this version: it is applied without its verdict.',
+        'warning',
+      );
+      return true;
+    }
+  }
+
+  /**
+   * Range la copie de stratégie de la paire dans la bibliothèque, puis y lie la paire. Le lien ne
+   * nomme qu'une version que le compte range : si le passage de synchronisation n'aboutit pas, le
+   * document reste sur cet appareil, la paire sans lien, et c'est dit.
+   *
+   * Une stratégie codée n'y va pas : un document de la bibliothèque est fait de règles, et la
+   * modale retire la provenance d'une paire à stratégie codée.
+   */
+  async saveToLibrary(exchangeKey: string, record: PairRecord): Promise<void> {
+    if (this.isLegacy(record)) return this.openMigration(exchangeKey, record);
+    const strategy = record.strategy;
+    if (!strategy) {
+      await this.toast(`${record.name} has no strategy to save.`, 'medium');
+      return;
+    }
+    const meta = resolveStrategyMeta(
+      exchangeCatalogue(this.botService.strategiesByExchange(), exchangeKey),
+      strategy.shortname,
+    );
+    if (!meta) {
+      await this.toast(
+        `The bot does not say whether “${strategy.name}” is made of rules: nothing was saved.`,
+        'medium',
+      );
+      return;
+    }
+    if (ruleBranchesOf(meta.parameters).length === 0) {
+      await this.toast(
+        `“${strategy.name}” is coded in the bot: the library holds rule strategies only.`,
+        'medium',
+      );
+      return;
+    }
+
+    const name = await this.askLibraryName(`${record.name} rules`);
+    if (!name) return;
+
+    let document: StrategyDocument;
+    try {
+      document = await this.library.create(name, blockOf(strategy));
+    } catch (error) {
+      await this.toast(`Not saved — ${error instanceof Error ? error.message : error}`, 'danger');
+      return;
+    }
+
+    await this.librarySync.sync();
+    const provenance = linkableProvenance(this.library.entryOf(document.id));
+    if (!provenance) {
+      const reason = this.librarySync.problems().get(document.id);
+      await this.toast(
+        `“${name}” is in your library on this device, not on your account yet` +
+          (reason ? ` (${reason})` : '') +
+          `: ${record.name} is not linked to it.`,
+        'warning',
+      );
+      return;
+    }
+    await this.writePair(record, { ...record, provenance });
+  }
+
+  private async askLibraryName(suggested: string): Promise<string | null> {
+    const alert = await this.alertCtrl.create({
+      header: 'Save to library',
+      message:
+        'The strategy of this pair becomes a library document, and the pair is linked to it.',
+      inputs: [
+        {
+          name: 'name',
+          type: 'text',
+          value: suggested,
+          attributes: { maxlength: MAX_STRATEGY_NAME_LENGTH },
+        },
+      ],
+      buttons: [
+        { text: 'Cancel', role: 'cancel' },
+        { text: 'Save', role: 'confirm' },
+      ],
+    });
+    await alert.present();
+    const { data, role } = await alert.onDidDismiss<{ values?: { name?: string } }>();
+    const name = data?.values?.name?.trim() ?? '';
+    return role === 'confirm' && name.length > 0 ? name : null;
+  }
+
   protGroups(entries: ProtectiveOrderEntry[]) {
     const tp = entries.filter((e) => e.tpsl === 'tp');
     const sl = entries.filter((e) => e.tpsl === 'sl');
@@ -813,7 +1047,7 @@ export class BotStrategiesPage extends MenuBasePage {
     await this.toast(`Not saved — ${reason} The account still holds the previous state.`, 'danger');
   }
 
-  private async toast(message: string, color: 'danger' | 'medium'): Promise<void> {
+  private async toast(message: string, color: 'danger' | 'medium' | 'warning'): Promise<void> {
     const toast = await this.toastCtrl.create({ message, color, duration: 5000 });
     await toast.present();
   }

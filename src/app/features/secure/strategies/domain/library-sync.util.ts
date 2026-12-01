@@ -549,8 +549,12 @@ function replaceAt(
   };
 }
 
-/** Du JSON aux clés triées : deux objets égaux au contenu se comparent égaux, quel que soit l'ordre. */
-function canonicalJson(value: unknown): string {
+/**
+ * Du JSON aux clés triées : deux objets égaux au contenu se comparent égaux, quel que soit l'ordre.
+ * Partagé avec la provenance des paires (`pair-provenance.util.ts`), qui compare des stratégies
+ * relues du compte, dont l'ordre des clés n'est pas celui qu'écrit l'app.
+ */
+export function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) =>
     item !== null && typeof item === 'object' && !Array.isArray(item)
       ? Object.fromEntries(

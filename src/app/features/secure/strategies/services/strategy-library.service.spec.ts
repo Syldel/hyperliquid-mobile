@@ -268,6 +268,20 @@ describe('StrategyLibraryService', () => {
     expect(service.library()!.entries).toEqual([{ document: created, base: 3, pending: 'delete' }]);
   });
 
+  // Lier une paire demande la version du compte : `getById` ne la porte pas.
+  it('gives a document with the account version it rests on, and none once deleted here', async () => {
+    const created = await service.create('On the account');
+    await service.update(WALLET_A, (library) => ({
+      ...library,
+      entries: [{ document: created, base: 3, pending: 'none' }],
+    }));
+
+    expect(service.entryOf(created.id)).toEqual({ document: created, base: 3, pending: 'none' });
+
+    await service.remove(created.id);
+    expect(service.entryOf(created.id)).toBeUndefined();
+  });
+
   it('tells the synchronisation which wallet a gesture changed, and only when it changed something', async () => {
     const changed: string[] = [];
     service.localChanges$.subscribe((address) => changed.push(address));

@@ -42,6 +42,34 @@
   color: var(--ion-color-warning-shade);
 }
 
+// La ligne de provenance (étape 5c2). Elle passe à la ligne : un nom de document va jusqu'à 120
+// caractères, et l'ellipse d'`ion-label` couperait justement la fin — « · v5 available ».
+.provenance {
+  font-size: 0.75rem;
+  color: var(--ion-color-medium);
+  white-space: normal;
+}
+
+// « Apply » se lit comme un lien dans la ligne ; sa zone de toucher déborde du texte (padding
+// compensé par une marge négative) sans changer la hauteur de la ligne.
+.provenance__apply {
+  display: inline-block;
+  padding: 8px 6px;
+  margin: -8px -6px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ion-color-primary);
+  text-decoration: underline;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
 .prot-badge {
   display: inline-flex;
   align-items: center;

@@ -111,3 +111,8 @@ ion-item {
     }
   }
 }
+
+// Le document choisi n'a pas pu lier la paire (étape 5c2) : un texte jaune, donc le `shade`.
+.unlinked-pick {
+  color: var(--ion-color-warning-shade);
+}

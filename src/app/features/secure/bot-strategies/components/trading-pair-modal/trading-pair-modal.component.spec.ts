@@ -8,6 +8,8 @@ import type {
   ExchangesMetaResponse,
   LatentOrderEntry,
   LogicalGroup,
+  PairDocument,
+  PairProvenance,
   ProtectiveOrderEntry,
   StrategyMeta,
 } from '@syldel/trading-shared-types';
@@ -17,7 +19,7 @@ import {
   toStrategyDocument,
   type StrategyDocument,
 } from '../../../strategies/models/strategy-document.model';
-import { StrategyLibraryService } from '../../../strategies/services/strategy-library.service';
+import { FakeLibrary } from '@shared/testing/fake-library';
 import {
   TradingPairModalComponent,
   type TradingPairModalResult,
@@ -108,6 +110,7 @@ describe('TradingPairModalComponent prefill', () => {
     TestBed.configureTestingModule({
       imports: [TradingPairModalComponent],
       providers: [
+        ...new FakeLibrary().providers,
         {
           provide: BotService,
           useValue: {
@@ -254,6 +257,7 @@ describe('TradingPairModalComponent stalled strategy notice', () => {
     TestBed.configureTestingModule({
       imports: [TradingPairModalComponent],
       providers: [
+        ...new FakeLibrary().providers,
         {
           provide: BotService,
           useValue: {
@@ -371,6 +375,7 @@ describe('TradingPairModalComponent exchange-scoped catalogue', () => {
     TestBed.configureTestingModule({
       imports: [TradingPairModalComponent],
       providers: [
+        ...new FakeLibrary().providers,
         {
           provide: BotService,
           useValue: {
@@ -604,6 +609,11 @@ describe('TradingPairModalComponent — what saving writes', () => {
     sizePercent: 50,
   };
 
+  let library: FakeLibrary;
+  beforeEach(() => {
+    library = new FakeLibrary();
+  });
+
   /** Une paire à règles longues, avec un latent long et un stop de chaque côté. */
   const sidedPair = (): TradingPair => ({
     name: 'SOL',
@@ -627,6 +637,7 @@ describe('TradingPairModalComponent — what saving writes', () => {
     TestBed.configureTestingModule({
       imports: [TradingPairModalComponent],
       providers: [
+        ...library.providers,
         {
           provide: BotService,
           useValue: {
@@ -655,7 +666,7 @@ describe('TradingPairModalComponent — what saving writes', () => {
   }
 
   /** La paire telle qu'elle partirait vers le compte. */
-  async function saved(): Promise<TradingPair> {
+  async function saved(): Promise<PairDocument> {
     await component.submit();
     const result = modalCtrl.dismissed.at(-1);
     expect(result?.role).toBe('confirm');
@@ -986,11 +997,12 @@ describe('TradingPairModalComponent — what saving writes', () => {
       schemaVersion: 2,
     });
 
-    /** Le sélecteur rend `document`, et l'alerte de remplacement répond `role`. */
-    function picking(document: StrategyDocument, role: 'confirm' | 'cancel'): void {
-      const library = TestBed.inject(StrategyLibraryService);
-      vi.spyOn(library, 'load').mockResolvedValue(undefined as never);
-      vi.spyOn(library, 'getById').mockReturnValue(document);
+    /**
+     * Le sélecteur rend `document`, rangé sur le compte à la version `base`, et l'alerte de
+     * remplacement répond `role`.
+     */
+    function picking(document: StrategyDocument, role: 'confirm' | 'cancel', base = 4): void {
+      library.stored(document, base);
       vi.spyOn(TestBed.inject(ModalController), 'create').mockResolvedValue({
         present: async () => {},
         onDidDismiss: async () => ({ data: [document.id], role: 'confirm' }),
@@ -1095,6 +1107,114 @@ describe('TradingPairModalComponent — what saving writes', () => {
 
       expect(alerts.asked).toBe(0);
       expect(component.strategyCopy()).toBe(same);
+    });
+  });
+
+  // Étape 5c2 : la paire garde sa copie, et dit de quel document, à quelle version du compte.
+  describe('the provenance of the copy', () => {
+    const PROVENANCE: PairProvenance = {
+      strategyId: 'st_lib',
+      version: 4,
+      name: 'From the library',
+    };
+
+    const libraryDocument = (block: StrategyDocument['block']): StrategyDocument => ({
+      id: 'st_lib',
+      name: 'From the library',
+      block,
+      createdAt: 1,
+      updatedAt: 1,
+      schemaVersion: 2,
+    });
+
+    const RULES = libraryDocument({
+      exitBehavior: 'STRATEGY_SIGNAL',
+      long: { signals: { enabled: true, entry: ABOVE_100 }, latent: [LATENT], protective: [STOP] },
+    });
+
+    /** Le sélecteur rend le document `st_lib` ; toute alerte est acceptée. */
+    function choosing(): void {
+      vi.spyOn(TestBed.inject(ModalController), 'create').mockResolvedValue({
+        present: async () => {},
+        onDidDismiss: async () => ({ data: ['st_lib'], role: 'confirm' }),
+      } as never);
+      vi.spyOn(TestBed.inject(AlertController), 'create').mockResolvedValue({
+        present: async () => {},
+        onDidDismiss: async () => ({ role: 'confirm' }),
+      } as never);
+    }
+
+    it('links the pair to the document, at the version the account holds', async () => {
+      mount(sidedPair());
+      library.stored(RULES, 4);
+      choosing();
+
+      await component.pickRules();
+
+      expect(component.provenance()).toEqual(PROVENANCE);
+      expect((await saved()).provenance).toEqual(PROVENANCE);
+    });
+
+    // Un autre appareil a pu changer le document : la version du compte, contenu compris, devient
+    // la copie — jamais un contenu d'ici sous le numéro d'une autre version.
+    it('syncs before linking, and takes the content the account holds', async () => {
+      mount(sidedPair());
+      library.stored(RULES, 4);
+      const v5 = libraryDocument({ exitBehavior: 'NEVER', long: RULES.block.long });
+      library.onSync = (fake) => fake.stored(v5, 5);
+      choosing();
+
+      await component.pickRules();
+
+      expect(library.syncs).toBe(1);
+      expect(component.strategyCopy()).toBe(v5);
+      expect(component.provenance()).toEqual({ ...PROVENANCE, version: 5 });
+    });
+
+    it('takes the copy without a link when the document has changes not on the account, and says so', async () => {
+      mount(sidedPair());
+      library.stored(RULES, 4);
+      library.state.update((state) => ({
+        ...state,
+        entries: state.entries.map((entry) => ({ ...entry, pending: 'write' as const })),
+      }));
+      choosing();
+
+      await component.pickRules();
+
+      expect(component.strategyCopy()).toBe(RULES);
+      expect(component.provenance()).toBeNull();
+      expect(component.unlinkedPick()).toBe('From the library');
+      expect('provenance' in (await saved())).toBe(false);
+    });
+
+    it('changes nothing when the document left the library during the sync', async () => {
+      mount(sidedPair());
+      library.stored(RULES, 4);
+      library.onSync = (fake) => fake.state.update((state) => ({ ...state, entries: [] }));
+      choosing();
+      const before = component.strategyCopy();
+
+      await component.pickRules();
+
+      expect(component.strategyCopy()).toBe(before);
+      expect(component.provenance()).toBeNull();
+    });
+
+    // La carte dira « edited since » : la copie a bougé, son origine non.
+    it('keeps the provenance of the pair when its copy is edited', async () => {
+      mount({ ...sidedPair(), provenance: PROVENANCE } as TradingPair);
+      component.strategyCopy.set(libraryDocument({ ...RULES.block, exitBehavior: 'NEVER' }));
+
+      expect((await saved()).provenance).toEqual(PROVENANCE);
+    });
+
+    // Une stratégie codée n'emporte rien des règles du document.
+    it('drops the provenance when a coded strategy is chosen instead', async () => {
+      mount({ ...sidedPair(), provenance: PROVENANCE } as TradingPair);
+      component.form.controls.strategy.setValue(ORACLE_FLOW);
+
+      expect('provenance' in (await saved())).toBe(false);
     });
   });
 });

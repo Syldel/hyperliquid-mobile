@@ -7,7 +7,7 @@
       </ion-button>
     </ion-buttons>
     <ion-buttons slot="end">
-      <ion-button (click)="submit()" [disabled]="!isValid() || validating()">
+      <ion-button (click)="submit()" [disabled]="!isValid() || validating() || linking()">
         @if (validating()) {
           <ion-spinner name="crescent" />
         } @else {
@@ -227,6 +227,11 @@
 
         <ion-item button (click)="editStrategy()">
           <ion-label class="ion-text-wrap">
+            <!-- La provenance (étape 5c2) : d'où la copie a été tirée. Une stratégie codée la perd à
+                 l'enregistrement, et ne la montre donc pas. -->
+            @if (usesRules() && provenance(); as from) {
+              <p>From “{{ from.name }}” v{{ from.version }}</p>
+            }
             @for (line of strategySummary(); track $index) {
               <p>{{ line }}</p>
             }
@@ -234,6 +239,19 @@
           </ion-label>
           <ion-icon slot="end" name="chevron-forward-outline" />
         </ion-item>
+
+        <!-- `warning-shade` et non `ion-text color="warning"` : la base jaune d'Ionic tient 1,59:1
+             en clair, un échec connu (docs/theming.md, « Ce qui reste ») à ne pas reproduire. -->
+        @if (usesRules() && unlinkedPick(); as name) {
+          <ion-item lines="none">
+            <ion-label class="ion-text-wrap">
+              <p class="unlinked-pick">
+                “{{ name }}” has changes not on your account yet: this pair keeps a copy of it,
+                without a link to the library.
+              </p>
+            </ion-label>
+          </ion-item>
+        }
 
         @if (usesRules() && !rulesReady()) {
           <ion-item lines="none">

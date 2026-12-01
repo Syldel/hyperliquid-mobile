@@ -44,7 +44,6 @@ import {
   ModalController,
   ToastController,
 } from '@ionic/angular/standalone';
-import { TradingPair } from '@models/user.interface';
 import { AvailableCapitalService } from '@services/available-capital.service';
 import { describeCapitalGap, type AvailableCapital } from '@utils/available-capital.utils';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
@@ -55,6 +54,8 @@ import {
   ExitBehaviorMeta,
   IExchange,
   IExchangeStrategy,
+  PairDocument,
+  PairProvenance,
   PublicStrategyValidationIssue,
   StrategyMeta,
   StrategyParameter,
@@ -98,6 +99,8 @@ import {
   generateStrategyId,
   StrategyLibraryService,
 } from '../../../strategies/services/strategy-library.service';
+import { StrategyLibrarySyncService } from '../../../strategies/services/strategy-library-sync.service';
+import { linkableProvenance } from '../../domain/pair-provenance.util';
 import {
   exchangeCatalogue,
   judgeableCatalogue,
@@ -129,7 +132,8 @@ interface TradingPairForm {
 
 export interface TradingPairModalResult {
   exchangeKey: string;
-  pair: TradingPair;
+  /** La paire à écrire, provenance comprise quand sa stratégie vient de la bibliothèque. */
+  pair: PairDocument;
 }
 
 @Component({
@@ -170,6 +174,7 @@ export class TradingPairModalComponent implements OnInit {
   private readonly availableCapitalService = inject(AvailableCapitalService);
   private readonly hlMarket = inject(HyperliquidMarketService);
   private readonly library = inject(StrategyLibraryService);
+  private readonly librarySync = inject(StrategyLibrarySyncService);
   private readonly alertCtrl = inject(AlertController);
 
   /** Voir `prefillFromEditedPair` : l'hydratation n'a lieu qu'une fois. */
@@ -181,7 +186,7 @@ export class TradingPairModalComponent implements OnInit {
   // ------------------------------------------------------------------
 
   readonly exchanges = input<{ key: string; value: IExchange }[]>([]);
-  readonly editPair = input<TradingPair | undefined>();
+  readonly editPair = input<PairDocument | undefined>();
   readonly editExchangeKey = input<string | undefined>();
 
   // ------------------------------------------------------------------
@@ -227,6 +232,24 @@ export class TradingPairModalComponent implements OnInit {
    * ouverte ; elle s'enregistre alors avec un bloc vide (`emptyBlock`).
    */
   readonly strategyCopy = signal<StrategyDocument | null>(null);
+
+  /**
+   * Le document de la bibliothèque dont la copie a été tirée, à sa version du compte (étape 5c2) :
+   * posée par `pickRules`, gardée quand le builder édite la copie — la carte dira alors « edited
+   * since » —, retirée à l'enregistrement si une stratégie codée est choisie, qui ne garde rien
+   * des règles du document. `null` : la copie ne vient pas de la bibliothèque, ou n'y est plus liée.
+   */
+  readonly provenance = signal<PairProvenance | null>(null);
+
+  /**
+   * Le nom du document choisi quand il **n'a pas pu** devenir la provenance : des changements
+   * d'ici que le compte n'a pas encore. La paire en garde la copie, sans lien, et la modale le
+   * dit plutôt que de le taire.
+   */
+  readonly unlinkedPick = signal<string | null>(null);
+
+  /** Le passage de synchronisation qui précède un lien est en cours : on n'enregistre pas pendant. */
+  readonly linking = signal(false);
 
   /** Anomalies renvoyées par le bot au dernier enregistrement — il fait autorité. */
   readonly serverIssues = signal<PublicStrategyValidationIssue[]>([]);
@@ -794,6 +817,7 @@ export class TradingPairModalComponent implements OnInit {
     this.strategyCopy.set(
       pair.strategy ? toStrategyDocument(pair.strategy, generateStrategyId()) : null,
     );
+    this.provenance.set(pair.provenance ?? null);
   }
 
   // ------------------------------------------------------------------
@@ -840,6 +864,12 @@ export class TradingPairModalComponent implements OnInit {
    *
    * Quand la paire a des latents ou protections que ce choix remplacerait, une confirmation le dit
    * avant : des SL et TP qui disparaissent ne se découvrent pas après l'enregistrement.
+   *
+   * Depuis 5c2, le choix **lie** la paire au document (`provenance`), à la version que le compte
+   * range. Un passage de synchronisation le précède : un autre appareil a pu changer le document,
+   * et c'est la version du compte, contenu compris, qui devient la copie. Un document dont des
+   * changements d'ici n'ont pas rejoint le compte n'a pas de version à nommer : la paire en prend
+   * la copie sans lien, et la modale le dit (`unlinkedPick`).
    */
   async pickRules(): Promise<void> {
     await this.library.load();
@@ -858,14 +888,31 @@ export class TradingPairModalComponent implements OnInit {
     const { data, role } = await modal.onDidDismiss<string[]>();
     if (role !== 'confirm' || !data?.length) return;
 
-    const document = this.library.getById(data[0]);
-    if (!document) return;
+    this.linking.set(true);
+    try {
+      await this.librarySync.sync();
+    } finally {
+      this.linking.set(false);
+    }
+
+    const entry = this.library.entryOf(data[0]);
+    if (!entry) {
+      await this.toast(
+        'This strategy has left your library meanwhile — the sync log in Strategies says why.',
+        'warning',
+      );
+      return;
+    }
+    const document = entry.document;
 
     if (this.ordersReplacedBy(document.block) && !(await this.confirmReplace(document))) {
       return;
     }
 
+    const provenance = linkableProvenance(entry);
     this.strategyCopy.set(document);
+    this.provenance.set(provenance);
+    this.unlinkedPick.set(provenance ? null : document.name);
     this.serverIssues.set([]);
   }
 
@@ -983,7 +1030,7 @@ export class TradingPairModalComponent implements OnInit {
   // ------------------------------------------------------------------
 
   async submit(): Promise<void> {
-    if (!this.isValid() || this.validating()) return;
+    if (!this.isValid() || this.validating() || this.linking()) return;
 
     const formValue = this.form.getRawValue();
     const strategy = this.buildStrategy(formValue.strategy);
@@ -992,6 +1039,9 @@ export class TradingPairModalComponent implements OnInit {
     // bloc édité ici — comportement de sortie, latents, protections.
     if (!(await this.approvedByBot(strategy))) return;
 
+    // Une stratégie codée n'emporte rien des règles du document : la lier à lui ferait dire « From
+    // “X” v3 » d'une paire qui n'en exécute pas une condition.
+    const provenance = this.usesRules() ? this.provenance() : null;
     const result: TradingPairModalResult = {
       exchangeKey: formValue.exchangeKey,
       pair: {
@@ -1000,6 +1050,7 @@ export class TradingPairModalComponent implements OnInit {
         interval: formValue.interval,
         enabled: formValue.enabled,
         strategy,
+        ...(provenance ? { provenance } : {}),
       },
     };
 

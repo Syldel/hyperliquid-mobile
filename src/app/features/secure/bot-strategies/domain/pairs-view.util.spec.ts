@@ -99,6 +99,16 @@ describe('sendablePair', () => {
       expect(sent).not.toHaveProperty(field);
     }
   });
+
+  // Le compte retire la provenance d'une paire écrite sans elle (étape 5c2). Chaque geste de la
+  // page — un interrupteur, un stop réglé — renvoie la paire entière : sans la provenance, il la
+  // délierait de la bibliothèque sans que personne l'ait demandé.
+  it('keeps the provenance, so that a toggle does not unlink the pair from the library', () => {
+    const provenance = { strategyId: 'st_1', version: 3, name: 'Basic HMA 9X21' };
+    expect(sendablePair({ ...record({ provenance }), enabled: false }).provenance).toEqual(
+      provenance,
+    );
+  });
 });
 
 function withoutRecordFields() {

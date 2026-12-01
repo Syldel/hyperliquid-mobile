@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
-  pairDocumentOf,
+  storablePairOf,
   type ExternalUser,
   type IExchange,
   type PairConflict,
@@ -84,13 +84,17 @@ export function unmigratedPairsOf(
 }
 
 /**
- * La paire telle qu'elle s'envoie : ses champs seuls. Une paire de l'écran est
- * un `PairRecord`, et ses `id`, `exchange` ou `version` envoyés dans le corps
- * seraient refusés par le compte (`UNKNOWN_FIELD`). `pairDocumentOf` ne lit que
- * les champs de la paire, quel que soit l'objet.
+ * La paire telle qu'elle s'envoie : ses champs seuls, **provenance comprise**. Une
+ * paire de l'écran est un `PairRecord`, et ses `id`, `exchange` ou `version`
+ * envoyés dans le corps seraient refusés par le compte (`UNKNOWN_FIELD`).
+ *
+ * `storablePairOf` et non `exchangePairOf` (contrat 0.43.0) : le compte retire
+ * la provenance d'une paire écrite sans elle. Basculer un interrupteur ou régler
+ * un stop avec la vue du bot délierait donc la paire de la bibliothèque, sans
+ * que personne l'ait demandé.
  */
 export function sendablePair(pair: PairDocument): PairDocument {
-  return pairDocumentOf(pair as PairRecord);
+  return storablePairOf(pair);
 }
 
 /**

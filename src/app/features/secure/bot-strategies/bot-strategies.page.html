@@ -138,6 +138,24 @@
               }
             </p>
             }
+            <!-- D'où vient la stratégie (étape 5c2) : le document de la bibliothèque et sa version,
+                 et ce qu'on en sait. Une version plus récente s'applique d'ici, jamais en silence. -->
+            @let provenance = provenanceStatus(pair); @let provenanceText =
+            provenanceLine(provenance); @if (provenanceText) {
+            <p class="provenance">
+              {{ provenanceText }} @if (provenance.kind === 'newer') { ·
+              <button
+                type="button"
+                class="provenance__apply"
+                [disabled]="isPending(pair.id)"
+                (click)="applyLibraryVersion(pair, $event)"
+                [attr.aria-label]="'Apply v' + provenance.version + ' to ' + pair.name"
+              >
+                Apply
+              </button>
+              }
+            </p>
+            }
             <div class="prot-summary">
               @for (row of protectionRows(pair); track $index) { @for (group of
               protGroups(row.entries); track $index) {
@@ -190,6 +208,15 @@
             [attr.aria-label]="'Edit the strategy of ' + pair.name"
           >
             <ion-icon slot="icon-only" name="options-outline" />
+          </ion-item-option>
+          <!-- La copie de la paire devient un document de la bibliothèque, et la paire y est liée
+               (étape 5c2). -->
+          <ion-item-option
+            color="medium"
+            (click)="saveToLibrary(entry.key, pair)"
+            [attr.aria-label]="'Save the strategy of ' + pair.name + ' to the library'"
+          >
+            <ion-icon slot="icon-only" name="library-outline" />
           </ion-item-option>
           <ion-item-option
             color="danger"

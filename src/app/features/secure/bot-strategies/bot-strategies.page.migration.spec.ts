@@ -1,3 +1,4 @@
+import { FakeLibrary } from '@shared/testing/fake-library';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@auth/auth.service';
 import { ModalController } from '@ionic/angular/standalone';
@@ -74,6 +75,7 @@ describe('BotStrategiesPage — a pair in the pre-0.36.0 shape', () => {
 
     TestBed.configureTestingModule({
       providers: [
+        ...new FakeLibrary().providers,
         { provide: PairsApiService, useValue: fake },
         {
           provide: UserService,

@@ -265,6 +265,12 @@ ion-button ion-spinner[slot='end'] {
   margin-inline-start: 0.4em;
 }
 
+// Une alerte dont le message est fait de lignes à lire une à une — ce qu'appliquer une version de la
+// bibliothèque change, côté par côté (étape 5c2). Même raison que pour les toasts d'ordre ci-dessous.
+ion-alert.alert--lines .alert-wrapper .alert-message {
+  white-space: pre-line;
+}
+
 // Les toasts d'un envoi d'ordre (`OrderToastService`) : une ligne par ordre, séparées par un saut de
 // ligne dans le message, qu'Ionic écrase sans `pre-line`.
 .order-toast::part(message) {
