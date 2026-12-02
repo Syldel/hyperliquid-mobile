@@ -85,6 +85,12 @@ Voir [strategy-model.md](strategies/strategy-model.md#la-provenance-telle-que-5c
 écrit. Ils disent quel geste offrir ; la route qui exige un droit le relit en base. Voir
 [strategy-model.md](strategies/strategy-model.md#les-droits-tels-que-5d-les-a-faits).
 
+**Depuis l'étape 5e1 (2026-12-02), `nest-mongo-user` sert la marketplace** : `GET /marketplace`
+(tout compte connecté), `POST /marketplace` (`strategy:publish`) et `DELETE /marketplace/:publishedId`
+(`strategy:unpublish`), sur trading-shared-types 0.45.0. Le compte publie la version qu'il range d'un
+document de la bibliothèque, jamais un contenu envoyé ; l'app n'en a encore aucun écran. Voir
+[strategy-model.md](strategies/strategy-model.md#la-marketplace-telle-que-5e1-la-faite).
+
 C'est **le seul service qui exige une authentification**. Une paire du bot n'existe que
 parce qu'elle a été écrite là.
 
