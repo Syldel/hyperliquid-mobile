@@ -639,8 +639,11 @@ et `forkedFrom` dans `strategy-library.ts` (`trading-shared-types`) ; `marketpla
   requêtes lancées ensemble par `Promise.all` ne se croisaient pas : la course est **provoquée** dans le test, une
   version concurrente insérée juste avant celle du service.
 - ⚠️ **Pour 5e2** : l'app ne connaît pas encore `forkedFrom`. Tant que son modèle et sa synchronisation ne le portent
-  pas, une copie importée réécrite depuis l'app le **perdrait** — le compte le retire d'une écriture sans lui. À
-  traiter avant d'écrire le premier import.
+  pas, une copie importée réécrite depuis l'app le **perd** — le compte le retire d'une écriture sans lui. **Mesuré**
+  le 2026-12-02 sur le compte de développement : une copie rangée avec `forkedFrom` (version 1) arrive dans l'app à la
+  synchronisation sans rien renvoyer ; renommée dans le builder, l'app envoie un `PUT` sans le champ, et le compte la
+  range en version 2 **sans origine**, sans un mot. À traiter avant d'écrire le premier import — y compris pour un build
+  plus ancien de l'app, celui du téléphone, qui ne le portera jamais.
 
 **La synchronisation**, rendue nécessaire par le modèle de session : on construit et on backteste aujourd'hui sans jeton,
 seule l'adresse du wallet étant mémorisée, alors que `nest-mongo-user` exige une authentification.
