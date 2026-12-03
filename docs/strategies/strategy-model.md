@@ -632,18 +632,48 @@ et `forkedFrom` dans `strategy-library.ts` (`trading-shared-types`) ; `marketpla
 - **Dépublier** (`DELETE /marketplace/:publishedId`, droit `strategy:unpublish`, n'importe quelle fiche) marque sans
   effacer, et rejoué rend la même chose. Publier de nouveau réactive la fiche avec une nouvelle version. La suppression
   d'un compte retire ses publications ; les copies importées par d'autres restent les leurs.
-- **`forkedFrom`** (`{ publishedId, version, name, author }`) est accepté dans un document de la bibliothèque, rangé,
-  rendu, et retiré quand une écriture ne le porte plus — comme `description`.
+- **`forkedFrom`** (`{ publishedId, version, name, author }`) est accepté dans un document de la bibliothèque, rangé
+  et rendu. Sur 0.45.0, une écriture qui ne le portait plus le retirait, comme `description` ; 0.46.0 l'a rendu
+  immuable (section suivante).
 - Prouvé dans `test/marketplace.e2e-spec.ts` (23 tests). Seize mutations : quinze attrapées ; celle qui retire
   l'unicité de (`publishedId`, `version`) survit, et c'est attendu — `source_version` l'implique déjà. ⚠️ Deux
   requêtes lancées ensemble par `Promise.all` ne se croisaient pas : la course est **provoquée** dans le test, une
   version concurrente insérée juste avant celle du service.
-- ⚠️ **Pour 5e2** : l'app ne connaît pas encore `forkedFrom`. Tant que son modèle et sa synchronisation ne le portent
-  pas, une copie importée réécrite depuis l'app le **perd** — le compte le retire d'une écriture sans lui. **Mesuré**
-  le 2026-12-02 sur le compte de développement : une copie rangée avec `forkedFrom` (version 1) arrive dans l'app à la
-  synchronisation sans rien renvoyer ; renommée dans le builder, l'app envoie un `PUT` sans le champ, et le compte la
-  range en version 2 **sans origine**, sans un mot. À traiter avant d'écrire le premier import — y compris pour un build
-  plus ancien de l'app, celui du téléphone, qui ne le portera jamais.
+- **La perte de l'origine, mesurée sur 0.45.0** : l'app ne connaît pas encore `forkedFrom`. Le 2026-12-02, sur le
+  compte de développement, une copie rangée avec `forkedFrom` (version 1) arrive dans l'app à la synchronisation sans
+  rien renvoyer ; renommée dans le builder, l'app envoie un `PUT` sans le champ, et le compte la range en version 2
+  **sans origine**, sans un mot. Un build plus ancien de l'app, celui du téléphone, ne le portera jamais : la
+  correction ne pouvait être que du côté du compte. C'est ce qu'a fait 0.46.0.
+
+#### L'origine d'une copie, immuable depuis 0.46.0
+
+Décidé et fait le 2026-12-02, après la mesure ci-dessus. Le code : `checkForkedFromChange` dans `strategy-library.ts`
+(`trading-shared-types`) ; `StrategiesService.replace` dans `nest-mongo-user`.
+
+- **Rangée à la création, jamais touchée ensuite.** Un remplacement qui omet `forkedFrom` garde celui du compte ; qui
+  envoie le même (l'ordre des clés n'importe pas) est accepté ; qui le change, ou l'ajoute à un document rangé sans
+  origine, rend `400 INVALID_STRATEGY_DOCUMENT` avec `FORKED_FROM_IMMUTABLE`, dont le message nomme l'origine rangée.
+  Une version dépassée rend d'abord `409` : la relecture rend l'origine.
+- **Immuable plutôt que « absent veut dire inchangé »**, parce que c'est un fait — la version publiée dont la copie
+  est issue —, pas une préférence de l'utilisateur. Le modèle est celui des champs `IMMUTABLE` des API Google
+  (AIP-203 : accepté s'il est égal, refusé s'il change) ; AIP-134 décrit le piège exact rencontré, un `PUT` où
+  ajouter un champ devient incompatible pour un client plus ancien ; RFC 9110 §9.3.4 permet au serveur de ne pas
+  ranger tel quel ce qu'il reçoit. Lus en brut le 2026-12-02.
+- **Atomique** : la condition sur l'origine fait partie de la seule écriture Mongo, champ par champ, comme la
+  version. Dix tests e2e dans `test/marketplace.e2e-spec.ts` ; neuf mutations du chemin d'écriture, huit attrapées.
+  Celle qui retire `delete fields.forkedFrom` survit, équivalente — la condition garantit déjà l'égalité —, et la
+  ligne est gardée pour que l'écriture ne dépende pas de cette condition pour ne pas toucher l'origine.
+- **Le double de l'app** (`src/app/shared/testing/fake-strategy-library-api.ts`) suit la même règle, avec sa propre
+  spec : sept tests, quatre mutations attrapées. Il ne rangeait pas l'origine du tout depuis 0.45.0, sans conséquence
+  tant que l'app l'ignorait.
+- **La règle pour un prochain champ optionnel du document** : un fait sur le document est immuable, comme
+  `forkedFrom` ; une préférence éditable suit la sémantique de la RFC 7396 — absent veut dire inchangé, `null`
+  retire — plutôt que le remplacement entier, qui efface tout champ qu'un build plus ancien de l'app ignore.
+  ⚠️ `description` reste en remplacement entier, décidé à 5b : un build qui ignorerait le champ l'effacerait. Non
+  vérifié build par build.
+- ⚠️ **Pour 5e2** : l'origine ne se pose qu'à la **création**. L'import doit l'envoyer dans le premier `PUT` (version
+  attendue 0), et une copie importée hors connexion doit la garder localement jusqu'à ce premier envoi, y compris par
+  le chemin où la bibliothèque locale rejoint le compte : perdue là, elle ne peut plus être ajoutée.
 
 **La synchronisation**, rendue nécessaire par le modèle de session : on construit et on backteste aujourd'hui sans jeton,
 seule l'adresse du wallet étant mémorisée, alors que `nest-mongo-user` exige une authentification.
@@ -884,7 +914,8 @@ l'app et `nest-mongo-user` sont épinglés sur trading-shared-types **0.44.0** (
 | 5c2 — la provenance           | **fait** (2026-12-01) — `PairProvenance` dans le contrat 0.43.0, `exchangePairOf` pour le bot et `storablePairOf` pour l'app ; `nest-mongo-user` la range, la retire d'une paire écrite sans elle, ne la passe jamais au bot ; l'app la pose au choix d'un document (après un passage de synchronisation), la garde à l'édition, la retire pour une stratégie codée, la montre sur la carte, applique une version plus récente (« Apply », avec le verdict du bot) et range la copie d'une paire (« Save to library »). Vérifié dans le navigateur sur une paire désactivée du compte de développement. ⚠️ Pas d'empreinte : une paire éditée avant une version plus récente ne se distingue pas                                   |
 | 5d — les droits               | **fait** (2026-12-01) — `User.roles` en `select: false`, la table rôle → droits dans le code, `@RequirePermission` relu en base à chaque requête, `permissions` dans `/auth/me` (`AccountProfile`, contrat 0.44.0), `set:roles` ; `hasPermission` dans l'app, sans appelant avant 5e                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 5e1 — la marketplace, serveur | **fait** (2026-12-02) — contrat 0.45.0 (`PublishedStrategy`, `MarketplacePublish`, `forkedFrom`), collection `published_strategies`, `GET`/`POST`/`DELETE /marketplace`, le compte publie ce qu'il range, auteur relu en base, rejeu idempotent, course départagée par index                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| 5e2 — la marketplace, app     | à faire — publier, l'onglet Marketplace, importer avec `forkedFrom`, un service de profil partagé                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 5e1b — l'origine immuable     | **fait** (2026-12-02), à taguer — contrat 0.46.0 (`checkForkedFromChange`) : `forkedFrom` posé à la création, gardé par une écriture qui l'omet, refusé s'il change ; le double de l'app suit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 5e2 — la marketplace, app     | à faire — publier, l'onglet Marketplace, importer avec `forkedFrom` dès le premier `PUT`, un service de profil partagé                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 6                             | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et

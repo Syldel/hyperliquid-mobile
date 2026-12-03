@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  checkForkedFromChange,
   checkStrategyLibraryExpectedVersion,
   checkStrategyLibraryWrite,
   MAX_STRATEGY_LIBRARY_DOCUMENTS,
@@ -29,6 +30,10 @@ import type { StrategyLibraryApiService } from '@services/strategy-library-api.s
  * - un remplacement n'aboutit qu'à la version rangée, trace comprise — il la
  *   fait alors revivre —, retire une description absente du corps, incrémente
  *   la version et date `storedAt` ;
+ * - l'origine d'une copie (`forkedFrom`) est rangée à la création et jamais
+ *   touchée ensuite (contrat 0.46.0) : un remplacement qui l'omet la garde, un
+ *   remplacement qui la change ou l'ajoute rend `400 FORKED_FROM_IMMUTABLE`
+ *   par `checkForkedFromChange` — et une version dépassée rend d'abord `409` ;
  * - une suppression marque un document **vivant** à la version attendue
  *   (contenu gardé, version + 1) ; une trace supprimée à sa version est rendue
  *   telle quelle ; le reste rend `409` avec `current`, `null` si le compte n'a
@@ -71,11 +76,27 @@ export class FakeStrategyLibraryApi implements Pick<
     this.failures.push({ error, method });
   }
 
-  /** Ce qu'un autre appareil fait : une écriture acceptée par le compte, sans passer par l'écran. */
+  /**
+   * Ce qu'un autre appareil fait : une écriture acceptée par le compte, sans passer par l'écran.
+   * Une origine que le compte refuserait fait échouer le test qui l'écrit, au lieu d'être rangée.
+   */
   writeElsewhere(document: StrategyLibraryDocument): StrategyLibraryRecord {
     const index = this.records.findIndex((record) => record.id === document.id);
-    const version = index === -1 ? 1 : this.records[index].version + 1;
-    const written = this.stamp(document, version, null);
+    const stored = index === -1 ? null : this.records[index];
+    if (stored !== null) {
+      const issues = checkForkedFromChange(stored.forkedFrom, document.forkedFrom);
+      if (issues.length > 0) {
+        throw new Error(
+          `FakeStrategyLibraryApi: the account would refuse this write. ${issues[0].message}`,
+        );
+      }
+    }
+    const version = stored === null ? 1 : stored.version + 1;
+    const written = this.stamp(
+      { ...document, forkedFrom: stored?.forkedFrom ?? document.forkedFrom },
+      version,
+      null,
+    );
     if (index === -1) this.records.push(written);
     else this.records[index] = written;
     return structuredClone(written);
@@ -125,11 +146,18 @@ export class FakeStrategyLibraryApi implements Pick<
         return of(structuredClone(created));
       }
 
-      // Filtré sur la version seule, trace comprise : écrire à la version d'une trace la fait revivre.
+      // Filtré sur la version, trace comprise : écrire à la version d'une trace la fait revivre.
       if (current === null || current.version !== expectedVersion) {
         return refusal(staleStrategyVersion(current), 409);
       }
-      const replaced = this.stamp(document, current.version + 1, null);
+      // À la bonne version, l'origine envoyée doit être celle rangée ; absente, la rangée reste.
+      const originIssues = checkForkedFromChange(current.forkedFrom, document.forkedFrom);
+      if (originIssues.length > 0) return refusal(invalidStrategyDocument(originIssues), 400);
+      const replaced = this.stamp(
+        { ...document, forkedFrom: current.forkedFrom },
+        current.version + 1,
+        null,
+      );
       this.records[this.records.findIndex((record) => record.id === document.id)] = replaced;
       return of(structuredClone(replaced));
     });
@@ -178,7 +206,10 @@ export class FakeStrategyLibraryApi implements Pick<
     return new Date((this.clock += 1000)).toISOString();
   }
 
-  /** `toStrategyRecord` du serveur : `description` n'apparaît que si elle a été écrite. */
+  /**
+   * `toStrategyRecord` du serveur : `description` et `forkedFrom` n'apparaissent que s'ils ont été
+   * écrits, l'origine recopiée champ par champ.
+   */
   private stamp(
     document: StrategyLibraryDocument,
     version: number,
@@ -196,6 +227,10 @@ export class FakeStrategyLibraryApi implements Pick<
       deletedAt,
     };
     if (document.description !== undefined) record.description = document.description;
+    if (document.forkedFrom !== undefined) {
+      const { publishedId, version: originVersion, name, author } = document.forkedFrom;
+      record.forkedFrom = { publishedId, version: originVersion, name, author };
+    }
     return record;
   }
 }
