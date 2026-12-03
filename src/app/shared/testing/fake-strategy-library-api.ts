@@ -4,6 +4,7 @@ import {
   checkStrategyLibraryExpectedVersion,
   checkStrategyLibraryWrite,
   MAX_STRATEGY_LIBRARY_DOCUMENTS,
+  type StrategyForkOrigin,
   type StrategyLibraryConflict,
   type StrategyLibraryDocument,
   type StrategyLibraryFull,
@@ -30,10 +31,12 @@ import type { StrategyLibraryApiService } from '@services/strategy-library-api.s
  * - un remplacement n'aboutit qu'à la version rangée, trace comprise — il la
  *   fait alors revivre —, retire une description absente du corps, incrémente
  *   la version et date `storedAt` ;
- * - l'origine d'une copie (`forkedFrom`) est rangée à la création et jamais
- *   touchée ensuite (contrat 0.46.0) : un remplacement qui l'omet la garde, un
- *   remplacement qui la change ou l'ajoute rend `400 FORKED_FROM_IMMUTABLE`
- *   par `checkForkedFromChange` — et une version dépassée rend d'abord `409` ;
+ * - l'origine d'une copie (`forkedFrom`) n'est écrite que par le compte, à
+ *   l'import (contrat 0.47.0) : une création qui en porte une est refusée par
+ *   `checkStrategyLibraryWrite`, un remplacement qui l'omet la garde, un
+ *   remplacement qui la change ou l'ajoute rend `400 FORKED_FROM_SET_BY_ACCOUNT`
+ *   par `checkForkedFromChange` — et une version dépassée rend d'abord `409`.
+ *   Une copie importée arrive par `importElsewhere`, comme l'import la range ;
  * - une suppression marque un document **vivant** à la version attendue
  *   (contenu gardé, version + 1) ; une trace supprimée à sa version est rendue
  *   telle quelle ; le reste rend `409` avec `current`, `null` si le compte n'a
@@ -78,18 +81,22 @@ export class FakeStrategyLibraryApi implements Pick<
 
   /**
    * Ce qu'un autre appareil fait : une écriture acceptée par le compte, sans passer par l'écran.
-   * Une origine que le compte refuserait fait échouer le test qui l'écrit, au lieu d'être rangée.
+   * Une origine que le compte refuserait fait échouer le test qui l'écrit, au lieu d'être rangée :
+   * une copie de la marketplace naît de `importElsewhere`, jamais d'une écriture.
    */
   writeElsewhere(document: StrategyLibraryDocument): StrategyLibraryRecord {
     const index = this.records.findIndex((record) => record.id === document.id);
     const stored = index === -1 ? null : this.records[index];
-    if (stored !== null) {
-      const issues = checkForkedFromChange(stored.forkedFrom, document.forkedFrom);
-      if (issues.length > 0) {
-        throw new Error(
-          `FakeStrategyLibraryApi: the account would refuse this write. ${issues[0].message}`,
-        );
-      }
+    const issues =
+      stored === null
+        ? document.forkedFrom === undefined
+          ? []
+          : [{ message: 'A new document cannot carry an origin: use importElsewhere.' }]
+        : checkForkedFromChange(stored.forkedFrom, document.forkedFrom);
+    if (issues.length > 0) {
+      throw new Error(
+        `FakeStrategyLibraryApi: the account would refuse this write. ${issues[0].message}`,
+      );
     }
     const version = stored === null ? 1 : stored.version + 1;
     const written = this.stamp(
@@ -100,6 +107,23 @@ export class FakeStrategyLibraryApi implements Pick<
     if (index === -1) this.records.push(written);
     else this.records[index] = written;
     return structuredClone(written);
+  }
+
+  /**
+   * Une copie importée de la marketplace (`POST /marketplace/:publishedId/import`), sur cet
+   * appareil ou un autre : le compte la range en version 1, avec l'origine qu'il a posée.
+   */
+  importElsewhere(
+    document: StrategyLibraryDocument & { forkedFrom: StrategyForkOrigin },
+  ): StrategyLibraryRecord {
+    if (this.records.some((record) => record.id === document.id)) {
+      throw new Error(
+        `FakeStrategyLibraryApi: the account already holds "${document.id}", it would refuse this import.`,
+      );
+    }
+    const imported = this.stamp(document, 1, null);
+    this.records.push(imported);
+    return structuredClone(imported);
   }
 
   /** Une suppression faite sur un autre appareil : la trace, contenu gardé. */

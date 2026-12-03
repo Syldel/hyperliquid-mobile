@@ -90,6 +90,10 @@ Voir [strategy-model.md](strategies/strategy-model.md#la-provenance-telle-que-5c
 (`strategy:unpublish`), sur trading-shared-types 0.45.0. Le compte publie la version qu'il range d'un
 document de la bibliothèque, jamais un contenu envoyé ; l'app n'en a encore aucun écran. Voir
 [strategy-model.md](strategies/strategy-model.md#la-marketplace-telle-que-5e1-la-faite).
+Depuis 0.47.0 (2026-12-03), **importer est aussi une route du compte**,
+`POST /marketplace/:publishedId/import` : le compte copie la version publiée dans la
+bibliothèque de l'importateur et pose lui-même l'origine (`forkedFrom`), qu'aucun `PUT` ne pose
+jamais. Voir [strategy-model.md](strategies/strategy-model.md#limport-par-le-compte-depuis-0470).
 
 C'est **le seul service qui exige une authentification**. Une paire du bot n'existe que
 parce qu'elle a été écrite là.

@@ -9,9 +9,9 @@ import { FakeStrategyLibraryApi } from './fake-strategy-library-api';
 
 /**
  * Le double de la bibliothèque, éprouvé contre ce que `nest-mongo-user` fait de
- * l'origine d'une copie (contrat 0.46.0, `test/marketplace.e2e-spec.ts` là-bas) :
- * un double qui la perdrait ou la laisserait changer ferait passer en test une
- * app que le compte refuse.
+ * l'origine d'une copie (contrats 0.46.0 et 0.47.0, `test/marketplace.e2e-spec.ts`
+ * là-bas) : un double qui la perdrait, la laisserait poser ou changer ferait passer
+ * en test une app que le compte refuse.
  */
 describe('FakeStrategyLibraryApi', () => {
   const forkedFrom: StrategyForkOrigin = {
@@ -51,18 +51,33 @@ describe('FakeStrategyLibraryApi', () => {
     throw new Error('The fake accepted a write the account refuses.');
   }
 
+  /** Une copie importée : le compte l'a rangée en version 1, avec son origine. */
   async function copyStored(): Promise<FakeStrategyLibraryApi> {
     const api = new FakeStrategyLibraryApi();
-    await write(api, documentOf({ forkedFrom }), 0);
+    api.importElsewhere({ ...documentOf(), forkedFrom });
     return api;
   }
 
-  it('records the origin of a copy, field by field', async () => {
+  it('serves an imported copy with its origin, field by field', async () => {
+    const api = await copyStored();
+
+    const [listed] = await firstValueFrom(api.list());
+
+    expect(listed).toMatchObject({ version: 1, forkedFrom });
+  });
+
+  // Une copie de la marketplace naît de l'import, où le compte pose l'origine (0.47.0).
+  it('refuses an origin in a new document with the 400 of the account, and stores nothing', async () => {
     const api = new FakeStrategyLibraryApi();
 
-    const created = await write(api, documentOf({ forkedFrom }), 0);
+    const refused = await refusalOf(api, documentOf({ forkedFrom }), 0);
 
-    expect(created.forkedFrom).toEqual(forkedFrom);
+    expect(refused.status).toBe(400);
+    expect(refused.error).toMatchObject({
+      code: 'INVALID_STRATEGY_DOCUMENT',
+      issues: [{ code: 'FORKED_FROM_SET_BY_ACCOUNT', field: 'document.forkedFrom' }],
+    });
+    expect(api.find('st_fake-origin')).toBeNull();
   });
 
   it('keeps the origin when a replace omits it', async () => {
@@ -85,7 +100,7 @@ describe('FakeStrategyLibraryApi', () => {
     expect(refused.status).toBe(400);
     expect(refused.error).toMatchObject({
       code: 'INVALID_STRATEGY_DOCUMENT',
-      issues: [{ code: 'FORKED_FROM_IMMUTABLE', field: 'document.forkedFrom' }],
+      issues: [{ code: 'FORKED_FROM_SET_BY_ACCOUNT', field: 'document.forkedFrom' }],
     });
     expect(api.find('st_fake-origin')).toMatchObject({ version: 1, name: 'Basic HMA 9X21' });
   });
@@ -124,6 +139,20 @@ describe('FakeStrategyLibraryApi', () => {
       version: 2,
       forkedFrom,
     });
+  });
+
+  it('fails a test that makes another device create a copy by a write', () => {
+    const api = new FakeStrategyLibraryApi();
+
+    expect(() => api.writeElsewhere(documentOf({ forkedFrom }))).toThrow(/would refuse this write/);
+  });
+
+  it('fails a test that imports under an id the account already holds', async () => {
+    const api = await copyStored();
+
+    expect(() => api.importElsewhere({ ...documentOf(), forkedFrom })).toThrow(
+      /would refuse this import/,
+    );
   });
 
   it('fails a test that makes another device change the origin', async () => {

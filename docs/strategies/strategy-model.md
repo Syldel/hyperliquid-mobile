@@ -650,6 +650,9 @@ et `forkedFrom` dans `strategy-library.ts` (`trading-shared-types`) ; `marketpla
 Décidé et fait le 2026-12-02, après la mesure ci-dessus. Le code : `checkForkedFromChange` dans `strategy-library.ts`
 (`trading-shared-types`) ; `StrategiesService.replace` dans `nest-mongo-user`.
 
+**Précisé par 0.47.0** (section suivante) : l'origine n'est plus dite « immuable » mais **écrite par le compte seul**, et
+le refus s'appelle désormais `FORKED_FROM_SET_BY_ACCOUNT`. Les règles d'un remplacement ci-dessous ne changent pas.
+
 - **Rangée à la création, jamais touchée ensuite.** Un remplacement qui omet `forkedFrom` garde celui du compte ; qui
   envoie le même (l'ordre des clés n'importe pas) est accepté ; qui le change, ou l'ajoute à un document rangé sans
   origine, rend `400 INVALID_STRATEGY_DOCUMENT` avec `FORKED_FROM_IMMUTABLE`, dont le message nomme l'origine rangée.
@@ -671,19 +674,10 @@ Décidé et fait le 2026-12-02, après la mesure ci-dessus. Le code : `checkFork
   retire — plutôt que le remplacement entier, qui efface tout champ qu'un build plus ancien de l'app ignore.
   ⚠️ `description` reste en remplacement entier, décidé à 5b : un build qui ignorerait le champ l'effacerait. Non
   vérifié build par build.
-- ⚠️ **Pour 5e2** : l'origine ne se pose qu'à la **création**. L'import doit l'envoyer dans le premier `PUT` (version
-  attendue 0), et une copie importée hors connexion doit la garder localement jusqu'à ce premier envoi, y compris par
-  le chemin où la bibliothèque locale rejoint le compte : perdue là, elle ne peut plus être ajoutée.
-- ⚠️ **Le compte ne vérifie pas que l'origine existe** : à la création, il contrôle la forme de `forkedFrom`
-  (`pub_` suivi d'un UUID, version, nom, auteur), jamais qu'elle nomme une version publiée, ni que le nom et l'auteur
-  sont les siens. Constaté le 2026-12-03 : une copie rangée avec l'identifiant d'une fiche dépubliée est acceptée. Sans
-  conséquence aujourd'hui — l'origine n'étiquette que la copie de son propriétaire, et un import par l'app la prend de
-  `GET /marketplace` —, mais un JSON importé à la main peut en porter une fausse. À trancher avant que quoi que ce
-  soit (« version N disponible », attribution) ne s'appuie dessus.
-- ⚠️ **Pour 5e2, les dérivés d'une copie** : une copie de conflit (`yieldToAccount`) est créée aujourd'hui **sans**
-  origine, puisque l'app ne la porte pas — mesuré le 2026-12-03. Quand le document de l'app portera `forkedFrom`, le
-  `...entry.document` de `yieldToAccount` la recopiera dans la copie de conflit, ce qui paraît juste (le contenu vient
-  bien de cette version publiée) ; « Duplicate » et « Copy as JSON » demandent la même décision.
+- **Trois points ouverts ici le 2026-12-03, tranchés par 0.47.0** (section suivante) : le compte ne vérifiait pas que
+  l'origine existe — constaté : une copie portant l'identifiant d'une fiche dépubliée était acceptée ; un import
+  devait l'envoyer dans son premier `PUT`, au risque de la perdre hors connexion ; et rien ne disait si une copie
+  dérivée (conflit, Duplicate, JSON) la porte.
 
 **Vérifié en direct le 2026-12-03**, sur le compte de développement, après le tag 0.46.0 et le redémarrage des trois
 services : une copie créée avec son origine par l'API arrive dans l'app ; **renommée dans le builder**, l'app envoie un
@@ -695,6 +689,87 @@ rend `400` sans rien écrire (la trace n'est pas ranimée) ; une version dépass
 même origine aux clés réordonnées passe, et l'app reprend la version sans entrée au journal ; supprimée depuis l'app,
 la trace garde l'origine, une résurrection avec une autre origine est refusée, sans elle la ranime avec la sienne, et
 l'app la voit revenir. Aucune boucle d'envoi, aucun faux conflit ; la console ne montre que les refus provoqués.
+
+#### L'import par le compte, depuis 0.47.0
+
+Décidé le 2026-12-03, en revenant sur 5e1 — où l'app créait la copie et déclarait son origine —, et fait le même jour.
+Le code : `MarketplaceImport`, `checkMarketplaceImport` et `StalePublishedVersion` dans `strategy-marketplace.ts`, le
+refus d'une origine à la création dans `checkStrategyLibraryWrite` (`trading-shared-types`) ;
+`MarketplaceService.importCopy` et `StrategiesService.insertImported` dans `nest-mongo-user`.
+
+- **Importer, c'est le compte qui copie** : `POST /marketplace/:publishedId/import` avec `{ id, version }`. Le compte
+  range dans la bibliothèque de l'importateur une copie de la version publiée — nom, description, bloc, forme —, en
+  version 1, et pose lui-même `forkedFrom`, nom et auteur compris, lus dans sa fiche. Il publiait ce qu'il range ; il
+  importe ce qu'il publie. Aucun droit n'est exigé : tout compte connecté lit la marketplace.
+- **L'`id` vient de l'app et sert de clé d'idempotence** : la même requête renvoyée après une coupure rend `200` et la
+  copie déjà faite, modifiée depuis comprise. Ce cas est jugé **en premier**, pour qu'une requête rejouée reçoive la
+  même réponse même si la fiche a bougé entre-temps. L'`id` pris par autre chose — un autre document, une copie d'une
+  autre fiche ou d'une autre version, une trace — rend `409 STALE_VERSION` avec un message propre à l'import.
+- **Seulement la dernière version d'une fiche publiée**, celle que l'app montre : sinon `409 STALE_PUBLISHED_VERSION`
+  avec la fiche telle que la marketplace la montre maintenant. Une fiche dépubliée ou inconnue rend `404`. La limite de
+  500 documents s'applique.
+- **`PUT` ne pose plus jamais d'origine** : une création qui en porte une — même vraie — rend
+  `400 FORKED_FROM_SET_BY_ACCOUNT`. Un remplacement suit les règles de 0.46.0. Une copie publiée hors du contrat de la
+  bibliothèque, qui ne peut venir que d'une écriture à la main en base, fait échouer l'import en `500` sans rien
+  ranger.
+- **Pourquoi** : l'origine est la **base** de la copie, la version publiée dont son contenu part. C'est elle qui
+  permettra de dire qu'une version plus récente existe, et si la copie a été modifiée depuis ; une base fausse ferait
+  conclure « pas modifiée » à tort, et une mise à jour écraserait des modifications. L'auteur est secondaire — le nom et
+  l'auteur restent dans `forkedFrom` comme un instantané lisible, gardé si la fiche disparaît (décidé avec
+  l'utilisateur le 2026-12-03). Avec l'import fait par le compte, la version 1 d'une copie est garantie identique à la
+  version publiée qu'elle cite.
+- **Les standards, lus en brut le 2026-12-03** : GitHub — `POST /repos/{owner}/{repo}/forks` est le seul chemin vers
+  un fork ; ni la création ni la modification d'un dépôt n'acceptent de `parent`, présent dans les réponses seulement.
+  AIP-203 `OUTPUT_ONLY` — un champ fourni par le serveur, sans effet en entrée. **Écart assumé** : AIP-203 demande
+  d'ignorer sans erreur ; ici, renvoyer l'origine telle quelle passe toujours, mais la changer ou l'inventer est
+  refusé, parce qu'un client qui le fait a un défaut à montrer.
+- **L'import de la marketplace se fait en ligne** — on ne lit pas la marketplace sans jeton. **L'import JSON reste
+  local**, sans compte, et crée un document sans origine.
+- **Une copie dérivée part sans origine**, puisque toute création par `PUT` en est privée ; l'app devra la retirer
+  elle-même, testée, quand son modèle la portera :
+
+  | chemin                                                                | origine                   | ce qui est dit                       |
+  | --------------------------------------------------------------------- | ------------------------- | ------------------------------------ |
+  | copie de conflit (`yieldToAccount`)                                   | non, l'original la garde  | le journal dit déjà « kept as copy » |
+  | Duplicate                                                             | non                       | un nouveau document de l'utilisateur |
+  | Copy as JSON                                                          | **oui**, pour information | —                                    |
+  | import JSON                                                           | non                       | le rapport d'import le dit           |
+  | renvoi d'un document absent du compte, jonction avec un autre service | non                       | le journal le dit                    |
+
+- Prouvé par 16 tests de plus dans `trading-shared-types` (713), 7 tests unitaires et 32 tests e2e sur l'import et
+  l'origine dans `nest-mongo-user`, 21 de plus qu'avant (54 dans `test/marketplace.e2e-spec.ts`, 159 en tout) ; **treize
+  mutations du chemin d'import, toutes attrapées**, chacune par le test qui nomme la règle. Le double de l'app
+  (`fake-strategy-library-api.ts`) refuse une origine à la création et range une copie par `importElsewhere` ; trois
+  mutations, attrapées. `verify` de l'app : 2286 tests.
+- ⚠️ **Pas encore vérifié en direct** : à faire après le tag 0.47.0 et le redémarrage du compte.
+
+**Mettre à jour une copie sur une version publiée plus récente** — conçu le 2026-12-03, pour après 5e2 (le « version N
+disponible » reporté en 5e1). Sur le modèle de `merge-upstream` de GitHub (lu en brut : `fast-forward`, `none`, `409`
+en cas de conflit) :
+
+- l'app voit la base (`forkedFrom.version`), la dernière version publiée et le contenu de la base, figé ;
+- **le compte applique la mise à jour** en une seule écriture qui remplace le contenu **et** fait avancer la base,
+  protégée par la version attendue. C'est le seul autre chemin, avec l'import, qui écrit l'origine ;
+- **champ par champ** : un nom ou une description changés par l'utilisateur sont gardés ; **le bloc d'un seul
+  tenant**, jamais fusionné à l'intérieur — une fusion d'arbres de règles produirait une stratégie que personne n'a
+  écrite ni éprouvée ;
+
+  | logique de la copie | logique de l'auteur | résultat                                        |
+  | ------------------- | ------------------- | ----------------------------------------------- |
+  | inchangée           | inchangée           | rien à faire (au plus le nom ou la description) |
+  | inchangée           | changée             | mise à jour (fast-forward)                      |
+  | changée             | inchangée           | la logique de la copie reste, la base avance    |
+  | changée             | changée             | conflit, que l'utilisateur tranche              |
+
+- **un conflit n'est jamais forcé en silence** : prendre la version de l'auteur garde d'abord celle de l'utilisateur
+  en copie séparée — la bibliothèque n'a pas d'historique, un écrasement serait irréversible — ; garder la sienne fait
+  avancer la base sans toucher au contenu ; « plus tard » ne change rien ;
+- **jamais automatique**, et rien ne change côté bot : une paire garde sa copie de la stratégie jusqu'à « Apply » (5c2).
+  Backtester les deux versions avant de choisir.
+- ⚠️ Après une mise à jour, la version importée au départ n'est plus visible sur la copie : une ligne du journal du
+  compte et une entrée du journal de l'app la gardent, sans champ de plus.
+- ⚠️ Un auteur supprimé emporte ses publications, donc la base : l'app devra dire « comparaison impossible », pas
+  deviner.
 
 **La synchronisation**, rendue nécessaire par le modèle de session : on construit et on backteste aujourd'hui sans jeton,
 seule l'adresse du wallet étant mémorisée, alors que `nest-mongo-user` exige une authentification.
@@ -936,7 +1011,8 @@ l'app et `nest-mongo-user` sont épinglés sur trading-shared-types **0.44.0** (
 | 5d — les droits               | **fait** (2026-12-01) — `User.roles` en `select: false`, la table rôle → droits dans le code, `@RequirePermission` relu en base à chaque requête, `permissions` dans `/auth/me` (`AccountProfile`, contrat 0.44.0), `set:roles` ; `hasPermission` dans l'app, sans appelant avant 5e                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 5e1 — la marketplace, serveur | **fait** (2026-12-02) — contrat 0.45.0 (`PublishedStrategy`, `MarketplacePublish`, `forkedFrom`), collection `published_strategies`, `GET`/`POST`/`DELETE /marketplace`, le compte publie ce qu'il range, auteur relu en base, rejeu idempotent, course départagée par index                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 5e1b — l'origine immuable     | **fait** (2026-12-02), tagué, vérifié en direct le 2026-12-03 — contrat 0.46.0 (`checkForkedFromChange`) : `forkedFrom` posé à la création, gardé par une écriture qui l'omet, refusé s'il change ; le double de l'app suit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| 5e2 — la marketplace, app     | à faire — publier, l'onglet Marketplace, importer avec `forkedFrom` dès le premier `PUT`, un service de profil partagé                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 5e1c — l'import par le compte | **fait** (2026-12-03), à taguer — contrat 0.47.0 : `POST /marketplace/:publishedId/import`, le compte copie et pose l'origine, `PUT` n'en pose jamais ; le double de l'app suit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 5e2 — la marketplace, app     | à faire — publier, l'onglet Marketplace, importer par `POST /marketplace/:publishedId/import`, l'origine portée en lecture seule et retirée des copies dérivées, un service de profil partagé                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | 6                             | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et
