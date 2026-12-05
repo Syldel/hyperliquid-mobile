@@ -629,6 +629,11 @@ et `forkedFrom` dans `strategy-library.ts` (`trading-shared-types`) ; `marketpla
   créer une seconde. Deux publications simultanées : l'index unique `source_version` les départage — la même version
   rend la concurrente, une autre donne `409 PUBLISH_CONFLICT`. Aucune transaction : une publication est une
   insertion.
+  ⚠️ **Un rejeu ignore la description qu'il porte** — lu dans `MarketplaceService.replayOf` le 2026-12-05, pas mesuré
+  en direct : la même version du document publiée de nouveau avec une **autre** description rend `200` et la fiche
+  avec l'**ancienne**, sans rien dire. Aucun test e2e ne couvre ce cas. La description publiée est aussi distincte
+  de celle du document (le corps la porte, le document peut ne pas en avoir) : deux sources pour un même texte. À
+  trancher avant l'écran de publication (5e2).
 - **Dépublier** (`DELETE /marketplace/:publishedId`, droit `strategy:unpublish`, n'importe quelle fiche) marque sans
   effacer, et rejoué rend la même chose. Publier de nouveau réactive la fiche avec une nouvelle version. La suppression
   d'un compte retire ses publications ; les copies importées par d'autres restent les leurs.
@@ -672,8 +677,12 @@ le refus s'appelle désormais `FORKED_FROM_SET_BY_ACCOUNT`. Les règles d'un rem
 - **La règle pour un prochain champ optionnel du document** : un fait sur le document est immuable, comme
   `forkedFrom` ; une préférence éditable suit la sémantique de la RFC 7396 — absent veut dire inchangé, `null`
   retire — plutôt que le remplacement entier, qui efface tout champ qu'un build plus ancien de l'app ignore.
-  ⚠️ `description` reste en remplacement entier, décidé à 5b : un build qui ignorerait le champ l'effacerait. Non
-  vérifié build par build.
+  `description` reste en remplacement entier, décidé à 5b, **sans risque de perte** — vérifié dans l'historique le
+  2026-12-05 : le champ est dans le modèle de l'app depuis sa création (`ed8f19c`, 2026-09-08) et la synchronisation
+  n'existe que depuis le 2026-12-01 (`58a7a7c`), donc aucun build qui écrit sur le compte ne l'ignore ; la lecture
+  (`documentOfRecord`) et l'écriture (le document local, que le builder étale) le gardent, et un renommage dans le
+  builder l'a gardé en direct le 2026-12-03. Ce qui reste vrai : l'app n'a **aucun écran pour la lire ni l'éditer** —
+  elle ne vient que d'un import JSON ou d'une paire du bot (`toStrategyDocument`).
 - **Trois points ouverts ici le 2026-12-03, tranchés par 0.47.0** (section suivante) : le compte ne vérifiait pas que
   l'origine existe — constaté : une copie portant l'identifiant d'une fiche dépubliée était acceptée ; un import
   devait l'envoyer dans son premier `PUT`, au risque de la perdre hors connexion ; et rien ne disait si une copie
