@@ -184,6 +184,28 @@ sur une paire du bot en fait un paragraphe à lire. Même cran que le `p` ci-des
 Même piège de spécificité : Ionic écrit `.alert-message.sc-ion-alert-md`, et
 `ion-alert .alert-wrapper .alert-message` le bat.
 
+**Un quatrième, l'`ion-note` sans `color`** (2026-12-05). Ionic la peint depuis `--color`, qui
+vaut `--ion-color-step-600` à défaut `--ion-text-color-step-400` (`note.md.css`, Ionic 8.8.2) :
+le même `#777777`, trouvé sur le résumé des branches de Strategies à 360 px. Deux composants
+l'avaient corrigé chacun chez soi (`strategy-builder-modal`, `legacy-migration-modal`) ; une
+quarantaine de notes, réparties sur une vingtaine d'écrans, non. La règle est donc **globale**,
+dans `styles.scss`, au même cran :
+
+|                                        | avant |    après |
+| -------------------------------------- | ----: | -------: |
+| `ion-note` sur le fond de page, clair  |  4,47 | **5,24** |
+| `ion-note` sur le fond de page, sombre |  6,83 |     7,75 |
+
+Pas de piège de spécificité cette fois : `--color` est la variable que le composant expose, et
+posée sur l'élément elle bat son `:host`. Vérifié par des notes témoins : une note sans `color`
+prend `step-350`, une note `color="medium"` ou `color="danger"` garde la sienne
+(`:host(.ion-color)`). Le correctif local du builder est retiré, celui de `legacy-migration-modal`
+gardé : il choisit `medium`, pas le gris de la note.
+
+⚠️ Mesuré sur le fond de page seulement. Une note posée sur un fond relevé suit la règle de la
+section suivante — le cran qui passe sur la page ne passe pas forcément sur une carte — mais elle y
+gagne dans tous les cas : `step-350` est plus près du texte que `step-400` dans les deux thèmes.
+
 ### Un gris secondaire se choisit **par fond**, pas une fois pour toutes
 
 Le bandeau de résumé du backtest (`.backtest-block`) pose son texte secondaire

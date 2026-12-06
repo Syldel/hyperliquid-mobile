@@ -209,6 +209,20 @@ ion-content.ion-padding ion-list.list-inset:first-of-type {
   color: var(--ion-text-color-step-350);
 }
 
+/* Le troisième, la même famille : une `ion-note` sans `color` prend `--color`, qui vaut
+   `--ion-color-step-600` à défaut `--ion-text-color-step-400` (`note.md.css`, Ionic 8.8.2) — le
+   même `#777777`, **4,47:1** en clair sur le fond de page. Mesuré le 2026-12-05 sur le résumé des
+   branches de Strategies ; deux composants l'avaient déjà corrigé chacun chez soi
+   (`strategy-builder-modal`, `legacy-migration-modal`), une quarantaine de notes non. Même cran
+   que le `p` ci-dessus.
+
+   `--color` est la variable que le composant expose : posée sur l'élément, elle bat le `:host`
+   d'Ionic sans dépendre d'aucune classe interne. Une note qui porte `color="…"` prend sa couleur
+   (`:host(.ion-color)`) et n'est pas touchée. */
+ion-note {
+  --color: var(--ion-text-color-step-350);
+}
+
 /* Le message d'une `ion-alert` prend `--ion-text-color-step-450` (`alert.md.css`) : 3,8:1 en clair
    sur le fond de l'alerte, 5,92:1 en sombre. Il porte depuis le 2026-11-26 la confirmation à lire
    avant d'ouvrir une position sur une paire du bot, un paragraphe entier : le même cran que le `p`
