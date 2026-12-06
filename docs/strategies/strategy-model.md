@@ -620,20 +620,25 @@ et `forkedFrom` dans `strategy-library.ts` (`trading-shared-types`) ; `marketpla
   commun ; une seule collection aurait fait filtrer chaque requête et chaque index, l'index de purge compris.
 - **Une fiche par document source**, sous un `publishedId` stable, avec ses versions numérotées 1, 2, 3 ; chacune garde
   la version du compte qu'elle copie. `GET /marketplace` rend la **dernière** version de chaque fiche publiée.
-- **Le compte publie ce qu'il range** : `POST /marketplace` reçoit `{ strategyId, version, description }`, et copie le
+- **Le compte publie ce qu'il range** : `POST /marketplace` reçoit `{ strategyId, version }`, et copie le
   contenu que le compte tient à cette version, lu avec elle en une requête. Une autre version, un document supprimé
-  ou absent : `409 STALE_VERSION` avec ce que le compte tient. La description est **obligatoire** à la publication.
+  ou absent : `409 STALE_VERSION` avec ce que le compte tient.
 - **L'auteur est le nom relu en base** par `PermissionGuard`, qui pose désormais le compte sur la requête
   (`request.account`), jamais celui du jeton. Le document source n'est montré **qu'à l'auteur** (`source`).
 - **Rejouer une publication** (même version du document, fiche publiée) rend la version existante en `200`, sans en
   créer une seconde. Deux publications simultanées : l'index unique `source_version` les départage — la même version
   rend la concurrente, une autre donne `409 PUBLISH_CONFLICT`. Aucune transaction : une publication est une
   insertion.
-  ⚠️ **Un rejeu ignore la description qu'il porte** — lu dans `MarketplaceService.replayOf` le 2026-12-05, pas mesuré
-  en direct : la même version du document publiée de nouveau avec une **autre** description rend `200` et la fiche
-  avec l'**ancienne**, sans rien dire. Aucun test e2e ne couvre ce cas. La description publiée est aussi distincte
-  de celle du document (le corps la porte, le document peut ne pas en avoir) : deux sources pour un même texte. À
-  trancher avant l'écran de publication (5e2).
+- **La description publiée est celle du document, depuis 0.48.0** (fait le 2026-12-06). Jusque-là le corps portait la
+  sienne : deux sources pour un même texte, et une publication rejouée avec une **autre** description rendait `200` avec
+  l'ancienne, sans rien dire. Le compte copie maintenant celle qu'il range, à l'identique. Changer la description change
+  le document, donc sa version : la fiche en reçoit une nouvelle.
+  - Elle reste **obligatoire** à la publication. Un document sans description, ou dont le texte n'est fait que d'espaces,
+    donne `409 DESCRIPTION_REQUIRED` : la requête est juste, c'est le document qui ne peut pas être publié ainsi.
+    `hasPublishableDescription` (types partagés) porte la règle ; l'app l'appliquera avant d'envoyer (5e2c).
+  - Un corps qui porte encore une description est refusé (`400 UNKNOWN_FIELD`), jamais ignoré.
+  - Éprouvé : 163 tests e2e, 10 mutations attrapées sur 10. ⚠️ Pas essayé sur le service de développement ; l'app n'a
+    encore aucun écran pour écrire une description, il vient avec 5e2c.
 - **Dépublier** (`DELETE /marketplace/:publishedId`, droit `strategy:unpublish`, n'importe quelle fiche) marque sans
   effacer, et rejoué rend la même chose. Publier de nouveau réactive la fiche avec une nouvelle version. La suppression
   d'un compte retire ses publications ; les copies importées par d'autres restent les leurs.
@@ -1174,7 +1179,7 @@ l'app et `nest-mongo-user` sont épinglés sur trading-shared-types **0.44.0** (
 | 5e2a — l'origine dans l'app   | **fait** (2026-12-05) — `forkedFrom` porté en lecture seule, repris au compte à la même version, retiré de toute copie dérivée en le disant, montré sous le nom dans la liste                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | consolidation                 | **fait** (2026-12-06) — un « Save » ou une suppression ne touche que ce qui a été lu, création au premier « Save », confirmation avant de supprimer ou d'abandonner, origine dans le sélecteur                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 5e2b — la marketplace, app    | **fait** (2026-12-06) — l'onglet Marketplace, l'import par le compte, sans doublon après une réponse perdue ; essayé en réel sur la base de dev                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| 5e2c — publier, dépublier     | à faire — après la décision sur la description publiée (⚠️ plus haut), un service de profil partagé pour les droits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 5e2c — publier, dépublier     | à faire — sur le contrat 0.48.0 (la description du document) : l'éditer dans le builder, puis publier ; un service de profil partagé pour les droits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 6                             | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et
