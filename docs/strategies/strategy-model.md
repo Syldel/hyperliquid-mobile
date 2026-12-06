@@ -817,6 +817,38 @@ Fait le 2026-12-05. Le code : `StrategyDocument.forkedFrom` et `withoutOrigin` d
     dépubliée ; le compte ne range plus que les deux documents d'avant.
 - **Constaté en passant, antérieur à 5e2a, corrigé le même jour** : le résumé des branches sous chaque nom (`ion-note`, « Long entry · Long exit… ») mesurait **4,47:1** en clair, sous le seuil de 4,5 — le `#777777` de `--ion-text-color-step-400`. Corrigé pour toutes les notes sans `color` par une règle globale : 5,24:1 en clair, 7,75:1 en sombre (`docs/theming.md`, « Un quatrième, l'`ion-note` sans `color` »).
 
+#### La marketplace dans l'app, depuis 5e2b
+
+Fait le 2026-12-06. Le code : `MarketplaceApiService` (les deux routes), `marketplace.util.ts` (ce qu'un refus veut dire, ce
+que l'utilisateur a déjà), `MarketplaceImportService` (l'import), `marketplace-tab/` (l'écran).
+
+- **Un onglet de la page Strategies**, à côté de « My strategies ». Chaque fiche montre son nom, sa version, son auteur, sa
+  date, sa description (repliée au-delà de quatre lignes) et le résumé de ses branches. Une phrase en tête dit que personne
+  n'a vérifié ces stratégies : le contrat ne publie aucun résultat. Lire les règles avant d'importer viendra plus tard.
+- **Le résumé nomme les latents**, partout où il s'affiche : une stratégie qui n'entre que par eux se lisait « Draft — no
+  rule yet » alors qu'elle pose des ordres.
+- **Lue à l'ouverture, au tirer-pour-rafraîchir et au retour au premier plan**, jamais sur un minuteur. Un échec n'est pas
+  une marketplace vide : la liste déjà lue reste, et une ligne le dit, avec « Retry », ou « Sign in » si le jeton est
+  refusé. Sans jeton, rien n'est demandé au compte et les onglets restent.
+- **La copie arrive par la synchronisation**, jamais écrite à la main dans la bibliothèque locale. Si l'appareil n'a pas
+  rejoint le compte, ou si le passage échoue, le message dit que la copie est sur le compte et pas encore ici.
+- **Une réponse perdue ne fait pas deux copies.** Après un échec réseau ou un `5xx`, la copie a peut-être été rangée : un
+  passage le vérifie, et sinon la tentative suivante reprend le même `id`, que le compte reconnaît. Un `id` tenu par une
+  trace de suppression en fait tirer un autre, une fois. ⚠️ Cet `id` ne vit qu'en mémoire : l'app fermée entre les deux
+  tentatives, une copie rangée sans réponse se voit tout de même à la synchronisation suivante.
+- **Ce qu'on a déjà se voit** : « In your library: v1, v2 » (les versions dont partent les copies), « Published by you ».
+  Importer de nouveau se confirme, et la copie existante ne change pas.
+- **Une fiche qui a avancé ou disparu** n'est pas importée : la liste est relue, et le message dit pourquoi.
+
+Éprouvé par 20 mutations, toutes attrapées. À 360 px avec un nom long et un auteur de 40 caractères, rien ne déborde ;
+contrastes calculés : 5,24:1 au plus bas en clair, 6,80:1 en sombre.
+
+**Essayé en réel le 2026-12-06**, base de dev, depuis l'écran à 360 px, sur une fiche publiée pour l'essai : l'import range
+la copie en v1 avec l'origine posée par le compte, et la marque passe à « In your library: v1 ». Une fiche passée en v2
+pendant que l'écran montrait la v1 est refusée et relue ; une fiche dépubliée, de même. Aucun des deux refus n'a ajouté de
+copie. ⚠️ Pas essayés en réel : une réponse perdue pendant l'import, un second import mené au bout, l'onglet déconnecté, et
+l'import par un autre compte que l'auteur.
+
 **Mettre à jour une copie sur une version publiée plus récente** — conçu le 2026-12-03, pour après 5e2 (le « version N
 disponible » reporté en 5e1). Sur le modèle de `merge-upstream` de GitHub (lu en brut : `fast-forward`, `none`, `409`
 en cas de conflit) :
@@ -1141,7 +1173,7 @@ l'app et `nest-mongo-user` sont épinglés sur trading-shared-types **0.44.0** (
 | 5e1c — l'import par le compte | **fait** (2026-12-03), tagué, vérifié en direct le même jour — contrat 0.47.0 : `POST /marketplace/:publishedId/import`, le compte copie et pose l'origine, `PUT` n'en pose jamais ; le double de l'app suit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 5e2a — l'origine dans l'app   | **fait** (2026-12-05) — `forkedFrom` porté en lecture seule, repris au compte à la même version, retiré de toute copie dérivée en le disant, montré sous le nom dans la liste                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | consolidation                 | **fait** (2026-12-06) — un « Save » ou une suppression ne touche que ce qui a été lu, création au premier « Save », confirmation avant de supprimer ou d'abandonner, origine dans le sélecteur                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| 5e2b — la marketplace, app    | à faire — l'onglet Marketplace, importer par `POST /marketplace/:publishedId/import`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 5e2b — la marketplace, app    | **fait** (2026-12-06) — l'onglet Marketplace, l'import par le compte, sans doublon après une réponse perdue ; essayé en réel sur la base de dev                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 5e2c — publier, dépublier     | à faire — après la décision sur la description publiée (⚠️ plus haut), un service de profil partagé pour les droits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 6                             | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 

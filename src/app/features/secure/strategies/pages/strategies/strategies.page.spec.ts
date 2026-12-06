@@ -261,6 +261,26 @@ describe('StrategiesPage after a write', () => {
     expect(host.textContent).toContain('No strategy yet');
   });
 
+  // Sans jeton, les onglets restent : sinon on ne pourrait plus revenir à sa bibliothèque.
+  it('opens the marketplace and comes back, without the create button in between', async () => {
+    stored.push(document);
+    TestBed.overrideProvider(AuthService, {
+      useValue: { isLoggedIn: () => false, currentAddress: () => null },
+    });
+    const { host, page, settle } = await mount();
+
+    page.tab.set('marketplace');
+    await settle();
+    expect(host.textContent).toContain('Sign in to see the strategies published');
+    expect(host.querySelectorAll('ion-segment-button')).toHaveLength(2);
+    expect(host.querySelector('ion-fab')).toBeNull();
+
+    page.tab.set('library');
+    await settle();
+    expect(host.textContent).toContain('Breakout');
+    expect(host.querySelector('ion-fab')).not.toBeNull();
+  });
+
   /**
    * Monté pour une autre raison : une copie de la marketplace prend le nom publié, et un auteur
    * qui importe sa propre fiche voyait deux « Breakout » que rien ne distinguait (mesuré le

@@ -1,0 +1,79 @@
+:host {
+  display: block;
+  height: 100%;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 16px;
+  min-height: 44px;
+  font-size: 0.85rem;
+}
+
+.bar-text {
+  flex: 1;
+  min-width: 0;
+
+  &.failed {
+    color: var(--ion-color-danger);
+  }
+}
+
+.unverified {
+  display: block;
+  padding: 12px 16px 4px;
+}
+
+ion-note,
+.meta,
+.description {
+  font-size: 0.8rem;
+}
+
+// En ligne, la note prenait l'interligne du titre : 27 px entre ses deux lignes à 360 px.
+ion-label ion-note {
+  display: block;
+  line-height: 1.4;
+}
+
+// Un bouton dans une ligne est « small » : 27 px de haut, trop peu pour un doigt.
+.more,
+.foot ion-button {
+  height: 44px;
+  margin: 0;
+}
+
+// Écrite par l'auteur : ses retours à la ligne comptent, et un mot sans espace ne déborde pas.
+.description {
+  margin: 6px 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+
+  &.folded {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    overflow: hidden;
+  }
+}
+
+.more {
+  --padding-start: 0;
+  display: block;
+  width: fit-content;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.mark {
+  font-size: 0.8rem;
+  min-width: 0;
+}

@@ -60,3 +60,8 @@ ion-note {
     font-size: 24px;
   }
 }
+
+// L'onglet non choisi : le gris d'Ionic mesure 4,49:1 en clair. Celui des notes, 5,24:1.
+ion-segment-button {
+  --color: var(--ion-text-color-step-350);
+}

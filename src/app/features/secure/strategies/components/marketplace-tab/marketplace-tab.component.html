@@ -1,0 +1,74 @@
+<app-refreshable-layout title="Strategies" [fetchFn]="fetchFn()" [emptyMessage]="emptyMessage()">
+  <div filters>
+    <ng-content />
+    @if (failure() || needsSignIn()) {
+      <div class="bar">
+        <span class="bar-text" [class.failed]="failure()" role="status">
+          {{ failure() ?? 'You are not signed in.' }}
+        </span>
+        @if (needsSignIn()) {
+          <ion-button size="small" fill="clear" (click)="signIn()">Sign in</ion-button>
+        } @else {
+          <ion-button size="small" fill="clear" (click)="reload()">Retry</ion-button>
+        }
+      </div>
+    }
+  </div>
+
+  <!-- Rien dans la marketplace ne dit « validée » : le contrat ne publie aucun résultat. -->
+  <ion-note class="unverified">
+    Nobody has checked these strategies. Backtest one before you use it.
+  </ion-note>
+
+  <ion-list>
+    @for (row of rows(); track row.listing.publishedId) {
+      <ion-item>
+        <ion-label class="ion-text-wrap">
+          <h2>{{ row.listing.name }}</h2>
+          <p class="meta">
+            v{{ row.listing.version }} by {{ row.listing.author }} ·
+            {{ row.listing.publishedAt | date: 'mediumDate' }}
+          </p>
+          <p
+            class="description"
+            [class.folded]="row.long && !expanded().has(row.listing.publishedId)"
+          >
+            {{ row.listing.description }}
+          </p>
+          @if (row.long) {
+            <ion-button
+              class="more"
+              size="small"
+              fill="clear"
+              [attr.aria-expanded]="expanded().has(row.listing.publishedId)"
+              (click)="toggle(row.listing.publishedId)"
+            >
+              {{ expanded().has(row.listing.publishedId) ? 'Less' : 'More' }}
+            </ion-button>
+          }
+          <ion-note>{{ row.summary }}</ion-note>
+          @if (row.newer) {
+            <p class="meta">
+              Built with a newer version of the app: this summary may miss some of it.
+            </p>
+          }
+          <div class="foot">
+            <span class="mark">{{ row.mark }}</span>
+            <ion-button
+              fill="outline"
+              [disabled]="importing().has(row.listing.publishedId)"
+              [attr.aria-label]="'Import ' + row.listing.name"
+              (click)="importListing(row.listing)"
+            >
+              @if (importing().has(row.listing.publishedId)) {
+                <ion-spinner name="dots" />
+              } @else {
+                Import
+              }
+            </ion-button>
+          </div>
+        </ion-label>
+      </ion-item>
+    }
+  </ion-list>
+</app-refreshable-layout>

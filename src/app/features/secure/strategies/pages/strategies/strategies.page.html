@@ -1,3 +1,17 @@
+<ng-template #tabs>
+  <ion-segment [value]="tab()" (ionChange)="tab.set($any($event.detail.value))">
+    <ion-segment-button value="library">
+      <ion-label>My strategies</ion-label>
+    </ion-segment-button>
+    <ion-segment-button value="marketplace">
+      <ion-label>Marketplace</ion-label>
+    </ion-segment-button>
+  </ion-segment>
+</ng-template>
+
+@if (tab() === 'marketplace') {
+<app-marketplace-tab><ng-container *ngTemplateOutlet="tabs" /></app-marketplace-tab>
+} @else {
 <app-refreshable-layout
   title="Strategies"
   [fetchFn]="fetchFn()"
@@ -13,6 +27,8 @@
       <ion-icon slot="icon-only" name="copy-outline" />
     </ion-button>
   </ng-template>
+
+  <div filters><ng-container *ngTemplateOutlet="tabs" /></div>
 
   @if (status(); as status) {
   <div filters class="sync-bar" [attr.data-tone]="status.tone">
@@ -69,3 +85,4 @@
     <ion-icon name="add-outline" />
   </ion-fab-button>
 </ion-fab>
+}

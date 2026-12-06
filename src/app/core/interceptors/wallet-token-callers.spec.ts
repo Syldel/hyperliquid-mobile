@@ -5,6 +5,7 @@ import { AuthService } from '@auth/auth.service';
 import { ConfigService } from '@services/config.service';
 import { HyperliquidGatewayService } from '@services/hyperliquid-gateway.service';
 import { UserService } from '@services/user.service';
+import { MarketplaceApiService } from '@services/marketplace-api.service';
 import { PairsApiService } from '@services/pairs-api.service';
 import { StrategyLibraryApiService } from '@services/strategy-library-api.service';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -20,10 +21,11 @@ import { authInterceptor } from './auth.interceptor';
  * moitiés de ce contrat.
  *
  * **La liste.** Deux services seulement vérifient ce jeton — celui qui l'émet,
- * et le gateway (`UserAuthGuard`, même `JWT_USER_SECRET`). Le premier a trois
+ * et le gateway (`UserAuthGuard`, même `JWT_USER_SECRET`). Le premier a quatre
  * clients dans l'app : `UserService` pour le compte, `PairsApiService` pour ses
- * paires (étape 5a) et `StrategyLibraryApiService` pour sa bibliothèque (étape
- * 5c, 2026-12-01) — un même destinataire. Le risque de la
+ * paires (étape 5a), `StrategyLibraryApiService` pour sa bibliothèque (étape
+ * 5c, 2026-12-01) et `MarketplaceApiService` pour la marketplace (étape 5e2b,
+ * 2026-12-06) — un même destinataire. Le risque de la
  * conception par opt-in est qu'on recopie l'appel ailleurs ; c'est le seul
  * risque qu'elle introduit, et il se voit dans un diff. Ici il fait rougir.
  *
@@ -41,6 +43,7 @@ const ALLOWED_CALLERS: readonly string[] = [
   'src/app/core/services/user.service.ts',
   'src/app/core/services/pairs-api.service.ts',
   'src/app/core/services/strategy-library-api.service.ts',
+  'src/app/core/services/marketplace-api.service.ts',
   'src/app/core/services/hyperliquid-gateway.service.ts',
 ];
 
@@ -140,6 +143,15 @@ describe('wallet token callers', () => {
       TestBed.inject(StrategyLibraryApiService).list().subscribe();
 
       expect(headerOf(httpMock, `${USER_SERVICE}/strategies`)).toBe(`Bearer ${TOKEN}`);
+      httpMock.verify();
+    });
+
+    it('MarketplaceApiService authenticates its calls to the user service', () => {
+      const httpMock = setup();
+
+      TestBed.inject(MarketplaceApiService).list().subscribe();
+
+      expect(headerOf(httpMock, `${USER_SERVICE}/marketplace`)).toBe(`Bearer ${TOKEN}`);
       httpMock.verify();
     });
 

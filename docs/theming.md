@@ -206,6 +206,11 @@ gardé : il choisit `medium`, pas le gris de la note.
 section suivante — le cran qui passe sur la page ne passe pas forcément sur une carte — mais elle y
 gagne dans tous les cas : `step-350` est plus près du texte que `step-400` dans les deux thèmes.
 
+**Un cinquième, l'onglet non choisi d'un `ion-segment`** (2026-12-06). Mesuré sur la page Strategies, à
+360 px : 4,49:1 en clair, 6,79:1 en sombre. Au cran `step-350`, 5,24 et 7,75. ⚠️ Corrigé **sur cette page
+seulement** (`strategies.page.scss`). Les cinq autres sélecteurs n'ont pas été mesurés et gardent sans doute
+le gris d'Ionic : Perp Summary, la connexion, l'ordre de protection, le choix d'indicateur, le choix de marché.
+
 ### Un gris secondaire se choisit **par fond**, pas une fois pour toutes
 
 Le bandeau de résumé du backtest (`.backtest-block`) pose son texte secondaire

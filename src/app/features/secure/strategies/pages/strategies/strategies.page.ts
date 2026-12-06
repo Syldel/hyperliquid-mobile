@@ -8,6 +8,7 @@ import {
   untracked,
 } from '@angular/core';
 import { AuthService } from '@auth/auth.service';
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ActionSheetController,
   AlertController,
@@ -19,6 +20,8 @@ import {
   IonLabel,
   IonList,
   IonNote,
+  IonSegment,
+  IonSegmentButton,
   ModalController,
   ToastController,
 } from '@ionic/angular/standalone';
@@ -35,6 +38,7 @@ import {
 } from 'ionicons/icons';
 import { firstValueFrom, timeout } from 'rxjs';
 import { WatchlistService } from '../../../watchlist/services/watchlist.service';
+import { MarketplaceTabComponent } from '../../components/marketplace-tab/marketplace-tab.component';
 import { LibrarySyncLogModalComponent } from '../../components/library-sync-log-modal/library-sync-log-modal.component';
 import {
   describeJoinPlan,
@@ -86,6 +90,10 @@ const PAIRS_TIMEOUT_MS = 2_000;
     IonFab,
     IonFabButton,
     IonButton,
+    IonSegment,
+    IonSegmentButton,
+    MarketplaceTabComponent,
+    NgTemplateOutlet,
   ],
   templateUrl: './strategies.page.html',
   styleUrls: ['./strategies.page.scss'],
@@ -100,6 +108,9 @@ export class StrategiesPage {
   private readonly alertCtrl = inject(AlertController);
   private readonly pairsApi = inject(PairsApiService);
   private readonly watchlist = inject(WatchlistService);
+
+  /** La bibliothèque de l'utilisateur, ou ce que les comptes publient (étape 5e2b). */
+  readonly tab = signal<'library' | 'marketplace'>('library');
 
   readonly documents = signal<StrategyDocument[]>([]);
   readonly fetchFn = signal(() => this.library.load());
