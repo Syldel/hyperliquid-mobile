@@ -99,6 +99,15 @@ export function branchSummary(
 }
 
 /**
+ * L'origine d'une copie de la marketplace, en une ligne, ou `null`. C'est ce qui distingue deux
+ * documents du même nom — la copie prend le nom publié —, partout où l'on en choisit un.
+ */
+export function originLine(document: StrategyDocument): string | null {
+  const origin = document.forkedFrom;
+  return origin ? `From “${origin.name}” v${origin.version} by ${origin.author}` : null;
+}
+
+/**
  * Le résumé d'un document de la bibliothèque : ses branches renseignées, chaque côté **éteint**
  * nommé à la suite (« Short rules off »), puis ses protections actives.
  *

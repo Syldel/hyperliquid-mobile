@@ -24,6 +24,7 @@ import {
 } from '@ionic/angular/standalone';
 import { LoginModalPage } from '@shared/components/login-modal/login-modal.page';
 import { RefreshableLayoutComponent } from '@shared/components/refreshable-layout/refreshable-layout.component';
+import { PairsApiService } from '@services/pairs-api.service';
 import { addIcons } from 'ionicons';
 import {
   addOutline,
@@ -32,13 +33,16 @@ import {
   ellipsisHorizontal,
   timeOutline,
 } from 'ionicons/icons';
+import { firstValueFrom, timeout } from 'rxjs';
+import { WatchlistService } from '../../../watchlist/services/watchlist.service';
 import { LibrarySyncLogModalComponent } from '../../components/library-sync-log-modal/library-sync-log-modal.component';
 import {
   describeJoinPlan,
   syncStatusOf,
   type SyncAction,
 } from '../../domain/library-sync-status.util';
-import { documentSummary } from '../../domain/strategy-summary.util';
+import { describeDeletion } from '../../domain/strategy-deletion.util';
+import { documentSummary, originLine } from '../../domain/strategy-summary.util';
 import { StrategyBuilderModalComponent } from '../../components/strategy-builder-modal/strategy-builder-modal.component';
 import { type StrategyDocument } from '../../models/strategy-document.model';
 import { StrategyLibrarySyncService } from '../../services/strategy-library-sync.service';
@@ -53,6 +57,9 @@ import {
   planImport,
   type ImportDecision,
 } from '../../domain/strategy-transfer.util';
+
+/** Attente de la liste des paires avant de confirmer une suppression sans les nommer. */
+const PAIRS_TIMEOUT_MS = 2_000;
 
 /**
  * Bibliothèque de stratégies : point d'entrée unique pour créer, rouvrir et
@@ -91,6 +98,8 @@ export class StrategiesPage {
   private readonly actionSheetCtrl = inject(ActionSheetController);
   private readonly toastCtrl = inject(ToastController);
   private readonly alertCtrl = inject(AlertController);
+  private readonly pairsApi = inject(PairsApiService);
+  private readonly watchlist = inject(WatchlistService);
 
   readonly documents = signal<StrategyDocument[]>([]);
   readonly fetchFn = signal(() => this.library.load());
@@ -269,29 +278,33 @@ export class StrategiesPage {
     this.fetchFn.set(() => this.library.load());
   }
 
+  readonly originLine = originLine;
+
   /** Libellés des branches réellement renseignées — résumé tenant sur une ligne. */
   branchSummary(document: StrategyDocument): string {
     return documentSummary(document);
   }
 
   /**
-   * La création écrit **avant** d'ouvrir l'éditeur : si la bibliothèque ne peut
-   * pas prendre le document, ouvrir une modale sur un brouillon qui n'existe
-   * nulle part ne ferait que retarder la mauvaise nouvelle.
+   * Rien n'est rangé avant le premier « Save » : jusqu'au 2026-12-06, « + » puis « Cancel » laissait
+   * une « New strategy » vide, envoyée au compte et aux autres appareils. Sans wallet, `draft` lève
+   * ici, avant d'ouvrir un éditeur dont le travail n'aurait nulle part où aller.
    */
   async create(): Promise<void> {
+    let draft: StrategyDocument;
     try {
-      const document = await this.library.create('New strategy');
-      await this.openBuilder(document);
+      draft = await this.library.draft('New strategy');
     } catch {
       await this.toast('Could not create the strategy — the library could not be written.');
+      return;
     }
+    await this.openBuilder(draft, true);
   }
 
-  async openBuilder(document: StrategyDocument): Promise<void> {
+  async openBuilder(document: StrategyDocument, isNew = false): Promise<void> {
     const modal = await this.modalCtrl.create({
       component: StrategyBuilderModalComponent,
-      componentProps: { initialDocument: () => document },
+      componentProps: { initialDocument: () => document, isNew: () => isNew },
     });
     await modal.present();
     await modal.onDidDismiss();
@@ -322,9 +335,16 @@ export class StrategiesPage {
       return;
     }
 
+    if (role === 'destructive' && !(await this.confirmDeletion(document))) return;
+
     try {
       if (role === 'duplicate') await this.library.duplicate(document.id);
-      if (role === 'destructive') await this.library.remove(document.id);
+      if (role === 'destructive' && !(await this.library.remove(document))) {
+        await this.toast(
+          `“${document.name}” was not deleted: it just changed on another device.`,
+          'warning',
+        );
+      }
     } catch {
       // Sans ça, la liste se redessinait inchangée et le geste paraissait
       // simplement ignoré — le pire des deux, puisqu'une suppression qui semble
@@ -333,6 +353,49 @@ export class StrategiesPage {
     }
 
     this.reload();
+  }
+
+  /** Supprimer gagne tous les appareils et ne se défait pas : on dit ce que ça touche, et on demande. */
+  private async confirmDeletion(document: StrategyDocument): Promise<boolean> {
+    const entry = this.library.entryOf(document.id);
+    const [pairs, charts] = await Promise.all([
+      this.pairsMadeFrom(document.id),
+      this.chartsShowing(document.id),
+    ]);
+
+    const alert = await this.alertCtrl.create({
+      header: `Delete “${document.name}”?`,
+      message: describeDeletion({ onAccount: (entry?.base ?? 0) > 0, pairs, charts }).join('\n'),
+      cssClass: 'alert--lines',
+      buttons: [
+        { text: 'Cancel', role: 'cancel' },
+        { text: 'Delete', role: 'destructive' },
+      ],
+    });
+    await alert.present();
+    return (await alert.onDidDismiss()).role === 'destructive';
+  }
+
+  /** `null` : sans jeton, ou faute de réponse du compte. La suppression n'attend pas après lui. */
+  private async pairsMadeFrom(id: string): Promise<string[] | null> {
+    if (!this.auth.isLoggedIn()) return null;
+    try {
+      const pairs = await firstValueFrom(this.pairsApi.list().pipe(timeout(PAIRS_TIMEOUT_MS)));
+      return pairs.filter((pair) => pair.provenance?.strategyId === id).map((pair) => pair.name);
+    } catch {
+      return null;
+    }
+  }
+
+  private async chartsShowing(id: string): Promise<string[] | null> {
+    try {
+      const items = await this.watchlist.load();
+      return items
+        .filter((item) => item.strategyRefs?.some((ref) => ref.strategyId === id))
+        .map((item) => item.coin);
+    } catch {
+      return null;
+    }
   }
 
   // ── Transfert par le presse-papier ────────────────────────────────────────

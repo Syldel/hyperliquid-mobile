@@ -7,6 +7,8 @@ import {
 import { withoutOrigin, type StrategyDocument } from '../models/strategy-document.model';
 import {
   withJournal,
+  withLocalRemoval,
+  withLocalWrite,
   type LibraryEntry,
   type SyncEvent,
   type WalletLibrary,
@@ -416,6 +418,97 @@ export function applyConflict(
   return withJournal(replaceAt(library, index, settled.entries), settled.events);
 }
 
+// ── Enregistrer ce qu'on a édité ─────────────────────────────────────────────
+
+/** Ce qu'un enregistrement a fait, et le document qui en résulte. */
+export type SaveOutcome =
+  /** Rangé à sa place. */
+  | { kind: 'written'; document: StrategyDocument }
+  /**
+   * Le document a changé, ou disparu, depuis qu'il a été lu : ce qui est rangé reste, et l'édition
+   * est gardée sous un nouvel `id`. `document` est cette copie.
+   */
+  | { kind: 'kept-as-copy'; document: StrategyDocument; since: 'changed' | 'deleted' }
+  /** Le document a changé depuis, et rien n'avait été édité ici : celui qui est rangé reste. */
+  | { kind: 'newer-kept'; document: StrategyDocument };
+
+/**
+ * Enregistre `document`, édité à partir de `read` — ce que l'éditeur a lu, ou ce qu'il a lui-même
+ * enregistré en dernier ; `null` pour un document neuf.
+ *
+ * **On ne remplace que ce qu'on a lu.** Un passage de synchronisation peut apporter la version d'un
+ * autre appareil pendant que l'éditeur est ouvert. La `base` avance alors avec elle : écrire
+ * par-dessus partait à la bonne version, le compte l'acceptait sans `409`, et le travail de l'autre
+ * appareil disparaissait sans un mot (éprouvé le 2026-12-06). C'est la règle des paires
+ * (`writePair` : la version est celle lue, jamais la plus récente), appliquée au contenu et non à la
+ * version : nos propres écritures font avancer la version sans que rien n'ait changé sous l'éditeur.
+ *
+ * Le désaccord se règle comme les autres (`yieldToAccount`) : ce qui est rangé garde l'`id`.
+ */
+export function applySave(
+  library: WalletLibrary,
+  document: StrategyDocument,
+  read: StrategyDocument | null,
+  newId: () => string,
+  now: number,
+): { library: WalletLibrary; outcome: SaveOutcome } {
+  const stored = library.entries.find(
+    (entry) => entry.document.id === document.id && entry.pending !== 'delete',
+  )?.document;
+
+  if (read === null ? stored === undefined : stored !== undefined && sameContent(stored, read)) {
+    // L'origine est celle qui est rangée : le compte seul l'écrit, jamais l'éditeur.
+    const written: StrategyDocument = {
+      ...withoutOrigin(document),
+      ...(stored?.forkedFrom !== undefined ? { forkedFrom: stored.forkedFrom } : {}),
+    };
+    return {
+      library: withLocalWrite(library, written),
+      outcome: { kind: 'written', document: written },
+    };
+  }
+
+  if (stored !== undefined) {
+    // Le même travail, arrivé d'ailleurs : ce qu'on demande de ranger l'est déjà.
+    if (sameContent(stored, document)) {
+      return { library, outcome: { kind: 'written', document: stored } };
+    }
+    if (read !== null && sameContent(read, document)) {
+      return { library, outcome: { kind: 'newer-kept', document: stored } };
+    }
+  }
+
+  const copy = conflictCopyOf(document, newId, now);
+  const since = stored === undefined ? 'deleted' : 'changed';
+  return {
+    library: withJournal(
+      { ...library, entries: [...library.entries, { document: copy, base: 0, pending: 'write' }] },
+      [
+        keptAsCopyEvent(
+          document,
+          copy,
+          `${since} on another device while it was being edited`,
+          now,
+        ),
+      ],
+    ),
+    outcome: { kind: 'kept-as-copy', document: copy, since },
+  };
+}
+
+/**
+ * Supprime le document **tel qu'il a été lu** : la règle d'`applySave`. Une version arrivée pendant
+ * que la confirmation était ouverte n'a pas été vue, et `removed` vaut `false`.
+ */
+export function applyRemoval(
+  library: WalletLibrary,
+  read: StrategyDocument,
+): { library: WalletLibrary; removed: boolean } {
+  const stored = library.entries.find((entry) => entry.document.id === read.id)?.document;
+  if (stored !== undefined && !sameContent(stored, read)) return { library, removed: false };
+  return { library: withLocalRemoval(library, read.id), removed: true };
+}
+
 // ── Les cas où l'on demande ──────────────────────────────────────────────────
 
 /**
@@ -554,15 +647,7 @@ function yieldToAccount(
     };
   }
 
-  // La copie est une version de l'utilisateur, plus celle d'une version publiée : elle part sans
-  // l'origine, que la version du compte garde sous l'`id` d'origine.
-  const copy: StrategyDocument = {
-    ...withoutOrigin(entry.document),
-    id: newId(),
-    name: conflictCopyName(entry.document.name, now),
-    createdAt: now,
-    updatedAt: now,
-  };
+  const copy = conflictCopyOf(entry.document, newId, now);
   const reason =
     current === null
       ? 'no longer on the account'
@@ -572,16 +657,41 @@ function yieldToAccount(
 
   return {
     entries: [...inPlace, { document: copy, base: 0, pending: 'write' }],
-    events: [
-      {
-        at: now,
-        kind: 'kept-as-copy',
-        name: entry.document.name,
-        detail: `${reason}: this device's version is kept as “${copy.name}”${
-          entry.document.forkedFrom !== undefined ? `, ${ORIGIN_DROPPED}` : ''
-        }`,
-      },
-    ],
+    events: [keptAsCopyEvent(entry.document, copy, reason, now)],
+  };
+}
+
+/**
+ * La copie qui garde une version d'ici. C'est une version de l'utilisateur, plus celle d'une
+ * version publiée : elle part sans l'origine, que le document garde sous l'`id` d'origine.
+ */
+function conflictCopyOf(
+  document: StrategyDocument,
+  newId: () => string,
+  now: number,
+): StrategyDocument {
+  return {
+    ...withoutOrigin(document),
+    id: newId(),
+    name: conflictCopyName(document.name, now),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function keptAsCopyEvent(
+  from: StrategyDocument,
+  copy: StrategyDocument,
+  reason: string,
+  now: number,
+): SyncEvent {
+  return {
+    at: now,
+    kind: 'kept-as-copy',
+    name: from.name,
+    detail: `${reason}: this device's version is kept as “${copy.name}”${
+      from.forkedFrom !== undefined ? `, ${ORIGIN_DROPPED}` : ''
+    }`,
   };
 }
 

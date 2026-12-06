@@ -56,6 +56,101 @@ describe('StrategyBuilderStore', () => {
     expect(store.canUndo()).toBe(false);
   });
 
+  /** Fermer sans enregistrer demande confirmation quand `dirty` : ni oubli, ni fausse alerte. */
+  describe('dirty', () => {
+    const stop: ProtectiveOrderEntry = {
+      tpsl: 'sl',
+      anchor: { source: 'ENTRY' },
+      distance: { unit: 'PERCENT', value: 2 },
+      sizePercent: 100,
+    };
+
+    it('is false on a document just opened, whatever it carries', () => {
+      for (const doc of [
+        document(),
+        document({
+          long: { entry: filledEntry, exit: filledEntry },
+          short: { entry: filledEntry },
+        }),
+        { ...document(), name: ' Spaced ', block: { ...emptyBlock(), long: { protective: [] } } },
+      ]) {
+        store.open(doc);
+        expect(store.dirty()).toBe(false);
+      }
+    });
+
+    it.each<[string, () => void]>([
+      ['the name', () => store.setName('Renamed')],
+      ['a rule', () => store.setBranch('rules.long.exit', filledEntry)],
+      ['a removed branch', () => store.setBranch('rules.long.entry', undefined)],
+      ['a switch', () => store.setSideActive('long', false)],
+      ['the exit behavior', () => store.setExitBehavior('NEVER')],
+      ['a protection', () => store.setProtections('short', [stop])],
+      ['a latent entry', () => store.setLatents('long', [{} as LatentOrderEntry])],
+    ])('sees a change of %s', (_, change) => {
+      store.open(document({ long: { entry: filledEntry } }));
+      change();
+      expect(store.dirty()).toBe(true);
+    });
+
+    it('is false again once the change is undone, or when only an empty branch was added', () => {
+      store.open(document({ long: { entry: filledEntry } }));
+      store.setBranch('rules.long.exit', filledEntry);
+      store.undo();
+      store.setBranch('rules.short.entry', createLogicalGroup());
+      expect(store.dirty()).toBe(false);
+    });
+
+    it('starts over from what was saved, protections added then removed included', () => {
+      store.open(document({ long: { entry: filledEntry } }));
+      store.setSideActive('long', false);
+      store.setProtections('long', [stop]);
+      const sent = store.toDocument()!;
+      store.noteSaved(sent, { ...sent, updatedAt: 50 });
+      expect(store.dirty()).toBe(false);
+
+      store.setProtections('long', []);
+      expect(store.dirty()).toBe(true);
+    });
+  });
+
+  describe('noteSaved', () => {
+    it('has nothing stored to replace until a new strategy is saved', () => {
+      store.open(document(), null);
+      expect(store.stored()).toBeNull();
+
+      const sent = store.toDocument()!;
+      store.noteSaved(sent, sent);
+      expect(store.stored()).toBe(sent);
+    });
+
+    // Après un conflit, continuer sous l'ancien `id` refabriquerait une copie à chaque Save.
+    it('goes on with the copy the edit was kept as', () => {
+      store.open(document());
+      store.setName('Mine');
+      const sent = store.toDocument()!;
+      const copy = { ...sent, id: 'st_copy', name: 'Mine (conflict 12-06 10:00)' };
+
+      store.noteSaved(sent, copy);
+
+      expect(store.toDocument()).toMatchObject({ id: 'st_copy', name: copy.name });
+      expect(store.stored()).toBe(copy);
+      expect(store.dirty()).toBe(false);
+    });
+
+    it('keeps what was typed during the write, still to be saved', () => {
+      store.open(document());
+      store.setName('Sent');
+      const sent = store.toDocument()!;
+      store.setName('Typed meanwhile');
+
+      store.noteSaved(sent, sent);
+
+      expect(store.name()).toBe('Typed meanwhile');
+      expect(store.dirty()).toBe(true);
+    });
+  });
+
   describe('setBranch', () => {
     it('creates a side that does not exist yet', () => {
       store.open(document());

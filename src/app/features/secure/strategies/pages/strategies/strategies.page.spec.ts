@@ -1,6 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@auth/auth.service';
-import { ActionSheetController, AlertController, ToastController } from '@ionic/angular/standalone';
+import { PairsApiService } from '@services/pairs-api.service';
+import {
+  ActionSheetController,
+  AlertController,
+  ModalController,
+  ToastController,
+} from '@ionic/angular/standalone';
+import { NEVER, of, throwError, type Observable } from 'rxjs';
+import { WatchlistService } from '../../../watchlist/services/watchlist.service';
 import type { StrategyDocument } from '../../models/strategy-document.model';
 import { StrategyLibrarySyncService } from '../../services/strategy-library-sync.service';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
@@ -38,6 +46,23 @@ const SYNC_AT_REST = {
   },
 };
 
+/** Ce que la confirmation d'une suppression lit : aucune paire, aucun chart. */
+const NOTHING_LINKED = [
+  { provide: PairsApiService, useValue: { list: () => of([]) } },
+  { provide: WatchlistService, useValue: { load: async () => [] } },
+];
+
+/** Une alerte à laquelle l'utilisateur répond « Delete ». */
+const DELETE_CONFIRMED = {
+  provide: AlertController,
+  useValue: {
+    create: async () => ({
+      present: async () => {},
+      onDidDismiss: async () => ({ role: 'destructive' }),
+    }),
+  },
+};
+
 describe('StrategiesPage when the library refuses to write', () => {
   let page: StrategiesPage;
   let toastCtrl: { messages: string[] };
@@ -57,7 +82,8 @@ describe('StrategiesPage when the library refuses to write', () => {
             library: () => null,
             documents: () => [],
             load: async () => [],
-            create: async () => {
+            entryOf: () => undefined,
+            draft: async () => {
               if (libraryFails) throw new Error('no wallet');
               return document;
             },
@@ -67,9 +93,13 @@ describe('StrategiesPage when the library refuses to write', () => {
             },
             remove: async () => {
               if (libraryFails) throw new Error('no wallet');
+              return true;
             },
           },
         },
+        { provide: AuthService, useValue: { isLoggedIn: () => true } },
+        ...NOTHING_LINKED,
+        DELETE_CONFIRMED,
         {
           // Le double d'Ionic rend toujours le rôle `cancel` : on le remplace
           // pour pouvoir jouer un choix réel dans la feuille d'actions.
@@ -148,13 +178,15 @@ describe('StrategiesPage after a write', () => {
             library: () => null,
             documents: () => [...stored],
             load: async () => [...stored],
-            create: async () => {
+            entryOf: () => undefined,
+            draft: async () => document,
+            duplicate: async () => {
               stored.push(document);
               return document;
             },
-            duplicate: async () => document,
             remove: async () => {
               stored.length = 0;
+              return true;
             },
           },
         },
@@ -167,6 +199,8 @@ describe('StrategiesPage after a write', () => {
             }),
           },
         },
+        ...NOTHING_LINKED,
+        DELETE_CONFIRMED,
         // La mise en page injecte le service d'authentification pour un écran
         // que celui-ci n'utilise pas (`requiresAuth` reste faux).
         { provide: AuthService, useValue: { isLoggedIn: () => true } },
@@ -195,9 +229,18 @@ describe('StrategiesPage after a write', () => {
 
     expect(host.textContent).toContain('No strategy yet');
 
+    // La stratégie est rangée par le builder, pendant que la page l'attend.
+    const modalCtrl = TestBed.inject(ModalController);
+    const open = vi.spyOn(modalCtrl, 'create').mockImplementationOnce(async () => {
+      stored.push(document);
+      return { present: async () => {}, onDidDismiss: async () => ({}) } as never;
+    });
     await page.create();
     await settle();
 
+    // Ouverte comme déjà rangée, son premier « Save » la croirait supprimée ailleurs.
+    const props = open.mock.calls[0][0].componentProps as { isNew: () => boolean };
+    expect(props.isNew()).toBe(true);
     expect(host.querySelectorAll('ion-item')).toHaveLength(1);
     expect(host.textContent).toContain('Breakout');
     expect(host.textContent).not.toContain('No strategy yet');
@@ -206,9 +249,8 @@ describe('StrategiesPage after a write', () => {
   it('says the library is empty again once the last strategy is deleted', async () => {
     // Le même défaut en miroir : la liste vidée laissait un écran blanc, sans
     // le message d'absence, parce que la mise en page croyait avoir des données.
+    stored.push(document);
     const { host, page, settle } = await mount();
-    await page.create();
-    await settle();
 
     // Le double d'Ionic rend toujours `cancel` : on joue la suppression.
     sheetRole = 'destructive';
@@ -242,6 +284,139 @@ describe('StrategiesPage after a write', () => {
       (item) => item.querySelector('.origin')?.textContent?.trim() ?? null,
     );
     expect(origins).toEqual([null, 'From “Breakout” v2 by rabby_01']);
+  });
+});
+
+/**
+ * Supprimer gagne tous les appareils et ne se défait pas dans l'app. Un seul appui dans la feuille
+ * d'actions suffisait.
+ */
+describe('StrategiesPage deleting a strategy', () => {
+  let page: StrategiesPage;
+  let removed: StrategyDocument[];
+  let removeAnswers: boolean;
+  let alerts: { header: string; message: string }[];
+  let answer: string;
+  let loggedIn: boolean;
+  let pairs: () => Observable<unknown>;
+  let toastCtrl: { messages: string[] };
+
+  beforeEach(() => {
+    removed = [];
+    removeAnswers = true;
+    alerts = [];
+    answer = 'destructive';
+    loggedIn = true;
+    pairs = () =>
+      of([
+        { name: 'xyz:BRENTOIL', provenance: { strategyId: 'st_1', version: 1, name: 'Breakout' } },
+        { name: 'ETH', provenance: { strategyId: 'st_other', version: 1, name: 'Other' } },
+        { name: 'BTC' },
+      ]);
+
+    TestBed.configureTestingModule({
+      providers: [
+        SYNC_AT_REST,
+        {
+          provide: StrategyLibraryService,
+          useValue: {
+            library: () => null,
+            load: async () => [],
+            entryOf: () => ({ document, base: 2, pending: 'none' }),
+            remove: async (read: StrategyDocument) => {
+              removed.push(read);
+              return removeAnswers;
+            },
+          },
+        },
+        { provide: PairsApiService, useValue: { list: () => pairs() } },
+        {
+          provide: WatchlistService,
+          useValue: {
+            load: async () => [
+              { coin: 'SOL', strategyRefs: [{ strategyId: 'st_1', visible: true }] },
+              { coin: 'DOGE' },
+            ],
+          },
+        },
+        {
+          provide: ActionSheetController,
+          useValue: {
+            create: async () => ({
+              present: async () => {},
+              onDidDismiss: async () => ({ role: 'destructive' }),
+            }),
+          },
+        },
+        {
+          provide: AlertController,
+          useValue: {
+            create: async (options: { header: string; message: string }) => {
+              alerts.push(options);
+              return {
+                present: async () => {},
+                onDidDismiss: async () => ({ role: answer }),
+              };
+            },
+          },
+        },
+        { provide: AuthService, useValue: { isLoggedIn: () => loggedIn } },
+      ],
+    });
+
+    toastCtrl = TestBed.inject(ToastController) as unknown as typeof toastCtrl;
+    toastCtrl.messages.length = 0;
+    page = TestBed.runInInjectionContext(() => new StrategiesPage());
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('names what it touches, and only the pairs and charts of this strategy', async () => {
+    await page.openActions(document, new Event('click'));
+
+    expect(alerts[0].header).toBe('Delete “Breakout”?');
+    expect(alerts[0].message.split('\n')).toEqual([
+      'It is deleted from your account and your other devices too. This cannot be undone.',
+      'Bot pairs made from it (xyz:BRENTOIL) keep their own copy: nothing changes for the bot.',
+      'Charts that lose it: SOL.',
+    ]);
+    expect(removed).toEqual([document]);
+  });
+
+  it.each(['cancel', 'backdrop'])('deletes nothing on %s', async (role) => {
+    answer = role;
+    await page.openActions(document, new Event('click'));
+    expect(removed).toEqual([]);
+  });
+
+  it('asks the account nothing without a token, and stays true without the names', async () => {
+    loggedIn = false;
+    pairs = () => {
+      throw new Error('must not be called');
+    };
+    await page.openActions(document, new Event('click'));
+    expect(alerts[0].message).toContain('Bot pairs made from it keep their own copy');
+  });
+
+  it.each([
+    ['refuses', () => throwError(() => new Error('offline'))],
+    ['never answers', () => NEVER],
+  ])('still asks, without the names, when the account %s', async (_, answers) => {
+    vi.useFakeTimers();
+    pairs = answers;
+
+    const deletion = page.openActions(document, new Event('click'));
+    await vi.advanceTimersByTimeAsync(2_000);
+    await deletion;
+
+    expect(alerts[0].message).toContain('Bot pairs made from it keep their own copy');
+    expect(removed).toHaveLength(1);
+  });
+
+  it('says so when the strategy changed on another device in the meantime', async () => {
+    removeAnswers = false;
+    await page.openActions(document, new Event('click'));
+    expect(toastCtrl.messages.at(-1)).toContain('was not deleted');
   });
 });
 

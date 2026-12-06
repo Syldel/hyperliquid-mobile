@@ -17,3 +17,9 @@ ion-item {
 ion-note {
   font-size: 0.8rem;
 }
+
+// Comme dans la liste (`strategies.page.scss`) : l'origine passe à la ligne au lieu d'être coupée.
+.origin {
+  font-size: 0.8rem;
+  white-space: normal;
+}

@@ -104,7 +104,7 @@ describe('StrategyLibraryService', () => {
     const created = await service.create('Breakout');
     address = null;
 
-    await expect(service.save({ ...created, name: 'Renamed' })).rejects.toThrow();
+    await expect(service.save({ ...created, name: 'Renamed' }, created)).rejects.toThrow();
 
     expect(service.documents().map((document) => document.name)).toEqual(['Breakout']);
   });
@@ -152,15 +152,30 @@ describe('StrategyLibraryService', () => {
     expect(service.documents()).toEqual([]);
   });
 
+  // « + » puis « Cancel » laissait une « New strategy » vide, envoyée au compte.
+  it('drafts a new strategy without storing anything until it is saved', async () => {
+    const draft = await service.draft('  Breakout  ');
+    expect(draft.name).toBe('Breakout');
+    expect(service.documents()).toEqual([]);
+    expect(storage.store.size).toBe(0);
+
+    await service.save(draft, null);
+    expect(service.documents().map((document) => document.id)).toEqual([draft.id]);
+  });
+
+  it('refuses a draft without a wallet, before any work goes into it', async () => {
+    address = null;
+    await expect(service.draft('Orphan')).rejects.toThrow(/wallet/i);
+  });
+
   it('updates an existing document in place and bumps updatedAt', async () => {
     const created = await service.create('Draft');
     const rules: StrategyRules = { long: { entry: filledGroup } };
 
-    const saved = await service.save({
-      ...created,
-      name: '  Renamed  ',
-      block: withBlockRules(created.block, rules),
-    });
+    const { document: saved } = await service.save(
+      { ...created, name: '  Renamed  ', block: withBlockRules(created.block, rules) },
+      created,
+    );
 
     expect(service.documents()).toHaveLength(1);
     expect(saved.name).toBe('Renamed');
@@ -174,13 +189,16 @@ describe('StrategyLibraryService', () => {
   it('saves an incomplete strategy, pruning the branches left empty', async () => {
     const created = await service.create('Draft');
 
-    const saved = await service.save({
-      ...created,
-      block: withBlockRules(created.block, {
-        long: { entry: filledGroup, exit: emptyGroup },
-        short: { entry: emptyGroup },
-      }),
-    });
+    const { document: saved } = await service.save(
+      {
+        ...created,
+        block: withBlockRules(created.block, {
+          long: { entry: filledGroup, exit: emptyGroup },
+          short: { entry: emptyGroup },
+        }),
+      },
+      created,
+    );
 
     expect(saved.block.short).toBeUndefined();
     expect(saved.block.long!.signals!.entry).toBe(filledGroup);
@@ -190,14 +208,14 @@ describe('StrategyLibraryService', () => {
   it('never lowers a schemaVersion written by a newer build', async () => {
     const created = await service.create('From the future');
 
-    const saved = await service.save({ ...created, schemaVersion: 7 });
+    const { document: saved } = await service.save({ ...created, schemaVersion: 7 }, created);
     expect(saved.schemaVersion).toBe(7);
   });
 
   it('duplicates under a fresh id without touching the source', async () => {
-    const source = await service.save({
-      ...(await service.create('Original')),
-      block: { exitBehavior: 'NEVER', long: { signals: { enabled: true, entry: filledGroup } } },
+    const source = await service.create('Original', {
+      exitBehavior: 'NEVER',
+      long: { signals: { enabled: true, entry: filledGroup } },
     });
 
     const copy = await service.duplicate(source.id);
@@ -218,10 +236,15 @@ describe('StrategyLibraryService', () => {
       name: 'Original',
       author: 'rabby_01',
     };
-    const source = await service.save({
-      ...(await service.create('Original')),
-      forkedFrom: origin,
-    });
+    const source = await service.create('Original');
+    // Comme le compte la range : `save` n'écrit jamais d'origine.
+    await service.update(address!, (library) => ({
+      ...library,
+      entries: library.entries.map((entry) => ({
+        ...entry,
+        document: { ...entry.document, forkedFrom: origin },
+      })),
+    }));
 
     const copy = await service.duplicate(source.id);
 
@@ -240,7 +263,9 @@ describe('StrategyLibraryService', () => {
     await service.rename(created.id, 'New name');
     expect(service.getById(created.id)!.name).toBe('New name');
 
-    await service.remove(created.id);
+    // Le document d'avant n'est plus celui qui est rangé : on ne supprime que ce qu'on a lu.
+    expect(await service.remove(created)).toBe(false);
+    expect(await service.remove(service.getById(created.id)!)).toBe(true);
     expect(service.documents()).toEqual([]);
     expect(await service.load()).toEqual([]);
   });
@@ -282,7 +307,7 @@ describe('StrategyLibraryService', () => {
       entries: [{ document: created, base: 3, pending: 'none' }],
     }));
 
-    await service.remove(created.id);
+    await service.remove(created);
 
     expect(service.documents()).toEqual([]);
     expect(service.getById(created.id)).toBeUndefined();
@@ -299,7 +324,7 @@ describe('StrategyLibraryService', () => {
 
     expect(service.entryOf(created.id)).toEqual({ document: created, base: 3, pending: 'none' });
 
-    await service.remove(created.id);
+    await service.remove(created);
     expect(service.entryOf(created.id)).toBeUndefined();
   });
 
@@ -308,7 +333,7 @@ describe('StrategyLibraryService', () => {
     service.localChanges$.subscribe((address) => changed.push(address));
 
     const created = await service.create('Breakout');
-    await service.remove('st_unknown');
+    await service.remove({ ...created, id: 'st_unknown' });
     await service.importMissing([created]);
 
     expect(changed).toEqual([WALLET_A]);

@@ -237,16 +237,12 @@ un trou muet, et le seul de la série qui était déjà atteignable avec un seul
 
 # Limites connues
 
-**La bibliothèque ne survit pas au changement d'appareil.** Elle est locale et partitionnée
-par wallet. Une paire du bot en garde un instantané, donc le bot continue de tourner — mais
-les stratégies elles-mêmes sont perdues.
-
-C'est **assumé** : tant qu'il n'y a qu'un utilisateur, l'objectif est de valider
-l'architecture et le rule-builder avant de figer une persistance. La réponse est un
-import/export JSON **par le presse-papier**, en place depuis le 2026-10-15, qui ouvre en
-prime l'écriture assistée de stratégies (`domain/strategy-transfer.util.ts`). Voir
-[../roadmap.md](../roadmap.md#décidé--la-bibliothèque-reste-locale) avant d'entreprendre
-quoi que ce soit sur ce sujet.
+**Une stratégie supprimée ne se récupère pas dans l'app.** La bibliothèque est sur le compte depuis l'étape
+5c : elle survit au changement d'appareil, et une suppression gagne tous les appareils. Le compte en garde une
+trace 90 jours, qu'aucun écran ne sait relire. La suppression se confirme depuis le 2026-12-06, et l'export
+JSON par le presse-papier (`domain/strategy-transfer.util.ts`) reste la sauvegarde. Une paire du bot garde sa
+copie, donc le bot continue de tourner. Voir
+[strategy-model.md](strategy-model.md#modifier-et-supprimer-sans-perte-depuis-le-2026-12-06).
 
 **Une paire que le bot n'exécute pas se signale, elle ne se répare pas toute seule.**
 Deux cas mènent au même résultat — pas de `shortname` du tout (paire héritée), ou un

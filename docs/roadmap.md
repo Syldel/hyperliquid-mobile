@@ -232,21 +232,19 @@ d'un autre. Voir
 
 ---
 
-# Décidé : la bibliothèque reste locale
+# Fait : la bibliothèque est sur le compte
 
-La bibliothèque de stratégies vit en stockage local, partitionnée par wallet. Elle ne
-survit donc pas à une réinstallation de l'application ni à un changement d'appareil.
+La bibliothèque de stratégies vit sur le compte (`nest-mongo-user`) depuis l'étape 5c (2026-12-01), et
+chaque appareil en garde une copie utilisable hors ligne. Elle survit donc à une réinstallation et à un
+changement d'appareil, une fois l'appareil connecté. Les règles de la synchronisation sont dans
+[strategies/strategy-model.md](strategies/strategy-model.md#la-synchronisation-telle-que-5c1-la-faite).
 
-**C'est assumé pour l'instant.** L'utilisateur est aujourd'hui seul sur cette application ;
-garder les stratégies sur son téléphone n'est pas un problème réel, sauf réinstallation.
-En faire un sujet maintenant reviendrait à figer une persistance avant d'avoir validé ce
-qu'on y range.
-
-Ne pas construire de bibliothèque persistante côté serveur sans une décision explicite.
+Cette section s'intitulait « Décidé : la bibliothèque reste locale » et interdisait de construire une
+persistance côté serveur sans décision explicite. Cette décision a été prise le 2026-11-23.
 
 ## Fait : import / export JSON, par le presse-papier
 
-La réponse immédiate au risque de perte, et elle apporte plus que de la sauvegarde.
+La réponse au risque de perte quand la bibliothèque était locale, et elle apporte plus que de la sauvegarde.
 
 Le vrai gain visé est un **circuit d'écriture assistée** : une IA qui connaît ce projet,
 ses indicateurs et les constructions logiques qu'il autorise produit directement des
@@ -312,12 +310,6 @@ l'écriture passe par `navigator.clipboard`.
 ⚠️ L'import **n'appelle pas** `POST /exchanges/strategies/validate` : la bibliothèque
 accepte déjà les brouillons, et la validation vit là où elle se montre déjà — le builder,
 l'attachement à un chart, l'envoi au bot.
-
-## Plus tard : une bibliothèque persistante
-
-Le jour où plusieurs appareils ou plusieurs utilisateurs entrent en jeu. Cela passera par
-le service utilisateur, et demandera de décider à qui appartient une stratégie — à
-l'appareil ou au compte. Ce n'est pas un chantier de code, c'est une décision d'abord.
 
 ## Plus tard : le mode de marge et le levier depuis le mobile
 

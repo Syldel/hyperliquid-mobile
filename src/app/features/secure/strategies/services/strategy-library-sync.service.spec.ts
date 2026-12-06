@@ -168,7 +168,7 @@ describe('StrategyLibrarySyncService', () => {
     it('sends an edit with the version it rests on', async () => {
       await joinedWith({ document: doc('st_a', 'Before'), base: 1, pending: 'none' });
 
-      const saved = await library.save(doc('st_a', 'After'));
+      const { document: saved } = await library.save(doc('st_a', 'After'), doc('st_a', 'Before'));
       await sync.sync();
 
       expect(api.calls).toContainEqual({ method: 'PUT', id: 'st_a', expectedVersion: 1 });
@@ -180,7 +180,7 @@ describe('StrategyLibrarySyncService', () => {
     it('sends a deletion, and forgets the document once the account has taken it', async () => {
       await joinedWith({ document: doc('st_a'), base: 3, pending: 'none' });
 
-      await library.remove('st_a');
+      await library.remove(doc('st_a'));
       await sync.sync();
 
       expect(api.calls).toContainEqual({ method: 'DELETE', id: 'st_a', expectedVersion: 3 });
@@ -203,9 +203,9 @@ describe('StrategyLibrarySyncService', () => {
       api.beforeAnswer = async (call) => {
         if (call.method !== 'PUT') return;
         api.beforeAnswer = null;
-        await library.save(doc('st_a', 'Edited during the send'));
+        await library.save(doc('st_a', 'Edited during the send'), doc('st_a', 'Sent'));
       };
-      await library.save(doc('st_a', 'Sent'));
+      await library.save(doc('st_a', 'Sent'), doc('st_a', 'v1'));
 
       await sync.sync();
 
@@ -222,7 +222,7 @@ describe('StrategyLibrarySyncService', () => {
       api.beforeAnswer = async (call) => {
         if (call.method !== 'PUT') return;
         api.beforeAnswer = null;
-        await library.remove(created.id);
+        await library.remove(created);
       };
 
       await sync.sync();
@@ -251,7 +251,7 @@ describe('StrategyLibrarySyncService', () => {
       await joinedWith({ document: doc('st_a', 'v1'), base: 1, pending: 'none' });
       api.writeElsewhere(doc('st_a', 'Changed on the PC'));
 
-      await library.save(doc('st_a', 'Changed on the phone'));
+      await library.save(doc('st_a', 'Changed on the phone'), doc('st_a', 'v1'));
       await sync.sync();
 
       const names = library.documents().map((d) => d.name);
@@ -260,6 +260,56 @@ describe('StrategyLibrarySyncService', () => {
       expect(api.records.map((r) => r.name)).toEqual(names);
       expect(entries().every((e) => e.pending === 'none')).toBe(true);
       expect(library.library()!.journal.map((e) => e.kind)).toContain('kept-as-copy');
+    });
+
+    // Un passage (retour sur la liste, token arrivé) tombe pendant que l'éditeur est ouvert : la base
+    // avance, et l'enregistrement partait à la bonne version, sans `409`.
+    it('never overwrites a version pulled while the strategy was being edited', async () => {
+      await joinedWith({ document: doc('st_a', 'v1'), base: 1, pending: 'none' });
+      const opened = library.getById('st_a')!;
+      api.writeElsewhere(doc('st_a', 'Changed on the PC'));
+      await sync.sync();
+
+      const outcome = await library.save({ ...opened, name: 'Changed on the phone' }, opened);
+      await sync.sync();
+
+      expect(outcome).toMatchObject({ kind: 'kept-as-copy', since: 'changed' });
+      expect(api.find('st_a')).toMatchObject({ name: 'Changed on the PC', version: 2 });
+      expect(api.find(outcome.document.id)).toMatchObject({ name: outcome.document.name });
+    });
+
+    // L'éditeur reste ouvert après un enregistrement incomplet : le premier perd le conflit, et le
+    // second écrasait la version du compte que ce conflit venait de ranger.
+    it('never overwrites, on a second save, the version that won the first', async () => {
+      await joinedWith({ document: doc('st_a', 'v1'), base: 1, pending: 'none' });
+      const opened = library.getById('st_a')!;
+      api.writeElsewhere(doc('st_a', 'Changed on the PC'));
+      const first = await library.save({ ...opened, name: 'Phone, first save' }, opened);
+      await sync.sync();
+
+      await library.save({ ...first.document, name: 'Phone, second save' }, first.document);
+      await sync.sync();
+
+      expect(api.find('st_a')).toMatchObject({ name: 'Changed on the PC', version: 2 });
+      expect(api.records.map((record) => record.name)).toEqual([
+        'Changed on the PC',
+        expect.stringMatching(/^Phone, first save \(conflict/),
+        expect.stringMatching(/^Phone, second save \(conflict/),
+      ]);
+    });
+
+    it('lets the editor save several times in a row over its own accepted writes', async () => {
+      await joinedWith({ document: doc('st_a', 'v1'), base: 1, pending: 'none' });
+      const opened = library.getById('st_a')!;
+
+      const first = await library.save({ ...opened, name: 'First' }, opened);
+      await sync.sync();
+      const second = await library.save({ ...first.document, name: 'Second' }, first.document);
+      await sync.sync();
+
+      expect(second.kind).toBe('written');
+      expect(api.records).toHaveLength(1);
+      expect(api.find('st_a')).toMatchObject({ name: 'Second', version: 3 });
     });
 
     it('takes a newer version from the account when nothing waits here', async () => {
@@ -288,7 +338,7 @@ describe('StrategyLibrarySyncService', () => {
       await joinedWith({ document: doc('st_a', 'v1'), base: 1, pending: 'none' });
       api.writeElsewhere(doc('st_a', 'Still wanted on the PC'));
 
-      await library.remove('st_a');
+      await library.remove(doc('st_a', 'v1'));
       await sync.sync();
 
       expect(library.documents()).toEqual([doc('st_a', 'Still wanted on the PC')]);
@@ -314,7 +364,7 @@ describe('StrategyLibrarySyncService', () => {
     it('keeps the change waiting and says the service could not be reached', async () => {
       await joinedWith({ document: doc('st_a', 'v1'), base: 1, pending: 'none' });
       loggedIn.set(false);
-      await library.save(doc('st_a', 'Edited'));
+      await library.save(doc('st_a', 'Edited'), doc('st_a', 'v1'));
       loggedIn.set(true);
       api.failNext(http(0));
 
@@ -334,7 +384,7 @@ describe('StrategyLibrarySyncService', () => {
     it('asks to sign in again on a refused token, and keeps the change waiting', async () => {
       await joinedWith({ document: doc('st_a', 'v1'), base: 1, pending: 'none' });
       loggedIn.set(false);
-      await library.save(doc('st_a', 'Edited'));
+      await library.save(doc('st_a', 'Edited'), doc('st_a', 'v1'));
       loggedIn.set(true);
       api.failNext(http(401));
 
@@ -466,7 +516,7 @@ describe('StrategyLibrarySyncService', () => {
       await importedHere();
       api.writeElsewhere(imported('Changed on the PC'));
 
-      await library.save(imported('Changed on the phone'));
+      await library.save(imported('Changed on the phone'), imported());
       await sync.sync();
 
       const kept = api.records.find((record) => record.name.startsWith('Changed on the phone'));

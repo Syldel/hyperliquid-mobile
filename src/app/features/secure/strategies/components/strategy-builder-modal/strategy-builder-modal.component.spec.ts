@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ModalController, ToastController } from '@ionic/angular/standalone';
+import { AlertController, ModalController, ToastController } from '@ionic/angular/standalone';
 import { BotService } from '@services/bot.service';
 import type {
   IExchangeStrategy,
@@ -8,7 +8,7 @@ import type {
   StrategyRules,
   StrategyValidationResult,
 } from '@syldel/trading-shared-types';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import {
   emptyBlock,
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
@@ -17,6 +17,7 @@ import {
 } from '../../models/strategy-document.model';
 import { latentEntryGroup } from '../../../bot-strategies/components/latent-list-editor/latent-list.form';
 import { protectiveEntryGroup } from '../../../bot-strategies/components/protection-list-editor/protection-list.form';
+import type { SaveOutcome } from '../../domain/library-sync.util';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
 import { StrategyBuilderModalComponent } from './strategy-builder-modal.component';
 
@@ -60,11 +61,18 @@ describe('StrategyBuilderModalComponent save flow', () => {
   let validationResult: StrategyValidationResult;
   let validationFails: boolean;
   let saveFails: boolean;
+  /** Ce que chaque enregistrement a dit remplacer. */
+  let reads: (StrategyDocument | null)[];
+  /** La réponse de la bibliothèque, quand elle n'est pas « rangé à sa place ». */
+  let outcomeOf: ((doc: StrategyDocument) => SaveOutcome) | null;
+  let alerts: { header: string; message: string }[];
+  let alertRole: string;
 
-  function mount(rules: StrategyRules): void {
+  function mount(rules: StrategyRules, isNew = false): void {
     fixture = TestBed.createComponent(StrategyBuilderModalComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('initialDocument', document(rules));
+    fixture.componentRef.setInput('isNew', isNew);
     fixture.detectChanges();
   }
 
@@ -74,6 +82,10 @@ describe('StrategyBuilderModalComponent save flow', () => {
     validationResult = { valid: true, issues: [] };
     validationFails = false;
     saveFails = false;
+    reads = [];
+    outcomeOf = null;
+    alerts = [];
+    alertRole = 'cancel';
 
     TestBed.configureTestingModule({
       imports: [StrategyBuilderModalComponent],
@@ -96,10 +108,26 @@ describe('StrategyBuilderModalComponent save flow', () => {
         {
           provide: StrategyLibraryService,
           useValue: {
-            save: async (doc: StrategyDocument) => {
+            save: async (
+              doc: StrategyDocument,
+              read: StrategyDocument | null,
+            ): Promise<SaveOutcome> => {
               if (saveFails) throw new Error('no wallet');
               saved.push(doc);
-              return doc;
+              reads.push(read);
+              return outcomeOf?.(doc) ?? { kind: 'written', document: doc };
+            },
+          },
+        },
+        {
+          provide: AlertController,
+          useValue: {
+            create: async (options: { header: string; message: string }) => {
+              alerts.push(options);
+              return {
+                present: async () => {},
+                onDidDismiss: async () => ({ role: alertRole }),
+              };
             },
           },
         },
@@ -456,6 +484,128 @@ describe('StrategyBuilderModalComponent save flow', () => {
         'xyz:BRENTOIL · Oracle Flow Reversion',
       );
       expect(host.querySelector('ion-input[label="Name"]')).toBeNull();
+    });
+  });
+
+  /** Un autre appareil a touché à la stratégie pendant l'édition : la règle est dans `applySave`. */
+  describe('when the strategy moved while it was open', () => {
+    const emptyEntryWithExit = {
+      long: { entry: { type: 'logical', operator: 'AND', conditions: [] }, exit: filledGroup },
+    } as StrategyRules;
+
+    it('says what it read, then what it saved, as the only version it may replace', async () => {
+      mount(emptyEntryWithExit);
+      await component.save();
+      component.store.setName('Second');
+      await component.save();
+
+      expect(reads).toEqual([document(emptyEntryWithExit), saved[0]]);
+    });
+
+    it('replaces nothing on the first save of a new strategy', async () => {
+      mount(emptyEntryWithExit, true);
+      await component.save();
+      await component.save();
+
+      expect(reads).toEqual([null, saved[0]]);
+    });
+
+    it.each([
+      ['changed', 'Changed on another device', 'That version is kept, and yours is saved as'],
+      ['deleted', 'Deleted on another device', 'Your version is kept as a new strategy,'],
+    ] as const)('says where the work went when it was %s, and goes on there', async (...row) => {
+      const [since, header, sentence] = row;
+      mount(emptyEntryWithExit);
+      component.store.setName('Mine');
+      outcomeOf = (doc) => ({
+        kind: 'kept-as-copy',
+        since,
+        document: { ...doc, id: 'st_copy', name: 'Mine (conflict)' },
+      });
+
+      await component.save();
+
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0].header).toBe(header);
+      expect(alerts[0].message).toContain(`“Breakout” was ${since} on another device`);
+      expect(alerts[0].message).toContain(`${sentence} “Mine (conflict)”.`);
+      expect(component.store.toDocument()).toMatchObject({
+        id: 'st_copy',
+        name: 'Mine (conflict)',
+      });
+    });
+
+    it('closes on the newer version when nothing was edited here, and says so', async () => {
+      const newer = { ...document({}), name: 'From the PC' };
+      mount({ long: { entry: filledGroup } });
+      outcomeOf = () => ({ kind: 'newer-kept', document: newer });
+
+      await component.save();
+
+      expect(alerts[0].message).toContain('You had changed nothing');
+      expect(validated).toEqual([]);
+      expect(modalCtrl.dismissed).toEqual([{ data: newer, role: 'confirm' }]);
+    });
+  });
+
+  /**
+   * Cancel, le bouton retour, Échap et le balayage d'une feuille passent tous par `canDismiss` :
+   * des modifications s'y perdaient sans question.
+   */
+  describe('closing without saving', () => {
+    it('closes at once when nothing was changed', async () => {
+      mount({ long: { entry: filledGroup } });
+
+      expect(await component.confirmDismiss('cancel')).toBe(true);
+      expect(alerts).toEqual([]);
+    });
+
+    it.each([
+      ['stays open on', 'cancel', false],
+      ['stays open on a dismissed', 'backdrop', false],
+      ['closes on', 'destructive', true],
+    ])('asks before losing changes, and %s %s', async (_, answer, closes) => {
+      mount({ long: { entry: filledGroup } });
+      component.store.setName('Renamed');
+      alertRole = answer;
+
+      expect(await component.confirmDismiss('backdrop')).toBe(closes);
+      expect(alerts[0].header).toBe('Discard your changes?');
+    });
+
+    it('never asks when it closes on a save', async () => {
+      mount({ long: { entry: filledGroup } });
+      component.store.setName('Renamed');
+
+      expect(await component.confirmDismiss('confirm')).toBe(true);
+      expect(alerts).toEqual([]);
+    });
+
+    it('holds the Ionic modal it sits in', () => {
+      fixture = TestBed.createComponent(StrategyBuilderModalComponent);
+      const modal = window.document.createElement('ion-modal') as HTMLIonModalElement;
+      modal.appendChild(fixture.nativeElement as HTMLElement);
+      fixture.componentRef.setInput('initialDocument', document({}));
+      fixture.detectChanges();
+
+      expect(typeof modal.canDismiss).toBe('function');
+    });
+
+    // La réponse du bot arrivée après un abandon fermait la modale d'en dessous — celle de la
+    // paire — en lui rendant ce document comme le sien.
+    it('closes nothing more once it was abandoned during the verdict of the bot', async () => {
+      const verdict = new Subject<StrategyValidationResult>();
+      mount({ long: { entry: filledGroup } });
+      TestBed.inject(BotService).validateStrategy = () => verdict;
+      const saving = component.save();
+      await vi.waitFor(() => expect(verdict.observed).toBe(true));
+
+      await component.confirmDismiss('cancel');
+      verdict.next({ valid: true, issues: [] });
+      verdict.complete();
+      await saving;
+
+      expect(modalCtrl.dismissed).toEqual([]);
     });
   });
 

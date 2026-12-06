@@ -7,6 +7,8 @@ import {
   applyDeleted,
   applyJoin,
   applyPull,
+  applyRemoval,
+  applySave,
   applyWritten,
   conflictCopyName,
   documentOfRecord,
@@ -507,6 +509,151 @@ describe('applyConflict', () => {
     const library = joined(entry(doc('st_a'), 2));
 
     expect(applyConflict(library, 'st_a', record(doc('st_a', 'X'), 3), newId, NOW)).toBe(library);
+  });
+});
+
+/**
+ * Enregistrer depuis l'éditeur. Un passage de synchronisation peut changer le document pendant
+ * qu'on l'édite : on ne remplace que ce qu'on a lu, sinon la version de l'autre appareil
+ * disparaîtrait sans conflit (éprouvé le 2026-12-06).
+ */
+describe('applySave', () => {
+  const read = doc('st_a', 'Read');
+  const mine = doc('st_a', 'Mine', { updatedAt: NOW });
+  const save = (
+    library: WalletLibrary,
+    document: StrategyDocument,
+    from: StrategyDocument | null,
+  ) => applySave(library, document, from, newId, NOW);
+
+  it('replaces the document it was edited from, on the version it already rests on', () => {
+    const { library, outcome } = save(joined(entry(read, 3)), mine, read);
+
+    expect(outcome).toEqual({ kind: 'written', document: mine });
+    expect(library.entries).toEqual([entry(mine, 3, 'write')]);
+    expect(library.journal).toEqual([]);
+  });
+
+  it('adds a new document as a creation to send', () => {
+    const { library, outcome } = save(joined(), mine, null);
+
+    expect(outcome).toEqual({ kind: 'written', document: mine });
+    expect(library.entries).toEqual([entry(mine, 0, 'write')]);
+  });
+
+  it('never takes the id of a stored document for a new one', () => {
+    const { library, outcome } = save(joined(entry(read, 3)), mine, null);
+
+    expect(outcome.kind).toBe('kept-as-copy');
+    expect(library.entries[0]).toEqual(entry(read, 3));
+  });
+
+  it('keeps the version that arrived while editing, and the edit as a copy to send', () => {
+    const arrived = doc('st_a', 'From the PC');
+
+    const { library, outcome } = save(joined(entry(arrived, 4)), mine, read);
+
+    const copy = {
+      ...mine,
+      id: 'st_new_1',
+      name: conflictCopyName('Mine', NOW),
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    expect(outcome).toEqual({ kind: 'kept-as-copy', document: copy, since: 'changed' });
+    expect(library.entries).toEqual([entry(arrived, 4), entry(copy, 0, 'write')]);
+    expect(library.journal).toEqual([
+      {
+        at: NOW,
+        kind: 'kept-as-copy',
+        name: 'Mine',
+        detail: `changed on another device while it was being edited: this device's version is kept as “${copy.name}”`,
+      },
+    ]);
+  });
+
+  // Réécrire sous le même `id` ressusciterait une stratégie que l'utilisateur a supprimée.
+  it.each([
+    ['is gone', joined()],
+    ['is waiting to be deleted', joined(entry(read, 3, 'delete'))],
+  ])('keeps the edit as a copy when the document %s', (_, before) => {
+    const { library, outcome } = save(before, mine, read);
+
+    expect(outcome).toMatchObject({ kind: 'kept-as-copy', since: 'deleted' });
+    expect(library.entries).toEqual([...before.entries, entry(outcome.document, 0, 'write')]);
+    expect(outcome.document.id).toBe('st_new_1');
+    expect(library.journal[0].detail).toMatch(/^deleted on another device/);
+  });
+
+  it.each([
+    ['newer-kept', 'nothing was edited', read],
+    [
+      'written',
+      'the edit is the same as what arrived',
+      doc('st_a', 'From the PC', { updatedAt: NOW }),
+    ],
+  ])('answers %s and makes no copy when %s', (kind, _, document) => {
+    const arrived = doc('st_a', 'From the PC');
+    const before = joined(entry(arrived, 4));
+
+    const { library, outcome } = save(before, document, read);
+
+    expect(outcome).toEqual({ kind, document: arrived });
+    expect(library).toBe(before);
+  });
+
+  // L'accusé du compte fait avancer la base, et l'origine peut arriver après coup : rien de ce
+  // que l'utilisateur voit n'a changé sous l'éditeur.
+  it('sees no change in a new date, a new version or an origin added by the account', () => {
+    const origin = { publishedId: 'pub_1', version: 1, name: 'Read', author: 'rabby_01' };
+    const stored = { ...read, updatedAt: 50, forkedFrom: origin };
+
+    const { library, outcome } = save(joined(entry(stored, 9)), mine, read);
+
+    expect(outcome).toEqual({ kind: 'written', document: { ...mine, forkedFrom: origin } });
+    expect(library.entries).toEqual([
+      entry({ ...mine, forkedFrom: origin } as StrategyDocument, 9, 'write'),
+    ]);
+  });
+
+  it('leaves the origin with the stored version, not with the copy', () => {
+    const origin = { publishedId: 'pub_1', version: 1, name: 'Read', author: 'rabby_01' };
+    const arrived = doc('st_a', 'From the PC', { forkedFrom: origin });
+
+    const { library, outcome } = save(
+      joined(entry(arrived, 4)),
+      { ...mine, forkedFrom: origin },
+      { ...read, forkedFrom: origin },
+    );
+
+    expect(outcome.document).not.toHaveProperty('forkedFrom');
+    expect(library.entries[0].document.forkedFrom).toEqual(origin);
+    expect(library.journal[0].detail).toContain(ORIGIN_DROPPED);
+  });
+});
+
+describe('applyRemoval', () => {
+  it('turns the document that was read into a deletion to send', () => {
+    const before = joined(entry(doc('st_a'), 3));
+
+    expect(applyRemoval(before, doc('st_a', 'st_a', { updatedAt: 99 }))).toEqual({
+      library: joined(entry(doc('st_a'), 3, 'delete')),
+      removed: true,
+    });
+  });
+
+  // Arrivée pendant que la confirmation était ouverte : personne n'a décidé de la supprimer.
+  it('leaves alone a version that was never seen', () => {
+    const before = joined(entry(doc('st_a', 'From the PC'), 4));
+
+    const { library, removed } = applyRemoval(before, doc('st_a', 'Read'));
+
+    expect(removed).toBe(false);
+    expect(library).toBe(before);
+  });
+
+  it('has nothing left to do for a document already gone', () => {
+    expect(applyRemoval(joined(), doc('st_a'))).toEqual({ library: joined(), removed: true });
   });
 });
 

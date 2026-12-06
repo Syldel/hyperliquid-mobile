@@ -9,6 +9,7 @@ import type {
   StrategyRules,
   StrategySideKey,
 } from '@syldel/trading-shared-types';
+import { canonicalJson } from '../domain/library-sync.util';
 import {
   collectEditorIssues,
   locateIssue,
@@ -68,6 +69,10 @@ import {
 @Injectable()
 export class StrategyBuilderStore {
   private readonly _document = signal<StrategyDocument | null>(null);
+  /** Voir `stored`. */
+  private readonly _stored = signal<StrategyDocument | null>(null);
+  /** Le contenu (`contentKey`) à l'ouverture ou au dernier enregistrement : voir `dirty`. */
+  private readonly _baseline = signal('');
   private readonly _name = signal('');
   private readonly _rules = signal<StrategyRules>({});
   /**
@@ -119,6 +124,11 @@ export class StrategyBuilderStore {
   private readonly _saveAttempted = signal(false);
 
   readonly document = this._document.asReadonly();
+  /**
+   * Ce que la bibliothèque rangeait quand on l'a lu, ou à notre dernier enregistrement ; `null` tant
+   * qu'un document neuf n'a pas été enregistré. C'est ce qu'on a le droit de remplacer (`applySave`).
+   */
+  readonly stored = this._stored.asReadonly();
   readonly name = this._name.asReadonly();
   readonly rules = this._rules.asReadonly();
   readonly active = this._active.asReadonly();
@@ -143,6 +153,14 @@ export class StrategyBuilderStore {
       withRules,
     );
   });
+
+  /**
+   * Fermer maintenant perdrait-il une modification ? Jugé sur ce qui serait enregistré : une branche
+   * ajoutée et laissée vide, ou une modification défaite à la main, n'a rien à perdre.
+   */
+  readonly dirty = computed(
+    () => contentKey(this._name().trim(), this.block()) !== this._baseline(),
+  );
   readonly editedPaths = this._editedPaths.asReadonly();
   readonly focusedPath = this._focusedPath.asReadonly();
   readonly canUndo = computed(() => this._history().length > 0);
@@ -268,8 +286,10 @@ export class StrategyBuilderStore {
     );
   });
 
-  open(document: StrategyDocument): void {
+  /** `stored` : ce que la bibliothèque range de ce document, `null` s'il est neuf (voir `stored`). */
+  open(document: StrategyDocument, stored: StrategyDocument | null = document): void {
     this._document.set(document);
+    this._stored.set(stored);
     this._name.set(document.name);
     this._rules.set(documentRules(document));
     // Un côté sans signaux s'affiche allumé : s'il reçoit des règles, c'est pour qu'elles
@@ -292,6 +312,19 @@ export class StrategyBuilderStore {
     this._focusedPath.set(null);
     this._serverIssues.set([]);
     this._saveAttempted.set(false);
+    this._baseline.set(contentKey(document.name.trim(), this.block()));
+  }
+
+  /**
+   * L'édition continue sur `saved`, le document rangé pour l'enregistrement de `sent` — qui peut
+   * être une copie, sous un autre `id` et un autre nom. Ce qui a été changé pendant l'écriture reste
+   * à l'écran, et reste à enregistrer.
+   */
+  noteSaved(sent: StrategyDocument, saved: StrategyDocument): void {
+    this._document.set(saved);
+    this._stored.set(saved);
+    if (this._name().trim() === sent.name) this._name.set(saved.name);
+    this._baseline.set(contentKey(saved.name, saved.block));
   }
 
   /** Enregistre le verdict du bot. Un tableau vide efface le précédent. */
@@ -480,4 +513,9 @@ export class StrategyBuilderStore {
       { rules: this._rules(), editedPaths: this._editedPaths() },
     ]);
   }
+}
+
+/** Le nom et le bloc, comparables à l'ordre des clés près. */
+function contentKey(name: string, block: StrategyBlock): string {
+  return canonicalJson({ name, block });
 }

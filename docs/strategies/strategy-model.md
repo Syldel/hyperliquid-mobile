@@ -761,7 +761,7 @@ refus d'une origine à la création dans `checkStrategyLibraryWrite` (`trading-s
   la fiche rend `404` à un nouvel import, et le rejeu d'une copie existante `200`. La bibliothèque n'a gagné que les
   deux copies légitimes ; le journal du compte a une ligne par import réel, aucune pour un rejeu ou un refus ; la
   console de l'app ne montre que les refus provoqués.
-- **Deux documents du même nom** — levé par 5e2a (section suivante) : la copie prend le nom publié, à l'identique —
+- **Deux documents du même nom** — levé par 5e2a dans la liste (section suivante), et dans le sélecteur des charts et des paires le 2026-12-06 seulement : la copie prend le nom publié, à l'identique —
   c'est ce qui garantit que sa version 1 égale la version publiée. Mesuré le 2026-12-03 : un auteur qui importe sa
   propre fiche voyait dans l'app deux « 5e1c import check » que rien ne distinguait. La liste montre désormais
   l'origine sous le nom de la copie.
@@ -929,6 +929,47 @@ le serveur ne distingue pas d'un autre appareil — réglé par une copie « (co
 `DELETE` acceptés, relus sur Atlas comme des traces datées. Contrastes calculés à 360 px dans les deux thèmes : 5,24:1
 au plus bas (« Not synced yet » et l'heure du journal, en clair). ⚠️ Reste un vrai conflit entre le PC et le téléphone.
 
+#### Modifier et supprimer sans perte, depuis le 2026-12-06
+
+Un audit avant la suite de la marketplace a trouvé une perte **muette**. Un passage de synchronisation pouvait
+tomber pendant que l'éditeur était ouvert : la `base` avançait avec la version de l'autre appareil, et « Save »
+écrivait par-dessus à la bonne version. Le compte acceptait sans `409`, et le travail de l'autre appareil
+disparaissait. Le même défaut frappait un second « Save », l'éditeur restant ouvert après un brouillon
+incomplet, quand le premier avait perdu un conflit.
+
+- **On ne remplace que ce qu'on a lu** (`applySave`). `library.save(document, read)` exige ce dont l'édition
+  est partie, ou `null` pour un document neuf. La comparaison porte sur le contenu (`sameContent`) et non sur la
+  version, que nos propres écritures font avancer.
+
+  | Ce qui est rangé au moment du « Save » | Ce qui se passe                                                           |
+  | -------------------------------------- | ------------------------------------------------------------------------- |
+  | ce qu'on a lu                          | remplacé                                                                  |
+  | autre chose, et on a édité             | ce qui est rangé reste ; l'édition devient une copie « (conflict …) »     |
+  | autre chose, sans rien avoir édité     | ce qui est rangé reste, sans copie ; l'éditeur le dit et se ferme         |
+  | déjà ce qu'on veut ranger              | rien à faire                                                              |
+  | plus rien (supprimé ailleurs)          | l'édition devient une stratégie neuve, l'ancien `id` n'est pas ressuscité |
+
+  L'éditeur l'explique dans une **alerte**, et continue sur la copie.
+
+- **Supprimer suit la même règle** (`applyRemoval`) : une version arrivée pendant que la confirmation était
+  ouverte n'est pas supprimée, et un toast le dit.
+- **Supprimer se confirme.** L'alerte nomme les paires tirées de la stratégie (elles gardent leur copie, rien ne
+  change pour le bot) et les charts de l'appareil qui la perdent. Sans jeton, ou sans réponse du compte en deux
+  secondes, la phrase reste vraie sans les nommer.
+- **Une stratégie neuve n'existe qu'à son premier « Save »** (`library.draft`). « + » puis « Cancel » laissait une
+  « New strategy » vide, envoyée au compte.
+- **Fermer l'éditeur demande avant de perdre des modifications**, copies de paires comprises. `canDismiss` est
+  posé par l'éditeur sur son `ion-modal` : Cancel, bouton retour, Échap et balayage y passent tous.
+- **Une réponse du bot arrivée après un abandon ne ferme plus rien.** Elle aurait fermé la modale d'en dessous,
+  celle de la paire, en lui rendant le document.
+
+Éprouvé : 29 mutations du code, toutes attrapées par les specs. Dans le navigateur, à 360 px, avec un wallet de
+test sans jeton : suppression annulée, « + » puis Cancel, Cancel, Échap et bouton retour (par l'événement d'Ionic)
+sur une modification, et une version écrite dans le stockage pendant l'édition.
+
+⚠️ **Pas encore éprouvé** : le balayage vers le bas de l'éditeur ouvert depuis une paire, le bouton retour d'un
+vrai téléphone, les noms des paires lus sur un vrai compte, et un vrai conflit entre le PC et le téléphone.
+
 #### La provenance telle que 5c2 l'a faite
 
 Décidé et fait le 2026-12-01, sur le contrat **0.43.0**. Le code : `pair-provenance.util.ts` (les règles, en fonctions
@@ -1087,6 +1128,7 @@ l'app et `nest-mongo-user` sont épinglés sur trading-shared-types **0.44.0** (
 | 5e1b — l'origine immuable     | **fait** (2026-12-02), tagué, vérifié en direct le 2026-12-03 — contrat 0.46.0 (`checkForkedFromChange`) : `forkedFrom` posé à la création, gardé par une écriture qui l'omet, refusé s'il change ; le double de l'app suit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 5e1c — l'import par le compte | **fait** (2026-12-03), tagué, vérifié en direct le même jour — contrat 0.47.0 : `POST /marketplace/:publishedId/import`, le compte copie et pose l'origine, `PUT` n'en pose jamais ; le double de l'app suit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 5e2a — l'origine dans l'app   | **fait** (2026-12-05) — `forkedFrom` porté en lecture seule, repris au compte à la même version, retiré de toute copie dérivée en le disant, montré sous le nom dans la liste                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| consolidation                 | **fait** (2026-12-06) — un « Save » ou une suppression ne touche que ce qui a été lu, création au premier « Save », confirmation avant de supprimer ou d'abandonner, origine dans le sélecteur                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 5e2b — la marketplace, app    | à faire — l'onglet Marketplace, importer par `POST /marketplace/:publishedId/import`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 5e2c — publier, dépublier     | à faire — après la décision sur la description publiée (⚠️ plus haut), un service de profil partagé pour les droits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 6                             | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |

@@ -28,6 +28,9 @@
           <span class="strategy-dot" slot="start" [style.background]="colorOf(document.id)"></span>
           <ion-label>
             <h2>{{ document.name }}</h2>
+            @if (originLine(document); as origin) {
+              <p class="origin">{{ origin }}</p>
+            }
             <ion-note>{{ branchSummary(document) }}</ion-note>
           </ion-label>
           @if (multiple()) {

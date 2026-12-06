@@ -6,11 +6,11 @@ import {
   liveDocuments,
   readWalletLibrary,
   withJournalRead,
-  withLocalRemoval,
   withLocalWrite,
   type LibraryEntry,
   type WalletLibrary,
 } from '../domain/library-state.util';
+import { applyRemoval, applySave, type SaveOutcome } from '../domain/library-sync.util';
 import { pruneEmptyRuleBranches } from '../domain/strategy-tree.ops';
 import {
   documentRules,
@@ -187,10 +187,14 @@ export class StrategyLibraryService {
     return added;
   }
 
-  /** Crée et persiste une stratégie neuve, éventuellement pré-remplie. */
-  async create(name: string, block: StrategyBlock = emptyBlock()): Promise<StrategyDocument> {
+  /**
+   * Une stratégie neuve, **sans rien écrire** : elle n'existe qu'à son premier enregistrement
+   * (`save`, lue `null`). Lève sans wallet, avant qu'on y travaille pour rien.
+   */
+  async draft(name: string, block: StrategyBlock = emptyBlock()): Promise<StrategyDocument> {
+    await this.requireAddress();
     const now = Date.now();
-    const document: StrategyDocument = {
+    return {
       id: generateStrategyId(),
       name: name.trim(),
       block,
@@ -198,6 +202,11 @@ export class StrategyLibraryService {
       updatedAt: now,
       schemaVersion: STRATEGY_DOCUMENT_SCHEMA_VERSION,
     };
+  }
+
+  /** Crée et persiste une stratégie neuve, éventuellement pré-remplie. */
+  async create(name: string, block: StrategyBlock = emptyBlock()): Promise<StrategyDocument> {
+    const document = await this.draft(name, block);
 
     await this.writeHere((library) => withLocalWrite(library, document));
     return document;
@@ -211,8 +220,12 @@ export class StrategyLibraryService {
    * `schemaVersion` n'est jamais rabaissé : un document ouvert depuis un build
    * plus récent conserve le sien, pour continuer à se déclarer honnêtement
    * comme potentiellement au-delà de ce que ce build sait interpréter.
+   *
+   * `read` est ce dont l'édition est partie — lu, ou rendu par l'enregistrement précédent ; `null`
+   * pour un document neuf (`draft`). Obligatoire : sans lui, une version arrivée d'un autre
+   * appareil pendant l'édition serait écrasée sans un mot. Voir `applySave`.
    */
-  async save(document: StrategyDocument): Promise<StrategyDocument> {
+  async save(document: StrategyDocument, read: StrategyDocument | null): Promise<SaveOutcome> {
     const updated: StrategyDocument = {
       ...document,
       name: document.name.trim(),
@@ -221,14 +234,19 @@ export class StrategyLibraryService {
       schemaVersion: Math.max(document.schemaVersion, STRATEGY_DOCUMENT_SCHEMA_VERSION),
     };
 
-    await this.writeHere((library) => withLocalWrite(library, updated));
-    return updated;
+    let outcome: SaveOutcome = { kind: 'written', document: updated };
+    await this.writeHere((library) => {
+      const saved = applySave(library, updated, read, generateStrategyId, Date.now());
+      outcome = saved.outcome;
+      return saved.library;
+    });
+    return outcome;
   }
 
   async rename(id: string, name: string): Promise<void> {
     const document = this.getById(id);
     if (!document) return;
-    await this.save({ ...document, name });
+    await this.save({ ...document, name }, document);
   }
 
   /**
@@ -260,9 +278,18 @@ export class StrategyLibraryService {
   /**
    * Supprime ici. Un document déjà rangé sur le compte reste caché jusqu'à ce que le compte ait
    * pris la suppression — voir `withLocalRemoval`.
+   *
+   * `read` est le document que l'utilisateur a vu. Rend `false`, sans rien supprimer, si un autre
+   * appareil l'a changé depuis (`applyRemoval`).
    */
-  async remove(id: string): Promise<void> {
-    await this.writeHere((library) => withLocalRemoval(library, id));
+  async remove(read: StrategyDocument): Promise<boolean> {
+    let removed = false;
+    await this.writeHere((library) => {
+      const result = applyRemoval(library, read);
+      removed = result.removed;
+      return result.library;
+    });
+    return removed;
   }
 
   /**
@@ -275,10 +302,7 @@ export class StrategyLibraryService {
    * encore réessayer, pas quand la stratégie a disparu.
    */
   private async writeHere(change: (library: WalletLibrary) => WalletLibrary): Promise<void> {
-    const address = await this.walletAddress();
-    if (!address) {
-      throw new Error('No wallet selected: the strategy library has nowhere to write.');
-    }
+    const address = await this.requireAddress();
     let changed = false;
     await this.update(address, (library) => {
       const next = change(library);
@@ -286,6 +310,14 @@ export class StrategyLibraryService {
       return next;
     });
     if (changed) this.localChanges$.next(address);
+  }
+
+  private async requireAddress(): Promise<string> {
+    const address = await this.walletAddress();
+    if (!address) {
+      throw new Error('No wallet selected: the strategy library has nowhere to write.');
+    }
+    return address;
   }
 
   private async readAll(): Promise<StrategyLibraryStorage> {

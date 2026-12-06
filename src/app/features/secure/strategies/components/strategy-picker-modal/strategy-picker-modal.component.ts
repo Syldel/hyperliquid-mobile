@@ -17,7 +17,7 @@ import {
 import { addIcons } from 'ionicons';
 import { checkmarkOutline } from 'ionicons/icons';
 import { strategyColor } from '../../domain/strategy-color.util';
-import { documentSummary } from '../../domain/strategy-summary.util';
+import { documentSummary, originLine } from '../../domain/strategy-summary.util';
 import { type StrategyDocument } from '../../models/strategy-document.model';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
 
@@ -91,6 +91,8 @@ export class StrategyPickerModalComponent implements OnInit {
   colorOf(id: string): string {
     return strategyColor(id);
   }
+
+  readonly originLine = originLine;
 
   /** Branches réellement renseignées — le même résumé que la page bibliothèque. */
   branchSummary(document: StrategyDocument): string {

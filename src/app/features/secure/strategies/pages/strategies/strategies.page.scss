@@ -44,3 +44,19 @@ ion-note {
 .sync-pending {
   font-size: 0.8rem;
 }
+
+// Une cible de 48 px : l'icône nue en faisait 24, et un appui à côté ouvrait l'éditeur. Elle va
+// jusqu'au bord de la ligne (marge négative sur le retrait d'`ion-item`), pour ne prendre au nom que
+// ce qu'elle doit à 360 px.
+.actions {
+  --padding-start: 0;
+  --padding-end: 0;
+  width: 48px;
+  height: 48px;
+  margin: 0 -12px 0 0;
+
+  // Un bouton dans une ligne est « small », et réduirait l'icône à 15 px.
+  ion-icon {
+    font-size: 24px;
+  }
+}

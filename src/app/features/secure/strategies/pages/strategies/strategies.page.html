@@ -39,8 +39,8 @@
     <ion-item button (click)="openBuilder(document)">
       <ion-label>
         <h2>{{ document.name }}</h2>
-        @if (document.forkedFrom; as origin) {
-        <p class="origin">From “{{ origin.name }}” v{{ origin.version }} by {{ origin.author }}</p>
+        @if (originLine(document); as origin) {
+        <p class="origin">{{ origin }}</p>
         }
         <ion-note>{{ branchSummary(document) }}</ion-note>
         @if (problemOf(document.id); as problem) {
@@ -49,12 +49,16 @@
         <p class="sync-pending">Not synced yet</p>
         }
       </ion-label>
-      <ion-icon
-        name="ellipsis-horizontal"
+      <ion-button
         slot="end"
+        fill="clear"
         color="medium"
+        class="actions"
+        [attr.aria-label]="'Actions for ' + document.name"
         (click)="openActions(document, $event)"
-      />
+      >
+        <ion-icon slot="icon-only" name="ellipsis-horizontal" />
+      </ion-button>
     </ion-item>
     }
   </ion-list>

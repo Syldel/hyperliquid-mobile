@@ -2,12 +2,14 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
   input,
   OnInit,
   signal,
 } from '@angular/core';
 import {
+  AlertController,
   IonButton,
   IonButtons,
   IonContent,
@@ -56,6 +58,7 @@ import {
   type PairStrategyEnvelope,
 } from '../../../bot-strategies/domain/pair-strategy.util';
 import { signalExitOf } from '../../../open-orders/open-form/bot-pair-notice.util';
+import type { SaveOutcome } from '../../domain/library-sync.util';
 import { locateIssue } from '../../domain/strategy-issues.util';
 import { createLogicalGroup } from '../../domain/strategy-node.factory';
 import { toLocalIssuePath } from '../../domain/strategy-path.util';
@@ -119,6 +122,8 @@ interface SideSection {
 })
 export class StrategyBuilderModalComponent implements OnInit {
   readonly initialDocument = input<StrategyDocument | null>(null);
+  /** Un document neuf (`library.draft`), que la bibliothèque ne range pas avant le premier Save. */
+  readonly isNew = input(false);
   /** Branches proposées — voir `DEFAULT_STRATEGY_BRANCHES` pour le choix de les passer en entrée. */
   readonly branches = input<readonly StrategyBranch[]>(DEFAULT_STRATEGY_BRANCHES);
   /**
@@ -137,6 +142,14 @@ export class StrategyBuilderModalComponent implements OnInit {
   private readonly library = inject(StrategyLibraryService);
   private readonly modalCtrl = inject(ModalController);
   private readonly toastCtrl = inject(ToastController);
+  private readonly alertCtrl = inject(AlertController);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  /**
+   * La fermeture est acquise. Une réponse du bot arrivée après un abandon ne doit plus fermer de
+   * modale : ce serait celle d'en dessous, qui recevrait ce document comme le sien.
+   */
+  private closed = false;
 
   /** Le builder ne peut rien afficher sans la grammaire et le catalogue du bot. */
   readonly metaLoading = signal(true);
@@ -203,7 +216,11 @@ export class StrategyBuilderModalComponent implements OnInit {
 
   ngOnInit(): void {
     const document = this.initialDocument();
-    if (document) this.store.open(document);
+    if (document) this.store.open(document, this.isNew() ? null : document);
+    // Posé ici et non chez les trois appelants : tout ce qui ferme la modale passe par là — Cancel,
+    // le bouton retour, Échap, et le balayage des deux ouvertures en feuille.
+    const modal = this.host.nativeElement.closest<HTMLIonModalElement>('ion-modal');
+    if (modal) modal.canDismiss = (_data, role) => this.confirmDismiss(role);
     this.protections = new FormGroup({
       long: protectionList(document?.block.long?.protective ?? []),
       short: protectionList(document?.block.short?.protective ?? []),
@@ -321,15 +338,29 @@ export class StrategyBuilderModalComponent implements OnInit {
       // faisait annoncer « Saved. The bot could not be reached » alors que
       // rien n'avait été écrit — l'exact contraire de ce qui venait de se
       // passer, et la modale se fermait par-dessus.
-      let saved: StrategyDocument;
+      let outcome: SaveOutcome;
+      const read = this.store.stored();
 
       try {
-        saved = await this.library.save(document);
+        outcome = await this.library.save(document, read);
       } catch {
         // Modale laissée ouverte : la bibliothèque n'a pas pris le brouillon,
         // le fermer le perdrait.
         await this.toast('Not saved — the library could not be written.', 'danger');
         return;
+      }
+
+      const saved = outcome.document;
+      if (outcome.kind === 'newer-kept') {
+        // L'écran montre l'ancienne version, sans rien à en garder : y rester inviterait à
+        // l'éditer et à fabriquer une copie pour rien.
+        await this.explainOutcome(outcome, read?.name ?? document.name);
+        await this.close(saved);
+        return;
+      }
+      this.store.noteSaved(document, saved);
+      if (outcome.kind === 'kept-as-copy') {
+        await this.explainOutcome(outcome, read?.name ?? document.name);
       }
 
       // Anomalies dont ce build est certain : il y a un rapport à lire, donc la
@@ -349,7 +380,7 @@ export class StrategyBuilderModalComponent implements OnInit {
           'Saved as a draft — nothing in it can open or protect a position yet.',
           'medium',
         );
-        await this.modalCtrl.dismiss(saved, 'confirm');
+        await this.close(saved);
         return;
       }
 
@@ -359,7 +390,7 @@ export class StrategyBuilderModalComponent implements OnInit {
         const result = await firstValueFrom(this.bot.validateStrategy(toExchangeStrategy(saved)));
 
         if (result.valid) {
-          await this.modalCtrl.dismiss(saved, 'confirm');
+          await this.close(saved);
           return;
         }
 
@@ -370,7 +401,7 @@ export class StrategyBuilderModalComponent implements OnInit {
         // que la bibliothèque a écrit, horodatage compris — pas une
         // reconstruction du brouillon à l'écran.
         await this.toast('Saved. The bot could not be reached to validate it.', 'warning');
-        await this.modalCtrl.dismiss(saved, 'confirm');
+        await this.close(saved);
       }
     } finally {
       this.saving.set(false);
@@ -411,7 +442,7 @@ export class StrategyBuilderModalComponent implements OnInit {
       } catch {
         await this.toast('The bot could not be reached to validate this strategy.', 'warning');
       }
-      await this.modalCtrl.dismiss(document, 'confirm');
+      await this.close(document);
     } finally {
       this.saving.set(false);
     }
@@ -452,6 +483,61 @@ export class StrategyBuilderModalComponent implements OnInit {
       return;
     }
     this.modalCtrl.dismiss(null, 'cancel');
+  }
+
+  /**
+   * Ce qui ferme la modale passe ici (`canDismiss`) : des modifications non enregistrées ne se
+   * perdent que sur demande. `confirm` est la fermeture d'un enregistrement, qui n'a rien à perdre.
+   */
+  async confirmDismiss(role?: string): Promise<boolean> {
+    if (role !== 'confirm' && this.store.dirty() && !(await this.askToDiscard())) return false;
+    this.closed = true;
+    return true;
+  }
+
+  private async askToDiscard(): Promise<boolean> {
+    const alert = await this.alertCtrl.create({
+      header: 'Discard your changes?',
+      message: this.pairCopy()
+        ? 'What you changed here has not been applied to the pair.'
+        : 'What you changed here has not been saved.',
+      buttons: [
+        { text: 'Keep editing', role: 'cancel' },
+        { text: 'Discard', role: 'destructive' },
+      ],
+    });
+    await alert.present();
+    return (await alert.onDidDismiss()).role === 'destructive';
+  }
+
+  /** Rend le document à l'appelant, sauf si la modale a été abandonnée entre-temps. */
+  private async close(document: StrategyDocument): Promise<void> {
+    if (this.closed) return;
+    await this.modalCtrl.dismiss(document, 'confirm');
+  }
+
+  /**
+   * Un autre appareil a touché à la stratégie pendant l'édition : `name` est celui sous lequel elle
+   * était ouverte. Une alerte et non un toast : le travail est ailleurs que là où on l'attend.
+   */
+  private async explainOutcome(
+    outcome: Exclude<SaveOutcome, { kind: 'written' }>,
+    name: string,
+  ): Promise<void> {
+    const deleted = outcome.kind === 'kept-as-copy' && outcome.since === 'deleted';
+    const rest =
+      outcome.kind === 'newer-kept'
+        ? 'You had changed nothing, so that version is kept.'
+        : deleted
+          ? `Your version is kept as a new strategy, “${outcome.document.name}”.`
+          : `That version is kept, and yours is saved as “${outcome.document.name}”.`;
+    const alert = await this.alertCtrl.create({
+      header: deleted ? 'Deleted on another device' : 'Changed on another device',
+      message: `“${name}” was ${deleted ? 'deleted' : 'changed'} on another device while it was open here. ${rest}`,
+      buttons: ['OK'],
+    });
+    await alert.present();
+    await alert.onDidDismiss();
   }
 
   private async toast(message: string, color: string): Promise<void> {
