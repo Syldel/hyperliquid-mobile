@@ -927,7 +927,7 @@ Vérifié le 2026-12-01 dans le navigateur, contre `strategies-dev` : jonction d
 édition (`PUT` à la version attendue 0 puis 1), un vrai `409` — la copie locale ramenée à une version périmée, ce que
 le serveur ne distingue pas d'un autre appareil — réglé par une copie « (conflict …) » envoyée en création, puis deux
 `DELETE` acceptés, relus sur Atlas comme des traces datées. Contrastes calculés à 360 px dans les deux thèmes : 5,24:1
-au plus bas (« Not synced yet » et l'heure du journal, en clair). ⚠️ Reste un vrai conflit entre le PC et le téléphone.
+au plus bas (« Not synced yet » et l'heure du journal, en clair). Un vrai conflit entre deux appareils a été éprouvé le 2026-12-06 (section suivante).
 
 #### Modifier et supprimer sans perte, depuis le 2026-12-06
 
@@ -967,8 +967,20 @@ incomplet, quand le premier avait perdu un conflit.
 test sans jeton : suppression annulée, « + » puis Cancel, Cancel, Échap et bouton retour (par l'événement d'Ionic)
 sur une modification, et une version écrite dans le stockage pendant l'édition.
 
-⚠️ **Pas encore éprouvé** : le balayage vers le bas de l'éditeur ouvert depuis une paire, le bouton retour d'un
-vrai téléphone, les noms des paires lus sur un vrai compte, et un vrai conflit entre le PC et le téléphone.
+**Éprouvé à deux appareils le même jour** : le volet du navigateur intégré et Chrome, deux bibliothèques locales sur le
+même compte de développement.
+
+- Une stratégie changée dans Chrome, et une autre supprimée, pendant que le volet les éditait : la version de Chrome
+  garde l'`id`, la supprimée n'est pas ressuscitée, et les deux éditions du volet sont gardées en copies, annoncées.
+- Deux « Save » de suite dans Chrome sans refermer l'éditeur, sur une stratégie changée entre-temps dans le volet : le
+  premier prend le `409` du compte, le second n'écrase plus la version du volet.
+- Une version arrivée pendant que la confirmation de « Delete » était ouverte : rien n'est supprimé, le toast le dit.
+- « Delete » nomme la paire liée, lue sur le compte. Le balayage de l'éditeur d'une paire (geste simulé) demande avant de
+  perdre une modification ; aucune écriture n'est partie vers la paire.
+
+⚠️ Dans le deuxième cas, rien n'est perdu, mais **deux copies** restent, une par « Save » : l'éditeur ne suit pas la copie
+qu'un passage de synchronisation fait de son premier enregistrement. Le bouton retour d'un vrai téléphone reste à
+essayer.
 
 #### La provenance telle que 5c2 l'a faite
 
