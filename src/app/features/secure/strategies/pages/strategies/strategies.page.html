@@ -39,6 +39,9 @@
     <ion-item button (click)="openBuilder(document)">
       <ion-label>
         <h2>{{ document.name }}</h2>
+        @if (document.forkedFrom; as origin) {
+        <p class="origin">From “{{ origin.name }}” v{{ origin.version }} by {{ origin.author }}</p>
+        }
         <ion-note>{{ branchSummary(document) }}</ion-note>
         @if (problemOf(document.id); as problem) {
         <p class="sync-problem">Cannot sync: {{ problem }}</p>

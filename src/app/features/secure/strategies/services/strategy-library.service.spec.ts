@@ -209,6 +209,27 @@ describe('StrategyLibraryService', () => {
     expect(service.getById(source.id)!.name).toBe('Original');
   });
 
+  // Une copie de la marketplace dupliquée devient un document de l'utilisateur : elle part sans
+  // l'origine, que l'original garde — le compte refuserait de la créer avec.
+  it('duplicates a marketplace copy without its origin, which the source keeps', async () => {
+    const origin = {
+      publishedId: 'pub_5b0e7c1a-2f3d-4e8b-9a6c-1d2e3f4a5b6c',
+      version: 2,
+      name: 'Original',
+      author: 'rabby_01',
+    };
+    const source = await service.save({
+      ...(await service.create('Original')),
+      forkedFrom: origin,
+    });
+
+    const copy = await service.duplicate(source.id);
+
+    expect(copy).not.toHaveProperty('forkedFrom');
+    expect(service.getById(copy!.id)).not.toHaveProperty('forkedFrom');
+    expect(service.getById(source.id)!.forkedFrom).toEqual(origin);
+  });
+
   it('returns null when duplicating an unknown id', async () => {
     expect(await service.duplicate('nope')).toBeNull();
   });

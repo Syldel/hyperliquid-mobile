@@ -17,6 +17,7 @@ import {
   emptyBlock,
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
   withBlockRules,
+  withoutOrigin,
   type StrategyBlock,
   type StrategyDocument,
 } from '../models/strategy-document.model';
@@ -234,6 +235,10 @@ export class StrategyLibraryService {
    * Copie une stratégie sous un nouvel `id`. Le bloc est partagé par
    * référence : elles ne sont jamais mutées en place (voir strategy-tree.ops.ts),
    * donc éditer la copie ne touchera pas l'originale.
+   *
+   * La copie part **sans l'origine** d'une copie importée (`withoutOrigin`) : c'est un
+   * document neuf de l'utilisateur, plus la copie d'une version publiée, et le compte
+   * refuserait de le créer avec.
    */
   async duplicate(id: string, name?: string): Promise<StrategyDocument | null> {
     const source = this.getById(id);
@@ -241,7 +246,7 @@ export class StrategyLibraryService {
 
     const now = Date.now();
     const copy: StrategyDocument = {
-      ...source,
+      ...withoutOrigin(source),
       id: generateStrategyId(),
       name: (name ?? `${source.name} (copy)`).trim(),
       createdAt: now,

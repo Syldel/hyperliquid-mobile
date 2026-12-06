@@ -2,6 +2,7 @@ import type {
   AnalysisStrategyRequest,
   ExitBehavior,
   IExchangeStrategy,
+  StrategyForkOrigin,
   StrategyParameter,
   StrategyRules,
   StrategySideKey,
@@ -59,6 +60,28 @@ export interface StrategyDocument {
    * pas interpréter (voir strategy-issues.util.ts).
    */
   schemaVersion: number;
+  /**
+   * La version publiée dont cette copie part — sa **base**, pas une attribution. Posée par le
+   * compte quand il importe une stratégie de la marketplace, et par lui seul
+   * (`POST /marketplace/:publishedId/import`, trading-shared-types 0.47.0).
+   *
+   * L'app la **porte sans jamais l'écrire** : relue du compte (`documentOfRecord`), renvoyée telle
+   * quelle par un remplacement, que le compte accepte s'il la reçoit égale. Une copie dérivée —
+   * Duplicate, copie de conflit, import JSON, renvoi au compte, jonction — part **sans elle**
+   * (`withoutOrigin`) : ce n'est plus la copie d'une version publiée, et le compte refuserait de la
+   * créer avec (`400 FORKED_FROM_SET_BY_ACCOUNT`). Voir `docs/strategies/strategy-model.md`.
+   */
+  forkedFrom?: StrategyForkOrigin;
+}
+
+/**
+ * Le document sans son origine : ce que devient une copie **dérivée** d'une copie importée. Rendu
+ * tel quel s'il n'en a pas.
+ */
+export function withoutOrigin(document: StrategyDocument): StrategyDocument {
+  if (document.forkedFrom === undefined) return document;
+  const { forkedFrom: _origin, ...rest } = document;
+  return rest;
 }
 
 /**

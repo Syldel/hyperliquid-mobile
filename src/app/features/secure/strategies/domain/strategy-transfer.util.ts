@@ -1,6 +1,8 @@
+import type { StrategyForkOrigin } from '@syldel/trading-shared-types';
 import {
   migrateStrategyDocument,
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
+  withoutOrigin,
   type StrategyDocument,
 } from '../models/strategy-document.model';
 
@@ -79,6 +81,12 @@ export interface ImportDecision {
   outcome: ImportOutcome;
   /** Le nom tel qu'il était avant un éventuel suffixe, pour pouvoir le dire. */
   originalName: string;
+  /**
+   * Le texte collé portait l'origine d'une copie de la marketplace (`forkedFrom`, que « Copy as
+   * JSON » exporte), et le document écrit part sans elle. Jamais vrai pour « déjà là » : rien
+   * n'est écrit, le document rangé garde la sienne.
+   */
+  originDropped: boolean;
 }
 
 /**
@@ -190,6 +198,12 @@ export function parseStrategyTransfer(
       createdAt,
       updatedAt: typeof record['updatedAt'] === 'number' ? record['updatedAt'] : now,
       schemaVersion,
+      // Gardée **sans contrôle de forme** : elle ne sert qu'à pouvoir dire qu'elle est retirée.
+      // `planImport` la retire de tout ce qu'il fait écrire — un document collé est un document
+      // neuf de l'utilisateur, et le compte refuserait de le créer avec.
+      ...(asRecord(record['forkedFrom'])
+        ? { forkedFrom: record['forkedFrom'] as StrategyForkOrigin }
+        : {}),
     });
   });
 
@@ -216,11 +230,15 @@ export function planImport(
   const byId = new Map(existing.map((document) => [document.id, document]));
   const decisions: ImportDecision[] = [];
 
-  for (const document of incoming) {
+  for (const pasted of incoming) {
+    // Un document collé est un document neuf de l'utilisateur, jamais la copie d'une version
+    // publiée : seul le compte pose une origine, à l'import de la marketplace.
+    const document = withoutOrigin(pasted);
+    const originDropped = document !== pasted;
     const clash = byId.get(document.id);
 
     if (!clash) {
-      decisions.push({ document, outcome: 'added', originalName: document.name });
+      decisions.push({ document, outcome: 'added', originalName: document.name, originDropped });
       byId.set(document.id, document);
       continue;
     }
@@ -233,7 +251,12 @@ export function planImport(
       JSON.stringify(clash.block) === JSON.stringify(document.block);
 
     if (identical) {
-      decisions.push({ document: clash, outcome: 'already-present', originalName: document.name });
+      decisions.push({
+        document: clash,
+        outcome: 'already-present',
+        originalName: document.name,
+        originDropped: false,
+      });
       continue;
     }
 
@@ -244,7 +267,12 @@ export function planImport(
       createdAt: now,
       updatedAt: now,
     };
-    decisions.push({ document: copy, outcome: 'copied', originalName: document.name });
+    decisions.push({
+      document: copy,
+      outcome: 'copied',
+      originalName: document.name,
+      originDropped,
+    });
     byId.set(copy.id, copy);
   }
 

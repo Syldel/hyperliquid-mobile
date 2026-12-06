@@ -348,3 +348,12 @@ machine de développement.
 
 Une navigation directe vers une URL `/secure/...` renvoie à l'écran de connexion : le
 garde s'exécute avant la restauration de session. Passer par l'interface.
+
+**Une page masquée gèle les animations d'Ionic.** Quand la fenêtre de Claude n'est pas à
+l'écran, la page du volet se croit masquée (`document.visibilityState === 'hidden'`) et
+ses animations restent à l'image zéro. Mesuré le 2026-12-05 : le menu latéral, ouvert à
+ce moment-là, est resté figé au début de son ouverture, son voile invisible couvrant tout
+l'écran et prenant chaque clic, sans erreur nulle part ; une alerte, de même. Avant d'ouvrir
+un menu, une alerte ou une feuille d'actions, vérifier `visibilityState` ; s'il vaut
+`hidden`, demander à l'utilisateur de garder la fenêtre à l'écran — recharger renverrait à
+la connexion. Les mesures du DOM, elles, restent justes ; les captures, non.

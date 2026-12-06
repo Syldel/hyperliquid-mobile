@@ -734,8 +734,8 @@ refus d'une origine à la création dans `checkStrategyLibraryWrite` (`trading-s
   refusé, parce qu'un client qui le fait a un défaut à montrer.
 - **L'import de la marketplace se fait en ligne** — on ne lit pas la marketplace sans jeton. **L'import JSON reste
   local**, sans compte, et crée un document sans origine.
-- **Une copie dérivée part sans origine**, puisque toute création par `PUT` en est privée ; l'app devra la retirer
-  elle-même, testée, quand son modèle la portera :
+- **Une copie dérivée part sans origine**, puisque toute création par `PUT` en est privée ; l'app la retire
+  elle-même depuis 5e2a, et dit ce qu'elle fait (section suivante, où ce tableau est complété) :
 
   | chemin                                                                | origine                   | ce qui est dit                       |
   | --------------------------------------------------------------------- | ------------------------- | ------------------------------------ |
@@ -761,10 +761,61 @@ refus d'une origine à la création dans `checkStrategyLibraryWrite` (`trading-s
   la fiche rend `404` à un nouvel import, et le rejeu d'une copie existante `200`. La bibliothèque n'a gagné que les
   deux copies légitimes ; le journal du compte a une ligne par import réel, aucune pour un rejeu ou un refus ; la
   console de l'app ne montre que les refus provoqués.
-- ⚠️ **Pour 5e2 — deux documents du même nom** : la copie prend le nom publié, à l'identique — c'est ce qui garantit
-  que sa version 1 égale la version publiée. Mesuré le 2026-12-03 : un auteur qui importe sa propre fiche voit dans
-  l'app deux « 5e1c import check » que rien ne distingue. Tant que l'app ne montre pas l'origine d'une copie, la liste
-  ne permet pas de savoir laquelle est laquelle ; le montrer est dans 5e2.
+- **Deux documents du même nom** — levé par 5e2a (section suivante) : la copie prend le nom publié, à l'identique —
+  c'est ce qui garantit que sa version 1 égale la version publiée. Mesuré le 2026-12-03 : un auteur qui importe sa
+  propre fiche voyait dans l'app deux « 5e1c import check » que rien ne distinguait. La liste montre désormais
+  l'origine sous le nom de la copie.
+
+#### L'origine dans l'app, depuis 5e2a
+
+Fait le 2026-12-05. Le code : `StrategyDocument.forkedFrom` et `withoutOrigin` dans `strategy-document.model.ts` ;
+`documentOfRecord` et `withAccountOrigin` dans `library-sync.util.ts` ; `planImport` dans `strategy-transfer.util.ts` ;
+`duplicate` dans `strategy-library.service.ts`.
+
+- **Portée, jamais écrite.** Relue du compte (`documentOfRecord`), étalée par le builder avec le reste du document,
+  renvoyée égale par un remplacement — ce que le compte accepte. L'app ne la pose ni ne la change nulle part.
+- **Reprise au compte.** Une copie rangée sur l'appareil avant 5e2a a été lue sans son origine : l'ancien
+  `documentOfRecord` la laissait de côté. Le compte seul l'écrit, donc **à la même version la sienne fait foi** : un
+  passage la rend au document sans rien envoyer ni rien inscrire au journal, et la réponse d'un remplacement qui
+  l'omettait aussi. Sans cette règle, les copies déjà présentes n'auraient montré leur origine qu'à leur prochaine
+  modification.
+- **Retirée de toute copie dérivée, et dit** :
+
+  | chemin                                      | origine                   | ce qui est dit                                                                               |
+  | ------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------- |
+  | copie de conflit (`yieldToAccount`)         | non, l'original la garde  | le journal : « …kept as “X (conflict …)”, without its marketplace origin »                   |
+  | Duplicate                                   | non                       | rien : c'est un document neuf de l'utilisateur, et la liste ne lui montre aucune origine     |
+  | Copy as JSON                                | **oui**, pour information | —                                                                                            |
+  | import JSON                                 | non                       | le rapport : « 1 imported, 1 without its marketplace origin. » — rien pour « already there » |
+  | renvoi d'un document absent du compte       | non                       | le journal : « sent back », précisé « without its marketplace origin »                       |
+  | jonction, un document que le compte n'a pas | non                       | le résumé de la jonction : « 2 to send, 1 of them without their marketplace origin, … »      |
+
+  Un import JSON « already there » n'écrit rien : la copie rangée garde son origine, et dire qu'elle est perdue
+  serait faux. Une jonction qui trouve la même copie sur le compte reprend l'origine du compte.
+
+- **Montrée sous le nom**, dans la liste : « From “Basic HMA 9X21” v2 by rabby_01 » — la version **publiée** dont la
+  copie part, pas celle du document. La ligne passe à la ligne plutôt que de couper la version et l'auteur derrière
+  un nom long.
+- Prouvé par 26 tests de plus (`verify` : 2312), dont six de bout en bout dans
+  `strategy-library-sync.service.spec.ts`, contre le double du compte qui refuse comme lui une origine à la création
+  ou changée : chacun tomberait en `400` si une copie dérivée la gardait. **Vingt mutations, toutes attrapées**, chacune
+  par le test qui nomme la règle ; trois, d'abord mal formées, cassaient la compilation au lieu de la règle et ont été
+  refaites.
+- **Vérifié en direct le 2026-12-05**, sur le compte de développement, avec une source au nom de 78 caractères publiée
+  puis importée par les vraies routes (`201`, origine posée par le compte) :
+  - la synchronisation amène la source et la copie ; la liste montre deux documents du même nom, et sous la copie
+    seule « From “…” v1 by rabby_01 » ;
+  - **la reprise** : l'origine retirée du stockage de l'appareil, comme un build antérieur l'aurait rangée, revient au
+    passage suivant — version 1, rien en attente, aucune entrée au journal, **aucun `PUT`** (relevé réseau) ;
+  - **renommée dans le builder**, la copie passe en version 2 sur le compte avec son origine ;
+  - **Duplicate** : la copie est acceptée en version 1, sans origine, sans problème de synchronisation affiché ;
+  - **import JSON** d'un document portant une origine : « 1 imported, 1 without its marketplace origin. », rangé sur
+    le compte sans elle ;
+  - **à 360 px** : la ligne d'origine passe sur trois lignes sans rien déborder ; contraste calculé **7,75:1** en
+    sombre et **5,24:1** en clair — le `p` d'`ion-label` corrigé par `theming.md`, dont elle hérite ;
+  - aucune erreur en console, aucun appel à Hyperliquid. Les quatre documents de test ont été supprimés et la fiche
+    dépubliée ; le compte ne range plus que les deux documents d'avant.
+- **Constaté en passant, antérieur à 5e2a, corrigé le même jour** : le résumé des branches sous chaque nom (`ion-note`, « Long entry · Long exit… ») mesurait **4,47:1** en clair, sous le seuil de 4,5 — le `#777777` de `--ion-text-color-step-400`. Corrigé pour toutes les notes sans `color` par une règle globale : 5,24:1 en clair, 7,75:1 en sombre (`docs/theming.md`, « Un quatrième, l'`ion-note` sans `color` »).
 
 **Mettre à jour une copie sur une version publiée plus récente** — conçu le 2026-12-03, pour après 5e2 (le « version N
 disponible » reporté en 5e1). Sur le modèle de `merge-upstream` de GitHub (lu en brut : `fast-forward`, `none`, `409`
@@ -1035,7 +1086,9 @@ l'app et `nest-mongo-user` sont épinglés sur trading-shared-types **0.44.0** (
 | 5e1 — la marketplace, serveur | **fait** (2026-12-02) — contrat 0.45.0 (`PublishedStrategy`, `MarketplacePublish`, `forkedFrom`), collection `published_strategies`, `GET`/`POST`/`DELETE /marketplace`, le compte publie ce qu'il range, auteur relu en base, rejeu idempotent, course départagée par index                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 5e1b — l'origine immuable     | **fait** (2026-12-02), tagué, vérifié en direct le 2026-12-03 — contrat 0.46.0 (`checkForkedFromChange`) : `forkedFrom` posé à la création, gardé par une écriture qui l'omet, refusé s'il change ; le double de l'app suit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | 5e1c — l'import par le compte | **fait** (2026-12-03), tagué, vérifié en direct le même jour — contrat 0.47.0 : `POST /marketplace/:publishedId/import`, le compte copie et pose l'origine, `PUT` n'en pose jamais ; le double de l'app suit                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| 5e2 — la marketplace, app     | à faire — publier, l'onglet Marketplace, importer par `POST /marketplace/:publishedId/import`, l'origine portée en lecture seule et retirée des copies dérivées, un service de profil partagé                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 5e2a — l'origine dans l'app   | **fait** (2026-12-05) — `forkedFrom` porté en lecture seule, repris au compte à la même version, retiré de toute copie dérivée en le disant, montré sous le nom dans la liste                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 5e2b — la marketplace, app    | à faire — l'onglet Marketplace, importer par `POST /marketplace/:publishedId/import`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 5e2c — publier, dépublier     | à faire — après la décision sur la description publiée (⚠️ plus haut), un service de profil partagé pour les droits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 6                             | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et

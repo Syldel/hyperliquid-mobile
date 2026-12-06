@@ -4,7 +4,7 @@ import {
   type StrategyLibraryErrorBody,
   type StrategyLibraryRecord,
 } from '@syldel/trading-shared-types';
-import type { StrategyDocument } from '../models/strategy-document.model';
+import { withoutOrigin, type StrategyDocument } from '../models/strategy-document.model';
 import {
   withJournal,
   type LibraryEntry,
@@ -39,7 +39,13 @@ import {
  * ============================================================================
  */
 
-/** Le document que le compte range, sans ce que le serveur seul écrit. */
+/**
+ * Le document que le compte range, sans ce que le serveur écrit pour lui-même (`version`,
+ * `storedAt`, `deletedAt`). L'origine d'une copie (`forkedFrom`) **en fait partie** : le compte seul
+ * l'écrit, mais elle appartient au document, et l'app la porte (`StrategyDocument.forkedFrom`).
+ * Avant 5e2a, elle était laissée ici — une copie rangée sur l'appareil par un build antérieur ne
+ * l'a donc pas, et la reprend au compte (`withAccountOrigin`).
+ */
 export function documentOfRecord(record: StrategyLibraryRecord): StrategyDocument {
   return {
     id: record.id,
@@ -49,8 +55,32 @@ export function documentOfRecord(record: StrategyLibraryRecord): StrategyDocumen
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     schemaVersion: record.schemaVersion,
+    ...(record.forkedFrom !== undefined ? { forkedFrom: record.forkedFrom } : {}),
   };
 }
+
+/**
+ * Le document d'ici avec l'origine que le compte range pour lui, à la version sur laquelle il
+ * repose. Le compte seul écrit l'origine : à la même version, la sienne fait foi, et une copie lue
+ * par un build antérieur à 5e2a — qui la laissait de côté — la retrouve ainsi sans rien envoyer.
+ * Rendu tel quel quand elles sont déjà égales.
+ */
+function withAccountOrigin(
+  document: StrategyDocument,
+  record: StrategyLibraryRecord,
+): StrategyDocument {
+  if (canonicalJson(document.forkedFrom ?? null) === canonicalJson(record.forkedFrom ?? null)) {
+    return document;
+  }
+  const bare = withoutOrigin(document);
+  return record.forkedFrom === undefined ? bare : { ...bare, forkedFrom: record.forkedFrom };
+}
+
+/**
+ * Ce que le journal dit quand une copie dérivée part sans l'origine du document dont elle vient :
+ * la perdre est la règle, la taire ne l'est pas.
+ */
+export const ORIGIN_DROPPED = 'without its marketplace origin';
 
 /**
  * Même stratégie, à la lecture : nom, description et bloc. Les dates n'y sont pas — la même
@@ -196,6 +226,8 @@ export function applyJoin(
     'kept-as-copy': 0,
   };
 
+  let originsDropped = 0;
+
   const joinable = joinableEntries(library);
   for (const entry of joinable) {
     const record = byId.get(entry.document.id);
@@ -203,7 +235,10 @@ export function applyJoin(
     counts[outcome] += 1;
 
     if (outcome === 'added' || record === undefined) {
-      entries.push({ document: entry.document, base: 0, pending: 'write' });
+      // Une création : le compte refuse qu'elle porte une origine. Une copie importée ne peut
+      // arriver ici que d'un autre service de comptes, dont la fiche ne veut rien dire pour celui-ci.
+      if (entry.document.forkedFrom !== undefined) originsDropped += 1;
+      entries.push({ document: withoutOrigin(entry.document), base: 0, pending: 'write' });
       continue;
     }
     const settled = yieldToAccount(entry, record, newId, now);
@@ -220,6 +255,7 @@ export function applyJoin(
 
   const summary = [
     `${counts.added} to send`,
+    ...(originsDropped > 0 ? [`${originsDropped} of them without their marketplace origin`] : []),
     `${counts['already-present']} already there`,
     ...(counts['deleted-on-account'] > 0
       ? [`${counts['deleted-on-account']} deleted on the account`]
@@ -282,7 +318,8 @@ export function applyPull(
       continue;
     }
     if (record.version === entry.base) {
-      entries.push(entry);
+      const document = withAccountOrigin(entry.document, record);
+      entries.push(document === entry.document ? entry : { ...entry, document });
       continue;
     }
     if (record.version > entry.base) {
@@ -339,7 +376,11 @@ export function applyWritten(
   const entry = library.entries[index];
   const pending =
     entry.pending === 'delete' ? 'delete' : sameDocument(entry.document, sent) ? 'none' : 'write';
-  return replaceAt(library, index, [{ document: entry.document, base: record.version, pending }]);
+  // Un remplacement qui omet l'origine — envoyé par un document lu avant 5e2a — la laisse au
+  // compte, qui la rend : le document d'ici la reprend, sans redevenir une écriture en attente.
+  return replaceAt(library, index, [
+    { document: withAccountOrigin(entry.document, record), base: record.version, pending },
+  ]);
 }
 
 /** Le compte a pris une suppression : elle n'a plus rien à attendre ici. */
@@ -400,8 +441,14 @@ export function resolveMissing(
       events.push({ at: now, kind: 'removed-not-on-account', name: entry.document.name });
       continue;
     }
-    events.push({ at: now, kind: 'sent-back', name: entry.document.name });
-    entries.push({ document: entry.document, base: 0, pending: 'write' });
+    // Une création, comme toute écriture à la version 0 : le compte refuse qu'elle porte une origine.
+    events.push({
+      at: now,
+      kind: 'sent-back',
+      name: entry.document.name,
+      ...(entry.document.forkedFrom !== undefined ? { detail: ORIGIN_DROPPED } : {}),
+    });
+    entries.push({ document: withoutOrigin(entry.document), base: 0, pending: 'write' });
   }
 
   return withJournal({ ...library, entries }, events);
@@ -507,8 +554,10 @@ function yieldToAccount(
     };
   }
 
+  // La copie est une version de l'utilisateur, plus celle d'une version publiée : elle part sans
+  // l'origine, que la version du compte garde sous l'`id` d'origine.
   const copy: StrategyDocument = {
-    ...entry.document,
+    ...withoutOrigin(entry.document),
     id: newId(),
     name: conflictCopyName(entry.document.name, now),
     createdAt: now,
@@ -528,7 +577,9 @@ function yieldToAccount(
         at: now,
         kind: 'kept-as-copy',
         name: entry.document.name,
-        detail: `${reason}: this device's version is kept as “${copy.name}”`,
+        detail: `${reason}: this device's version is kept as “${copy.name}”${
+          entry.document.forkedFrom !== undefined ? `, ${ORIGIN_DROPPED}` : ''
+        }`,
       },
     ],
   };

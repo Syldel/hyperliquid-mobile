@@ -218,6 +218,31 @@ describe('StrategiesPage after a write', () => {
     expect(host.querySelectorAll('ion-item')).toHaveLength(0);
     expect(host.textContent).toContain('No strategy yet');
   });
+
+  /**
+   * Monté pour une autre raison : une copie de la marketplace prend le nom publié, et un auteur
+   * qui importe sa propre fiche voyait deux « Breakout » que rien ne distinguait (mesuré le
+   * 2026-12-03). L'origine, sous le nom, les distingue.
+   */
+  it('tells a marketplace copy apart from its source, which shares its name', async () => {
+    stored.push(document, {
+      ...document,
+      id: 'st_copy',
+      forkedFrom: {
+        publishedId: 'pub_5b0e7c1a-2f3d-4e8b-9a6c-1d2e3f4a5b6c',
+        version: 2,
+        name: 'Breakout',
+        author: 'rabby_01',
+      },
+    });
+
+    const { host } = await mount();
+
+    const origins = [...host.querySelectorAll('ion-item')].map(
+      (item) => item.querySelector('.origin')?.textContent?.trim() ?? null,
+    );
+    expect(origins).toEqual([null, 'From “Breakout” v2 by rabby_01']);
+  });
 });
 
 /**
@@ -392,7 +417,7 @@ describe('StrategiesPage importing from the clipboard', () => {
 });
 
 describe('importSummary', () => {
-  const decision = (outcome: 'added' | 'copied' | 'already-present') => ({
+  const decision = (outcome: 'added' | 'copied' | 'already-present', originDropped = false) => ({
     document: {
       id: 'x',
       name: 'n',
@@ -403,6 +428,7 @@ describe('importSummary', () => {
     },
     outcome,
     originalName: 'n',
+    originDropped,
   });
 
   it('counts each outcome apart, because they are not the same news', () => {
@@ -414,6 +440,21 @@ describe('importSummary', () => {
     expect(line).toContain('1 imported');
     expect(line).toContain('1 kept as a copy');
     expect(line).toContain('1 already there');
+  });
+
+  // « Copy as JSON » exporte l'origine d'une copie ; recollée, elle n'est pas gardée — c'est la
+  // règle, et elle se dit.
+  it('says how many pasted copies came in without their marketplace origin', () => {
+    expect(importSummary([decision('added', true)], [])).toBe(
+      '1 imported, 1 without its marketplace origin.',
+    );
+    expect(importSummary([decision('added', true), decision('copied', true)], [])).toContain(
+      '2 without their marketplace origin',
+    );
+  });
+
+  it('says nothing of an origin when none was dropped', () => {
+    expect(importSummary([decision('added')], [])).toBe('1 imported.');
   });
 
   it('keeps the refusals verbatim rather than summing them', () => {

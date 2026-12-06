@@ -430,7 +430,9 @@ export class StrategiesPage {
  * Ce que l'import a fait, en une phrase.
  *
  * Chaque sort est compté séparément, et les refus sont **nommés** : un
- * « imported 2 of 3 » laisserait chercher laquelle manque et pourquoi.
+ * « imported 2 of 3 » laisserait chercher laquelle manque et pourquoi. Une
+ * origine de la marketplace laissée de côté se dit aussi : la retirer est la
+ * règle, la taire ne l'est pas.
  */
 export function importSummary(
   decisions: readonly ImportDecision[],
@@ -443,10 +445,16 @@ export function importSummary(
   const added = count('added');
   const copied = count('copied');
   const present = count('already-present');
+  const originsDropped = decisions.filter((decision) => decision.originDropped).length;
 
   if (added > 0) parts.push(`${added} imported`);
   if (copied > 0) parts.push(`${copied} kept as a copy, their id was taken`);
   if (present > 0) parts.push(`${present} already there`);
+  if (originsDropped > 0) {
+    parts.push(
+      `${originsDropped} without ${originsDropped === 1 ? 'its' : 'their'} marketplace origin`,
+    );
+  }
   if (parts.length === 0) parts.push('Nothing imported');
 
   return problems.length === 0

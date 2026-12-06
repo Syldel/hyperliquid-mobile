@@ -389,6 +389,107 @@ describe('StrategyLibrarySyncService', () => {
   });
 
   /**
+   * Une copie de la marketplace, que le compte a rangée avec son origine (0.47.0). Le double refuse
+   * comme le compte toute création qui en porte une, et tout changement : chaque test échouerait
+   * en `400` si l'app la laissait sur une copie dérivée, ou la perdait (5e2a, 2026-12-05).
+   */
+  describe('a copy imported from the marketplace', () => {
+    const origin = {
+      publishedId: 'pub_5b0e7c1a-2f3d-4e8b-9a6c-1d2e3f4a5b6c',
+      version: 2,
+      name: 'Basic HMA 9X21',
+      author: 'rabby_01',
+    };
+    const imported = (name = 'Basic HMA 9X21') => ({ ...doc('st_copy', name), forkedFrom: origin });
+
+    /** La copie, importée sur le compte et arrivée ici. */
+    async function importedHere(): Promise<void> {
+      await joinedWith();
+      api.importElsewhere(imported());
+      await sync.sync();
+    }
+
+    const noProblem = () => {
+      expect(sync.problems().size).toBe(0);
+      expect(entries().every((entry) => entry.pending === 'none')).toBe(true);
+    };
+
+    it('arrives here with the origin the account set', async () => {
+      await importedHere();
+
+      expect(library.getById('st_copy')?.forkedFrom).toEqual(origin);
+    });
+
+    it('keeps its origin when renamed here', async () => {
+      await importedHere();
+
+      await library.rename('st_copy', 'Renamed');
+      await sync.sync();
+
+      expect(api.find('st_copy')).toMatchObject({
+        name: 'Renamed',
+        version: 2,
+        forkedFrom: origin,
+      });
+      expect(library.getById('st_copy')?.forkedFrom).toEqual(origin);
+      noProblem();
+    });
+
+    // Rangée ici par un build qui laissait l'origine de côté : elle la reprend, sans rien envoyer.
+    it('takes back its origin when it was read here before the app carried it', async () => {
+      await joinedWith();
+      api.importElsewhere(imported());
+      const readBefore = doc('st_copy', 'Basic HMA 9X21');
+      await library.update(WALLET, (stored) => ({
+        ...stored,
+        entries: [{ document: readBefore, base: 1, pending: 'none' }],
+      }));
+
+      await sync.sync();
+
+      expect(library.getById('st_copy')?.forkedFrom).toEqual(origin);
+      expect(writes()).toEqual([]);
+    });
+
+    it('is duplicated into a new strategy the account accepts, without the origin', async () => {
+      await importedHere();
+
+      const copy = await library.duplicate('st_copy');
+      await sync.sync();
+
+      expect(api.find(copy!.id)).toMatchObject({ version: 1 });
+      expect(api.find(copy!.id)).not.toHaveProperty('forkedFrom');
+      noProblem();
+    });
+
+    it('keeps an edit that lost a conflict as a copy the account accepts, without the origin', async () => {
+      await importedHere();
+      api.writeElsewhere(imported('Changed on the PC'));
+
+      await library.save(imported('Changed on the phone'));
+      await sync.sync();
+
+      const kept = api.records.find((record) => record.name.startsWith('Changed on the phone'));
+      expect(kept).toBeDefined();
+      expect(kept).not.toHaveProperty('forkedFrom');
+      expect(api.find('st_copy')).toMatchObject({ name: 'Changed on the PC', forkedFrom: origin });
+      noProblem();
+    });
+
+    it('is sent back to an account that lost it as a new strategy, without the origin', async () => {
+      await importedHere();
+      api.purge('st_copy');
+      await sync.sync();
+
+      await sync.resolveMissing('send-back');
+
+      expect(api.find('st_copy')).toMatchObject({ version: 1 });
+      expect(api.find('st_copy')).not.toHaveProperty('forkedFrom');
+      noProblem();
+    });
+  });
+
+  /**
    * Passer l'app du service de développement à celui de production : sans cette règle, le compte
    * vide de production aurait fait retirer ici tout ce qui avait été synchronisé avec l'autre.
    */

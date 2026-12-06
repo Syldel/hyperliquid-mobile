@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { MAX_STRATEGY_NAME_LENGTH, type StrategyLibraryRecord } from '@syldel/trading-shared-types';
-import type { StrategyDocument } from '../models/strategy-document.model';
+import { withoutOrigin, type StrategyDocument } from '../models/strategy-document.model';
 import { emptyWalletLibrary, type LibraryEntry, type WalletLibrary } from './library-state.util';
 import {
   applyConflict,
@@ -12,6 +12,7 @@ import {
   documentOfRecord,
   joinSendsNothing,
   libraryFailureOf,
+  ORIGIN_DROPPED,
   planJoin,
   resetForAnotherService,
   resolveMissing,
@@ -569,5 +570,120 @@ describe('conflictCopyName', () => {
 
     expect(name).toHaveLength(MAX_STRATEGY_NAME_LENGTH);
     expect(name).toMatch(/\(conflict .+\)$/);
+  });
+});
+
+/**
+ * L'origine d'une copie de la marketplace (`forkedFrom`) : le compte seul l'écrit, à l'import
+ * (trading-shared-types 0.47.0), et refuse toute création qui la porte. L'app la **porte** — relue,
+ * renvoyée égale — et la retire de toute copie dérivée, en le disant (5e2a, 2026-12-05).
+ */
+describe('the origin of a marketplace copy', () => {
+  const origin = {
+    publishedId: 'pub_5b0e7c1a-2f3d-4e8b-9a6c-1d2e3f4a5b6c',
+    version: 2,
+    name: 'Basic HMA 9X21',
+    author: 'rabby_01',
+  };
+  const copy = (name = 'Basic HMA 9X21', extra: Partial<StrategyDocument> = {}) =>
+    doc('st_copy', name, { forkedFrom: origin, ...extra });
+
+  it('is carried from the account, as the account set it', () => {
+    expect(documentOfRecord(record(copy(), 1)).forkedFrom).toEqual(origin);
+  });
+
+  it('is not invented for a document stored without one', () => {
+    expect(documentOfRecord(record(doc('st_a'), 1))).not.toHaveProperty('forkedFrom');
+  });
+
+  // Une copie rangée sur l'appareil avant 5e2a a été lue sans son origine : à la même version, le
+  // compte, seul à l'écrire, fait foi — sans rien envoyer ni rien inscrire au journal.
+  it('is taken from the account by a copy read before the app carried it', () => {
+    const readBefore = withoutOrigin(copy());
+
+    const after = applyPull(joined(entry(readBefore, 2)), [record(copy(), 2)], newId, NOW);
+
+    expect(after.library.entries).toEqual([entry(copy(), 2)]);
+    expect(after.library.journal).toEqual([]);
+  });
+
+  it('leaves untouched a copy that already carries the origin of the account', () => {
+    const settled = entry(copy(), 2);
+
+    const after = applyPull(joined(settled), [record(copy(), 2)], newId, NOW);
+
+    expect(after.library.entries[0]).toBe(settled);
+  });
+
+  // Un remplacement qui omet l'origine la laisse au compte, qui la rend : rien ne repart.
+  it('is taken back from the answer to a replace that omitted it', () => {
+    const sent = withoutOrigin(copy('Renamed'));
+
+    const after = applyWritten(joined(entry(sent, 1, 'write')), sent, record(copy('Renamed'), 2));
+
+    expect(after.entries).toEqual([entry(copy('Renamed'), 2)]);
+  });
+
+  it('stays with the account version on a conflict, and leaves the copy of this device without it', () => {
+    const after = applyConflict(
+      joined(entry(copy('Mine'), 2, 'write')),
+      'st_copy',
+      record(copy('Theirs'), 3),
+      newId,
+      NOW,
+    );
+
+    expect(after.entries).toEqual([
+      entry(copy('Theirs'), 3),
+      entry(
+        doc('st_new_1', conflictCopyName('Mine', NOW), { createdAt: NOW, updatedAt: NOW }),
+        0,
+        'write',
+      ),
+    ]);
+    expect(after.journal.at(-1)?.detail).toBe(
+      `changed on another device (version 3): this device's version is kept as “${conflictCopyName('Mine', NOW)}”, ${ORIGIN_DROPPED}`,
+    );
+  });
+
+  // Le compte n'a plus rien sous cet `id`, pas même une trace : la seule version qui reste est
+  // celle d'ici, et elle repart en création — sans origine, que le compte refuserait.
+  it('is dropped from a copy sent back to the account, and the journal says so', () => {
+    const after = resolveMissing(joined(entry(copy(), 2)), ['st_copy'], 'send-back', NOW);
+
+    expect(after.entries).toEqual([entry(withoutOrigin(copy()), 0, 'write')]);
+    expect(after.journal).toEqual([
+      { at: NOW, kind: 'sent-back', name: 'Basic HMA 9X21', detail: ORIGIN_DROPPED },
+    ]);
+  });
+
+  it('says nothing more of a document sent back that had no origin', () => {
+    const after = resolveMissing(joined(entry(doc('st_a', 'A'), 2)), ['st_a'], 'send-back', NOW);
+
+    expect(after.journal).toEqual([{ at: NOW, kind: 'sent-back', name: 'A' }]);
+  });
+
+  // Une copie importée ne peut arriver à une jonction que depuis un autre service de comptes, dont
+  // la fiche ne veut rien dire pour celui-ci.
+  it('is dropped from a copy the joined account does not hold, and the join says so', () => {
+    const library = notJoined(copy(), doc('st_b', 'B'));
+
+    const after = applyJoin(library, [], SERVICE, newId, NOW);
+
+    expect(after.entries).toEqual([
+      entry(withoutOrigin(copy()), 0, 'write'),
+      entry(doc('st_b', 'B'), 0, 'write'),
+    ]);
+    expect(after.journal[0]?.detail).toBe(
+      '2 to send, 1 of them without their marketplace origin, 0 already there',
+    );
+  });
+
+  it('is taken from the joined account when it already holds the same copy', () => {
+    const library = notJoined(withoutOrigin(copy()));
+
+    const after = applyJoin(library, [record(copy(), 3)], SERVICE, newId, NOW);
+
+    expect(after.entries).toEqual([entry(copy(), 3)]);
   });
 });

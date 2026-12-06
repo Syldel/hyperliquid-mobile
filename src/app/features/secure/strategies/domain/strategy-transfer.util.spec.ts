@@ -46,6 +46,15 @@ function ids(): () => string {
   return () => `st_new_${++n}`;
 }
 
+/** Une copie de la marketplace : le compte a posé son origine à l'import (0.47.0). */
+const ORIGIN = {
+  publishedId: 'pub_5b0e7c1a-2f3d-4e8b-9a6c-1d2e3f4a5b6c',
+  version: 2,
+  name: 'Breakout',
+  author: 'rabby_01',
+};
+const MARKETPLACE_COPY: StrategyDocument = { ...DOCUMENT, forkedFrom: ORIGIN };
+
 describe('exportStrategies', () => {
   it('writes an envelope that says what it is and when', () => {
     // Un tableau nu ne dit ni qui l'a produit ni sous quelle forme, et savoir
@@ -71,6 +80,14 @@ describe('exportStrategies', () => {
 
     expect(problems).toEqual([]);
     expect(documents).toEqual([DOCUMENT]);
+  });
+
+  // « Copy as JSON » dit d'où vient une copie de la marketplace : pour information seulement, un
+  // import ne la garde pas (voir `planImport`).
+  it('exports the marketplace origin of a copy, for information', () => {
+    const parsed = JSON.parse(exportStrategies([MARKETPLACE_COPY], 1_700));
+
+    expect(parsed.strategies[0].forkedFrom).toEqual(ORIGIN);
   });
 });
 
@@ -208,7 +225,12 @@ describe('planImport', () => {
   it('lets a document whose id is free in, untouched', () => {
     const [decision] = planImport([DOCUMENT], [], ids(), 5_000);
 
-    expect(decision).toEqual({ document: DOCUMENT, outcome: 'added', originalName: 'Breakout' });
+    expect(decision).toEqual({
+      document: DOCUMENT,
+      outcome: 'added',
+      originalName: 'Breakout',
+      originDropped: false,
+    });
   });
 
   it('does not duplicate a document that is already there', () => {
@@ -266,5 +288,65 @@ describe('planImport', () => {
 
     expect(decisions.map((d) => d.outcome)).toEqual(['added', 'copied']);
     expect(decisions[1]?.document.id).not.toBe(decisions[0]?.document.id);
+  });
+
+  /**
+   * L'origine d'une copie de la marketplace, que « Copy as JSON » exporte. Seul le compte la pose,
+   * à l'import de la marketplace ; un document collé est un document neuf de l'utilisateur, que le
+   * compte refuserait de créer avec (`400 FORKED_FROM_SET_BY_ACCOUNT`). Retirée, et dit.
+   */
+  describe('with the marketplace origin of a copy', () => {
+    it('reads it from the paste, only to be able to say it is dropped', () => {
+      const { documents } = parseStrategyTransfer(
+        exportStrategies([MARKETPLACE_COPY], 1_700),
+        ids(),
+        9_999,
+      );
+
+      expect(documents[0]?.forkedFrom).toEqual(ORIGIN);
+    });
+
+    it('lets a pasted copy in without it, and marks it', () => {
+      const [decision] = planImport([MARKETPLACE_COPY], [], ids(), 5_000);
+
+      expect(decision).toEqual({
+        document: DOCUMENT,
+        outcome: 'added',
+        originalName: 'Breakout',
+        originDropped: true,
+      });
+    });
+
+    it('copies a pasted copy under a new id without it, and marks it', () => {
+      const incoming = { ...MARKETPLACE_COPY, block: { exitBehavior: 'NEVER' as const } };
+
+      const [decision] = planImport([incoming], [DOCUMENT], ids(), 5_000);
+
+      expect(decision?.outcome).toBe('copied');
+      expect(decision?.document).not.toHaveProperty('forkedFrom');
+      expect(decision?.originDropped).toBe(true);
+    });
+
+    // Recoller sur le même appareil l'export d'une copie qu'il range : rien n'est écrit, et la
+    // copie rangée garde son origine — dire qu'elle est perdue serait faux.
+    it('keeps the stored copy with its origin when the paste is already there', () => {
+      const decisions = planImport([MARKETPLACE_COPY], [MARKETPLACE_COPY], ids(), 5_000);
+
+      expect(decisions[0]).toMatchObject({
+        outcome: 'already-present',
+        document: MARKETPLACE_COPY,
+        originDropped: false,
+      });
+      expect(documentsToWrite(decisions)).toEqual([]);
+    });
+
+    it('does not take a non-object as an origin', () => {
+      const pasted = JSON.stringify({ ...DOCUMENT, forkedFrom: 'pub_x' });
+
+      const { documents } = parseStrategyTransfer(pasted, ids(), 9_999);
+
+      expect(documents[0]).not.toHaveProperty('forkedFrom');
+      expect(planImport(documents, [], ids(), 5_000)[0]?.originDropped).toBe(false);
+    });
   });
 });

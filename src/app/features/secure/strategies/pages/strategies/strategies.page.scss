@@ -28,6 +28,14 @@ ion-note {
   }
 }
 
+// L'origine d'une copie de la marketplace (5e2a) : ce qui distingue deux documents du même nom —
+// la copie prend le nom publié. Elle passe à la ligne plutôt que de couper la version et l'auteur,
+// qui la suivent, derrière un nom long à 360 px.
+.origin {
+  font-size: 0.8rem;
+  white-space: normal;
+}
+
 .sync-problem {
   color: var(--ion-color-danger);
   font-size: 0.8rem;
