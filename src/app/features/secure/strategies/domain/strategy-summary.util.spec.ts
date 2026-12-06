@@ -1,4 +1,5 @@
 import type {
+  LatentOrderEntry,
   LogicalGroup,
   ProtectiveOrderEntry,
   RuleNode,
@@ -150,14 +151,7 @@ describe('documentSummary', () => {
   };
 
   function summaryOf(block: StrategyDocument['block']): string {
-    return documentSummary({
-      id: 'st',
-      name: 'S',
-      block,
-      createdAt: 1,
-      updatedAt: 1,
-      schemaVersion: 2,
-    });
+    return documentSummary({ block });
   }
 
   it('lists the filled branches when every side is on', () => {
@@ -180,6 +174,14 @@ describe('documentSummary', () => {
         short: { signals: { enabled: false, entry: GROUP } },
       }),
     ).toBe('Long entry · Short entry · Short rules off');
+  });
+
+  // Elle place des ordres limite : « Draft » la ferait importer, ou attacher, pour inoffensive.
+  it('names the latent entries, and never calls a strategy that only has them a draft', () => {
+    const latent = { sizePercent: 50 } as LatentOrderEntry;
+    expect(summaryOf({ exitBehavior: 'NEVER', long: { latent: [latent, latent] } })).toBe(
+      'No rule · Latent entries: Long 2',
+    );
   });
 
   it('says nothing of a side that is off but has no condition to show', () => {

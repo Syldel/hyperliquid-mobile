@@ -1,11 +1,14 @@
 import type { StrategyRules } from '@syldel/trading-shared-types';
 import {
   DEFAULT_STRATEGY_BRANCHES,
-  documentRules,
+  blockRules,
   type StrategyBranch,
   type StrategyDocument,
 } from '../models/strategy-document.model';
-import { activeProtectionsLine } from '../../bot-strategies/domain/strategy-sides.util';
+import {
+  activeLatentsLine,
+  activeProtectionsLine,
+} from '../../bot-strategies/domain/strategy-sides.util';
 import { getAtPath, isLogicalGroup } from './strategy-tree.ops';
 
 /**
@@ -109,13 +112,13 @@ export function originLine(document: StrategyDocument): string | null {
 
 /**
  * Le résumé d'un document de la bibliothèque : ses branches renseignées, chaque côté **éteint**
- * nommé à la suite (« Short rules off »), puis ses protections actives.
+ * nommé à la suite (« Short rules off »), puis ses latents et ses protections actifs.
  *
  * Un côté éteint garde ses règles, qui ne décident pourtant de rien : les lister sans le dire ferait
  * lire une stratégie longue comme une stratégie des deux côtés.
  */
-export function documentSummary(document: StrategyDocument): string {
-  const rules = documentRules(document);
+export function documentSummary(document: Pick<StrategyDocument, 'block'>): string {
+  const rules = blockRules(document.block);
   const off = (['long', 'short'] as const)
     .filter((key) => document.block[key]?.signals?.enabled === false)
     .filter((key) => filledBranches(rules).some((branch) => branch.id.startsWith(`${key}.`)))
@@ -123,6 +126,14 @@ export function documentSummary(document: StrategyDocument): string {
   // Depuis 4b, un document peut porter des protections, et une garde n'a qu'elles : sans cette
   // ligne, elle se résumait en « Draft — no rule yet » (vu dans le sélecteur le 2026-11-26).
   const protections = activeProtectionsLine(document.block);
-  const summary = branchSummary(rules, undefined, protections ? 'No rule' : undefined);
-  return [summary, ...off, ...(protections ? [`Protections: ${protections}`] : [])].join(' · ');
+  // Même raison pour les latents : une stratégie qui n'entre que par eux place des ordres, et ne
+  // doit pas passer pour un brouillon dans la marketplace (5e2b).
+  const latents = activeLatentsLine(document.block);
+  const summary = branchSummary(rules, undefined, protections || latents ? 'No rule' : undefined);
+  return [
+    summary,
+    ...off,
+    ...(latents ? [`Latent entries: ${latents}`] : []),
+    ...(protections ? [`Protections: ${protections}`] : []),
+  ].join(' · ');
 }
