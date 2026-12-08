@@ -4,6 +4,12 @@
       <ion-skeleton-text animated style="width: 60%" />
     </ion-label>
   </ion-item>
+} @else if (failed()) {
+  <ion-item button [detail]="false" class="dex-selector__item" (click)="loadDexs()">
+    <ion-label class="ion-text-wrap dex-selector__failed">
+      Dex list not loaded. Tap to retry.
+    </ion-label>
+  </ion-item>
 } @else if (availableDexs().length > 0) {
   <ion-item class="dex-selector__item">
     @if (labelStacked()) {

@@ -1,4 +1,4 @@
-import { NgTemplateOutlet } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import {
   Component,
   computed,
@@ -22,7 +22,6 @@ import {
   IonRefresherContent,
   IonSpinner,
   ModalController,
-  ToastController,
 } from '@ionic/angular/standalone';
 import { AppLifecycleService } from '@services/app-lifecycle.service';
 import { addIcons } from 'ionicons';
@@ -35,6 +34,7 @@ import {
 import { firstValueFrom, Observable } from 'rxjs';
 import { LoginModalPage } from '../login-modal/login-modal.page';
 import { PageHeaderComponent, StartButtonType } from '../page-header/page-header.component';
+import { loadFailureReason } from './load-failure-reason';
 
 export interface PageHeaderParams {
   startButton?: StartButtonType;
@@ -54,12 +54,12 @@ export interface PageHeaderParams {
     IonButton,
     IonNote,
     NgTemplateOutlet,
+    DatePipe,
   ],
   templateUrl: './refreshable-layout.component.html',
   styleUrls: ['./refreshable-layout.component.scss'],
 })
 export class RefreshableLayoutComponent<T> implements OnInit {
-  private readonly toastController = inject(ToastController);
   private readonly modalCtrl = inject(ModalController);
   private readonly authService = inject(AuthService);
   private readonly lifecycle = inject(AppLifecycleService);
@@ -94,6 +94,27 @@ export class RefreshableLayoutComponent<T> implements OnInit {
   /** En chargement, ou en attente de savoir quoi charger : dans les deux cas, rien à affirmer encore. */
   readonly showSpinner = computed(() => this.isLoading() || this.fetchFn() === null);
 
+  /**
+   * Le dernier chargement a échoué, et pourquoi ; `null` sinon.
+   *
+   * Un échec se lisait comme une liste vide jusqu'au 2026-12-08 : un toast de 3 secondes, puis « No open
+   * order found », ou un PnL de 0.00 (vu sur Trade History, API injoignable). Il reste donc à l'écran :
+   *
+   * - **un chargement raté remplace le contenu** : la page a pu changer de question entre-temps (période,
+   *   dex, ordre qui vient de partir), et l'ancienne réponse y répondrait de travers ;
+   * - **un tirer-pour-rafraîchir raté (`stale`) le garde** — même question —, et dit de quand il date.
+   */
+  readonly failure = signal<{ reason: string; stale: boolean } | null>(null);
+  readonly readAt = signal<number | null>(null);
+
+  /**
+   * Ce que la page montre est une réponse. Sinon — en cours, ou échoué —, un total ou un compte calculé
+   * par la page dans ses filtres ne veut rien dire : ni « 0.00 », ni « All (0) ».
+   */
+  readonly hasAnswer = computed(
+    () => !this.showSpinner() && this.readAt() !== null && this.failure()?.stale !== false,
+  );
+
   readonly isLoggedIn = computed(() => this.authService.isLoggedIn());
 
   readonly endButtonsTpl = contentChild<TemplateRef<unknown>>('endButtons');
@@ -117,6 +138,12 @@ export class RefreshableLayoutComponent<T> implements OnInit {
     // Rien à relire tant que la page ne sait pas quoi charger : le chargement partira de lui-même.
     if (fn !== null) await this.load(true, fn);
     (event.target as HTMLIonRefresherElement).complete();
+  }
+
+  async retry(): Promise<void> {
+    const refresh = this.failure()?.stale === true;
+    const fn = (refresh ? this.refreshFn() : null) ?? this.fetchFn();
+    if (fn !== null) await this.load(refresh, fn);
   }
 
   isEmpty(): boolean {
@@ -150,17 +177,19 @@ export class RefreshableLayoutComponent<T> implements OnInit {
       // Dépassé : une réponse plus récente est attendue, ou déjà affichée.
       if (token !== this.loadToken) return;
       this.data.set(result);
+      this.readAt.set(Date.now());
+      this.failure.set(null);
       this.dataLoaded.emit(result);
     } catch (e) {
       if (token !== this.loadToken) {
-        // Son résultat n'aurait pas été affiché : pas de toast, mais une trace.
+        // Son résultat n'aurait pas été affiché : rien à l'écran, mais une trace.
         console.warn('[RefreshableLayout] superseded load failed', e);
         return;
       }
-      // Le toast dit « ça a échoué », jamais pourquoi : sans cette ligne la cause
-      // (réseau, 401, réponse illisible) n'existait nulle part.
+      // L'écran dit la raison en une phrase ; la cause entière est ici.
       console.error('[RefreshableLayout] load failed', e);
-      await this.showErrorToast();
+      // Rafraîchir ne fait pas réapparaître un contenu qu'un chargement raté avait retiré.
+      this.failure.set({ reason: loadFailureReason(e), stale: isRefresh && this.hasAnswer() });
     } finally {
       // Seul le dernier chargement rend la main : éteindre l'indicateur plus tôt ferait lire comme
       // définitif ce qu'un chargement encore en cours va remplacer.
@@ -176,17 +205,6 @@ export class RefreshableLayoutComponent<T> implements OnInit {
       return firstValueFrom(value);
     }
     return value;
-  }
-
-  private async showErrorToast() {
-    const toast = await this.toastController.create({
-      message: 'An error occurred while loading data',
-      duration: 3000,
-      color: 'danger',
-      position: 'bottom',
-      icon: 'alert-circle-outline',
-    });
-    await toast.present();
   }
 
   async openLoginModal() {

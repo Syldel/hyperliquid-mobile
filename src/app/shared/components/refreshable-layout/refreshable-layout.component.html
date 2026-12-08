@@ -32,6 +32,18 @@
 } @else {
   <div class="sticky-filters">
     <ng-content select="[filters]" />
+    @if (failure(); as failure) {
+      @if (failure.stale && !showSpinner()) {
+        <div class="stale-bar" role="alert">
+          <span class="stale-text">
+            Could not refresh. This was read at {{ readAt() | date: 'HH:mm' }}.
+          </span>
+          <ion-button size="small" fill="clear" [disabled]="isRefreshing()" (click)="retry()">
+            Retry
+          </ion-button>
+        </div>
+      }
+    }
   </div>
 
   <ion-content>
@@ -45,14 +57,25 @@
       </div>
     }
 
-    @if (!showSpinner() && isEmpty()) {
+    @if (!showSpinner() && failure()?.stale === false) {
+      <div class="icon-note" role="alert">
+        <ion-icon name="alert-circle-outline" size="large" color="danger" aria-hidden="true" />
+        <div>
+          <p class="failure-title">Could not load this page</p>
+          <ion-note>{{ failure()?.reason }}</ion-note>
+        </div>
+        <ion-button fill="outline" [disabled]="isRefreshing()" (click)="retry()">Retry</ion-button>
+      </div>
+    }
+
+    @if (hasAnswer() && isEmpty()) {
       <div class="icon-note">
         <ion-icon [name]="emptyIcon()" size="large" color="medium" />
         <ion-note color="medium">{{ emptyMessage() }}</ion-note>
       </div>
     }
 
-    @if (!showSpinner() && !isEmpty()) {
+    @if (hasAnswer() && !isEmpty()) {
       <ng-content />
     }
 

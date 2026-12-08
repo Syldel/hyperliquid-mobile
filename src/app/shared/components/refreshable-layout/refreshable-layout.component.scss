@@ -28,6 +28,31 @@
   .sign-in-button {
     width: 100%;
   }
+
+  .failure-title {
+    margin: 0 0 4px;
+  }
+}
+
+// Dans la zone qui ne défile pas : la liste dessous date, quelle que soit la ligne qu'on lit.
+.stale-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 16px;
+  font-size: 0.85rem;
+
+  // « small » fait 27 px de haut : trop peu pour un doigt.
+  ion-button {
+    height: 44px;
+    margin: 0;
+  }
+}
+
+.stale-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--ion-color-danger);
 }
 
 // ========================================

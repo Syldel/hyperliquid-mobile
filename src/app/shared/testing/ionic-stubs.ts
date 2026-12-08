@@ -89,6 +89,9 @@ export class IonButtonStub {
 })
 export class IonSpinnerStub {}
 
+@Component({ selector: 'ion-skeleton-text', template: '' })
+export class IonSkeletonTextStub {}
+
 /**
  * `ion-input` participe à Angular Forms via `formControlName` dans
  * wallet-form.html : `FormControlName` cherche un `ControlValueAccessor`
@@ -555,6 +558,7 @@ export {
   IonSegmentButtonStub as IonSegmentButton,
   IonSelectStub as IonSelect,
   IonSelectOptionStub as IonSelectOption,
+  IonSkeletonTextStub as IonSkeletonText,
   IonSpinnerStub as IonSpinner,
   IonTextStub as IonText,
   IonTitleStub as IonTitle,

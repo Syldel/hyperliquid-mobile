@@ -705,14 +705,25 @@ bon oid ; le même ordre envoyé deux fois exprès en pose bien 2.
 ⚠️ En mémoire du gateway, une heure : un redémarrage entre les deux exemplaires l'oublie. Et réessayer soi-même après un
 « état inconnu » reste un nouvel ordre ; la relecture de la position est là pour ça.
 
-## Une lecture qui échoue se lit comme une liste vide — ouvert (2026-12-08)
+## Une lecture qui échoue se lisait comme une liste vide — corrigé (2026-12-08)
 
-`RefreshableLayoutComponent` affiche son message « vide » dès que `data` vaut `null`, y compris quand la première lecture a
-échoué. Vu sur Trade History, API injoignable : un toast de 3 secondes, puis « No fills found for this period » et un PnL
-de 0.00. Même code, donc même défaut sur Open Orders (« No open order found »), Perp Summary et Balances. Une relecture qui
-échoue laisse de même l'ancienne liste, sans rien qui dise qu'elle date.
+`RefreshableLayoutComponent` affichait son message « vide » dès que rien n'avait été lu, échec compris. Vu sur Trade
+History, API injoignable : un toast de 3 secondes, puis « No fills found for this period » et un PnL de 0.00. Même code,
+donc même défaut sur Open Orders, Perp Summary, Balances, History et Bot Strategies.
 
-La correction proposée : un état d'échec qui reste à l'écran, avec « Retry », distinct du vide.
+L'échec reste maintenant à l'écran, avec sa raison et « Retry », sans toast :
+
+- **un chargement raté remplace le contenu.** La page a pu changer de question (période, dex, ordre qui vient de partir) :
+  l'ancienne liste y répondrait de travers ;
+- **un tirer-pour-rafraîchir raté garde la liste**, sous un bandeau fixe : « Could not refresh. This was read at 12:47. » ;
+- **un total ou un compte placé dans les filtres attend une réponse** (`hasAnswer`) : « — », et non « 0.00 » ni « All (0) » ;
+- **le sélecteur de dex** restait en squelette pour toujours après une coupure : il le dit, et se relit d'un toucher.
+
+Le chart et l'onglet Marketplace n'ont pas changé : ils disaient déjà leurs échecs. Essayé dans le navigateur à 360 px, les
+lectures d'Hyperliquid coupées puis rétablies ; contrastes de 5,24:1 au plus bas en clair, 6,11:1 en sombre.
+
+⚠️ Un retour dans l'app sans réseau retire donc la liste affichée avant, jusqu'à « Retry ». C'est voulu : des positions
+périmées se liraient comme actuelles.
 
 ## Le bot décide sur une bougie qui n'est pas close
 

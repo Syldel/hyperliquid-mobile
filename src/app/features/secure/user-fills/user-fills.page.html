@@ -1,4 +1,5 @@
 <app-refreshable-layout
+  #layout
   title="Trade History"
   [fetchFn]="fetchFn()"
   emptyMessage="No fills found for this period"
@@ -71,9 +72,11 @@
         [value]="coinFilter()"
         (ionChange)="coinFilter.set($event.detail.value)"
         interface="popover"
-        [disabled]="!coinsResolved()"
+        [disabled]="!coinsResolved() || !layout.hasAnswer()"
       >
-        <ion-select-option value="">All ({{ fills().length }})</ion-select-option>
+        <ion-select-option value="">
+          All{{ layout.hasAnswer() ? ' (' + fills().length + ')' : '' }}
+        </ion-select-option>
         @for (coin of availableCoins(); track coin) {
         <ion-select-option [value]="coin">
           {{ displayCoin(coin) }} ({{ coinCounts().get(coin) }})
@@ -86,10 +89,13 @@
   <div
     filters
     class="pnl-banner"
-    [class]="totalPnl() >= 0 ? 'pnl-banner--positive' : 'pnl-banner--negative'"
+    [class]="!layout.hasAnswer() ? '' : totalPnl() >= 0 ? 'pnl-banner--positive' : 'pnl-banner--negative'"
   >
     <span class="pnl-banner__label">PnL {{ coinFilter() ? coinFilter() : 'All' }}</span>
-    <span class="pnl-banner__value">{{ totalPnl() | number:'1.2-2' }}</span>
+    <!-- Un tiret tant que rien n'est lu : 0.00 se lirait comme un résultat. -->
+    <span class="pnl-banner__value">
+      {{ layout.hasAnswer() ? (totalPnl() | number:'1.2-2') : '—' }}
+    </span>
   </div>
 
   <ion-list>

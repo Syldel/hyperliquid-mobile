@@ -10,6 +10,7 @@ import {
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
 import { StorageService } from '@storage/storage.service';
 import { HLPerpDex } from '@syldel/hl-shared-types';
+import { finalize } from 'rxjs';
 
 const DEFAULT_DEX_NAME = 'default';
 
@@ -30,6 +31,11 @@ export class DexSelectorComponent implements OnInit {
   availableDexs = signal<HLPerpDex[]>([]);
   selectedDexNames = signal<string[]>([DEFAULT_DEX_NAME]);
   isLoading = signal(true);
+  /**
+   * La liste n'a pas pu être lue. Sans erreur gérée, le squelette restait pour toujours, même la
+   * connexion revenue (vu le 2026-12-08) : la page lisait bien les dex retenus, sans dire lesquels.
+   */
+  failed = signal(false);
 
   labelStacked = input<boolean>(false);
   forcedDex = input<string | null>(null);
@@ -39,12 +45,24 @@ export class DexSelectorComponent implements OnInit {
   private readonly STORAGE_KEY = 'selected_dexs';
 
   async ngOnInit() {
-    this.hlMarket.getPerpDexs().subscribe((response) => {
-      this.availableDexs.set(response.filter((d): d is HLPerpDex => d !== null));
-      this.isLoading.set(false);
-    });
-
+    this.loadDexs();
     await this.restoreSelection();
+  }
+
+  loadDexs(): void {
+    this.isLoading.set(true);
+    this.failed.set(false);
+    this.hlMarket
+      .getPerpDexs()
+      .pipe(finalize(() => this.isLoading.set(false)))
+      .subscribe({
+        next: (response) =>
+          this.availableDexs.set(response.filter((d): d is HLPerpDex => d !== null)),
+        error: (error: unknown) => {
+          console.error('[DexSelector] dex list unreadable', error);
+          this.failed.set(true);
+        },
+      });
   }
 
   private async restoreSelection() {

@@ -141,7 +141,7 @@ export class MarketplaceTabComponent {
     if (await this.publishing.unpublish(listing)) this.reload();
   }
 
-  /** Ne lève pas : le toast du layout dirait « une erreur », et la liste vide « rien n'est publié ». */
+  /** Ne lève pas : le layout remplacerait tout par son échec, sans distinguer un jeton refusé d'une panne. */
   private async load(address: string | null): Promise<PublishedStrategy[]> {
     if (this.readFor !== address) this.listings.set([]);
     this.readFor = address;

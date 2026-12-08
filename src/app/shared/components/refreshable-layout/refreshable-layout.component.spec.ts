@@ -1,6 +1,6 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@auth/auth.service';
-import { ToastController } from '@ionic/angular/standalone';
 import { RefreshableLayoutComponent } from './refreshable-layout.component';
 
 /**
@@ -76,6 +76,13 @@ describe('RefreshableLayoutComponent — nothing to load yet', () => {
     expect(fixture.componentInstance.showSpinner()).toBe(true);
     expect(html.querySelector('.loading-spinner')).not.toBeNull();
     expect(html.textContent).not.toContain('No data found');
+  });
+
+  // Entre le premier rendu et le départ du chargement : un total s'afficherait « 0.00 » un instant.
+  it('has no answer before the first load has even started', () => {
+    const fixture = create();
+    fixture.componentRef.setInput('fetchFn', async () => []);
+    expect(fixture.componentInstance.hasAnswer()).toBe(false);
   });
 
   it('loads as soon as the page knows what to load', async () => {
@@ -165,17 +172,119 @@ describe('RefreshableLayoutComponent — overlapping loads', () => {
   // Sa réponse n'aurait pas été affichée : annoncer son échec ferait croire que l'écran est faux.
   it('does not announce the failure of a superseded load', async () => {
     const { layout, old, latest } = setup();
-    const toast = TestBed.inject(ToastController) as unknown as { messages: string[] };
-    toast.messages.length = 0;
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 
     old.reject(new Error('network'));
     latest.resolve('new selection');
     await settle();
 
-    expect(toast.messages).toEqual([]);
+    expect(layout.failure()).toBeNull();
     expect(warn).toHaveBeenCalled();
     expect(layout.data()).toBe('new selection');
     warn.mockRestore();
+  });
+});
+
+/**
+ * Un échec ne se lit jamais comme une réponse. Jusqu'au 2026-12-08, un toast de 3 secondes passait, puis
+ * « No open order found » restait à l'écran, API injoignable.
+ */
+describe('RefreshableLayoutComponent — a load that fails', () => {
+  const offline = new HttpErrorResponse({ status: 0 });
+  let answer: () => Promise<string[]>;
+
+  const create = async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    TestBed.configureTestingModule({
+      providers: [{ provide: AuthService, useValue: { isLoggedIn: () => true } }],
+    });
+    const fixture = TestBed.createComponent(RefreshableLayoutComponent<string[]>);
+    const layout = fixture.componentInstance;
+    fixture.componentRef.setInput('title', 'Open Orders');
+    fixture.componentRef.setInput('emptyMessage', 'No open order found');
+    const settle = async () => {
+      fixture.detectChanges();
+      await new Promise((resolve) => setTimeout(resolve));
+      fixture.detectChanges();
+      return (fixture.nativeElement as HTMLElement).textContent;
+    };
+    /** Une autre question : une période, un dex, ou la relecture qui suit un ordre. */
+    const ask = () => {
+      fixture.componentRef.setInput('fetchFn', () => answer());
+      return settle();
+    };
+    const pull = async () => {
+      await layout.onRefresh({ target: { complete: () => undefined } } as unknown as CustomEvent);
+      return settle();
+    };
+    return { layout, ask, pull, settle };
+  };
+
+  const fails = () => Promise.reject(offline);
+  const works = (orders: string[]) => async () => orders;
+  afterEach(() => vi.restoreAllMocks());
+
+  it('says so, and why, instead of the empty message', async () => {
+    answer = fails;
+    const { layout, ask } = await create();
+    const text = await ask();
+    expect(text).toContain('Could not load this page');
+    expect(text).toContain('No connection');
+    expect(text).not.toContain('No open order found');
+    expect(layout.hasAnswer()).toBe(false);
+  });
+
+  it('loads again on Retry, and then only shows the answer', async () => {
+    answer = fails;
+    const { layout, ask, settle } = await create();
+    await ask();
+    answer = works([]);
+    await layout.retry();
+    const text = await settle();
+    expect(text).toContain('No open order found');
+    expect(text).not.toContain('Could not load');
+    expect(layout.hasAnswer()).toBe(true);
+  });
+
+  // L'ancienne liste répondrait à l'ancienne question : d'autres dates, un autre dex, avant l'ordre.
+  it('does not leave the previous answer under a new question', async () => {
+    answer = works([]);
+    const { layout, ask, pull } = await create();
+    await ask();
+    answer = fails;
+    expect(await ask()).not.toContain('No open order found');
+    expect(layout.hasAnswer()).toBe(false);
+    // Un rafraîchissement raté ne la fait pas revenir non plus.
+    expect(await pull()).not.toContain('No open order found');
+  });
+
+  it('keeps what was read when a pull to refresh fails, and says when it was read', async () => {
+    answer = works([]);
+    const { layout, ask, pull, settle } = await create();
+    await ask();
+    layout.readAt.set(new Date(2026, 11, 8, 9, 5).getTime());
+    answer = fails;
+    const text = await pull();
+    expect(text).toContain('This was read at 09:05');
+    expect(text).toContain('No open order found');
+    expect(layout.hasAnswer()).toBe(true);
+
+    // « Retry » raté non plus ne retire rien ; réussi, il efface l'avertissement.
+    await layout.retry();
+    expect(await settle()).toContain('This was read at 09:05');
+    answer = works([]);
+    await layout.retry();
+    expect(await settle()).not.toContain('Could not refresh');
+  });
+
+  it.each([
+    [new HttpErrorResponse({ status: 401 }), 'Sign in again'],
+    [new HttpErrorResponse({ status: 429 }), 'Wait a minute'],
+    [new HttpErrorResponse({ status: 502 }), '(502)'],
+    [new TypeError('x is undefined'), 'could not be read'],
+  ])('names the cause of %s', async (error, reason) => {
+    answer = () => Promise.reject(error);
+    const { ask } = await create();
+    expect(await ask()).toContain(reason);
   });
 });
