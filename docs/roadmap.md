@@ -482,7 +482,8 @@ l'app**, **en plus** du stop intelligent du bot, jamais à sa place (décidé le
      est passé, rouge dès qu'une ligne échoue. Ionic présentait chaque toast au même endroit, le dernier masquant les
      autres ;
    - la page des positions ne lit plus les ordres d'un dex **sans position** (20 de poids par dex coché), et ne relit
-     au premier plan qu'une fois par minute.
+     au premier plan qu'une fois par minute. ⚠️ Cette limite n'a tenu qu'à partir du **2026-12-08** : le layout commun
+     rechargeait de toute façon à chaque retour. La page le lui interdit maintenant (`reloadOnForeground`).
 
    **Mesuré dans le navigateur le 2026-11-18**, à 360 px, en clair et en sombre, sur la vraie position `xyz:NVDA` et
    des cas injectés (`xyz:BRENTOIL`, paires du bot) : centres du badge, de son glyphe, des libellés, des ronds et des

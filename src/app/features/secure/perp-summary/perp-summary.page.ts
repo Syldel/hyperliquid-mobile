@@ -111,8 +111,10 @@ export class PerpSummaryPage extends MenuBasePage {
 
     // Poids par dex : `clearinghouseState` 2, `frontendOpenOrders` 20 — la lecture que fait déjà
     // Open Orders à chaque ouverture. Le profil vient du service utilisateur, pas d'Hyperliquid.
-    return (): Observable<PerpSummaryData> =>
-      forkJoin({
+    return (): Observable<PerpSummaryData> => {
+      // Remis à l'heure par la réponse : une lecture ratée se refait dès le retour au premier plan.
+      this.loadedAt = 0;
+      return forkJoin({
         dexes: forkJoin((dexs.length > 0 ? dexs : [undefined]).map((dex) => this.readDex(dex))),
         botPairs: this.userService.getMe().pipe(
           map((user) => botManagedPairs(user.tradingSettings)),
@@ -122,6 +124,7 @@ export class PerpSummaryPage extends MenuBasePage {
           }),
         ),
       });
+    };
   }
 
   /**
@@ -215,7 +218,6 @@ export class PerpSummaryPage extends MenuBasePage {
     this.fetchFn.set(this.buildFetchFn());
   }
 
-  /** Après une fermeture : relit les positions. */
   /** L'heure de la dernière lecture reçue, pour limiter les relectures au premier plan. */
   private loadedAt = 0;
 
@@ -224,6 +226,7 @@ export class PerpSummaryPage extends MenuBasePage {
     this.data.set(data);
   }
 
+  /** Après une fermeture : relit les positions. */
   reload(): void {
     this.fetchFn.set(this.buildFetchFn());
   }

@@ -80,6 +80,11 @@ export class RefreshableLayoutComponent<T> implements OnInit {
    * exemple (watchlist-detail). Sans lui, le geste rappelle `fetchFn`, comme avant.
    */
   refreshFn = input<(() => Promise<T> | Observable<T>) | null>(null);
+  /**
+   * Relire à chaque retour au premier plan. `false` pour une page qui en décide elle-même : Perp Summary
+   * se limite à une relecture par minute, et le layout la contournait en rechargeant de toute façon.
+   */
+  reloadOnForeground = input(true);
   emptyIcon = input<string>('file-tray-outline');
   emptyMessage = input<string>('No data found');
   requiresAuth = input<boolean>(false);
@@ -122,7 +127,7 @@ export class RefreshableLayoutComponent<T> implements OnInit {
   constructor() {
     effect(() => {
       const fn = this.fetchFn();
-      this.lifecycle.foregroundCount();
+      if (this.reloadOnForeground()) this.lifecycle.foregroundCount();
       if (fn === null) return;
       if (this.requiresAuth() && !this.authService.isLoggedIn()) return;
       untracked(() => this.load(false, fn));

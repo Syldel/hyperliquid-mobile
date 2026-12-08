@@ -1,6 +1,7 @@
 <app-refreshable-layout
   title="Perp Summary"
   [fetchFn]="fetchFn()"
+  [reloadOnForeground]="false"
   emptyMessage="No Perp Summary found"
   (dataLoaded)="onDataLoaded($event)"
 >
