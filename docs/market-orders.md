@@ -20,6 +20,10 @@ le 2026-11-12) : `_slippage_price` sur `all_mids`, puis `{"limit": {"tif": "Ioc"
 | perps seulement                                 | un spot n'a ni mark ni oracle.                                                                                                                                                |
 | jamais de relance                               | un réseau coupé ou un 5xx est un **état inconnu** : la position est relue une fois, montrée, et rien n'est renvoyé.                                                           |
 
+⚠️ **« Jamais de relance » vaut pour notre code, pas pour le navigateur** : une connexion coupée avant la réponse fait
+renvoyer le `POST` par Chromium, sans que l'app le sache. Mesuré le 2026-12-08, ouvert :
+[roadmap.md](roadmap.md#le-navigateur-peut-envoyer-un-ordre-deux-fois--ouvert-2026-12-08).
+
 Le réglage du glissement est mémorisé sous `app_hl_market_max_slippage_pct`, partagé par le
 formulaire et la fermeture.
 

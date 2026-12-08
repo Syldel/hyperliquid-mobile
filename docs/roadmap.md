@@ -670,6 +670,38 @@ panneau. Un réglage par expression serait l'échappatoire, s'il manque un jour.
 Ce qui n'a pas pu être vérifié est écrit plutôt que laissé dormir. Chaque `⚠️` des docs
 désigne un risque et l'endroit où chercher s'il se manifeste.
 
+## Le navigateur peut envoyer un ordre deux fois — ouvert (2026-12-08)
+
+L'app et le gateway ne relancent jamais un ordre. **Chromium, si** : quand une connexion déjà utilisée se ferme avant le
+premier octet de réponse, il renvoie la requête, `POST` compris, et l'app n'en voit qu'une. Découvert en perdant exprès la
+réponse d'une publication, puis mesuré sur un serveur local qui compte (Chrome 156, `XMLHttpRequest` comme `HttpClient`,
+HTTP/1.1) :
+
+| La connexion est…                               | `POST` reçus, sur 3 essais |
+| ----------------------------------------------- | -------------------------- |
+| fermée ou réinitialisée aussitôt, sans réponse  | 2 à chaque fois            |
+| fermée ou réinitialisée après 3 s, sans réponse | 2 à chaque fois            |
+| fermée après le début de la réponse             | 1                          |
+| gardée, avec un `502` pour réponse              | 1                          |
+
+Le pré-contrôle CORS passe d'abord sur la même connexion : elle est donc toujours « déjà utilisée ». Pour un ordre, le
+gateway en signerait deux : sans `cloid` ni numéro d'envoi, rien ne les distingue. Une ouverture serait doublée, un
+trailing stop aussi. La publication et l'import y échappent, le compte reconnaissant un rejeu.
+
+⚠️ Non mesuré : la WebView du téléphone, HTTPS et HTTP/2 à travers le serveur de production, un passage du Wi-Fi à la 4G.
+
+La correction proposée : un numéro d'envoi tiré par l'app à chaque geste, porté par toute écriture, que le gateway retient
+et n'exécute qu'une fois. À faire avant de s'en servir avec de l'argent réel.
+
+## Une lecture qui échoue se lit comme une liste vide — ouvert (2026-12-08)
+
+`RefreshableLayoutComponent` affiche son message « vide » dès que `data` vaut `null`, y compris quand la première lecture a
+échoué. Vu sur Trade History, API injoignable : un toast de 3 secondes, puis « No fills found for this period » et un PnL
+de 0.00. Même code, donc même défaut sur Open Orders (« No open order found »), Perp Summary et Balances. Une relecture qui
+échoue laisse de même l'ancienne liste, sans rien qui dise qu'elle date.
+
+La correction proposée : un état d'échec qui reste à l'écran, avec « Retry », distinct du vide.
+
 ## Le bot décide sur une bougie qui n'est pas close
 
 **⚠️ Ouvert.** Le plus sérieux des risques connus, parce qu'il touchera l'argent réel et

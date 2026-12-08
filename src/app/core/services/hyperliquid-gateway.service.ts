@@ -101,6 +101,9 @@ export class HyperliquidGatewayService {
    * **Jamais relancé**, ni ici ni au gateway : l'action n'a pas de `cloid`, et un second envoi après une
    * réponse perdue poserait un second stop suiveur que rien ne distinguerait du premier
    * (`nest-hyperliquid-gateway/docs/trailing-stop.md`). Après un échec, on relit les ordres ouverts.
+   *
+   * ⚠️ Le navigateur, lui, peut renvoyer un `POST` dont la connexion se coupe avant la réponse, ici comme
+   * pour tout ordre (mesuré le 2026-12-08, ouvert : docs/roadmap.md, « Risques identifiés »).
    */
   placeTrailingStop(
     body: TrailingStopRequestBody,

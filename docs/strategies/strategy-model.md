@@ -850,8 +850,12 @@ contrastes calculés : 5,24:1 au plus bas en clair, 6,80:1 en sombre.
 **Essayé en réel le 2026-12-06**, base de dev, depuis l'écran à 360 px, sur une fiche publiée pour l'essai : l'import range
 la copie en v1 avec l'origine posée par le compte, et la marque passe à « In your library: v1 ». Une fiche passée en v2
 pendant que l'écran montrait la v1 est refusée et relue ; une fiche dépubliée, de même. Aucun des deux refus n'a ajouté de
-copie. ⚠️ Pas essayés en réel : une réponse perdue pendant l'import, un second import mené au bout, l'onglet déconnecté, et
-l'import par un autre compte que l'auteur.
+copie.
+
+**Complété le 2026-12-08 sur un banc jetable** (le vrai service utilisateur sur un mongod en mémoire, le vrai bot, deux
+comptes de test) : un compte importe la fiche d'un autre ; un second import se confirme et fait une seconde copie, pas
+plus ; les réponses perdues à chaque fois, la copie est retrouvée en relisant le compte ; sans session, l'onglet le dit et
+propose « Sign in ».
 
 #### Publier dans l'app, depuis 5e2c
 
@@ -884,8 +888,22 @@ Fait le 2026-12-08, sur le contrat 0.48.0. Le code : `StrategyPublishingService`
 
 **Essayé en réel le 2026-12-08**, base de dev, vrai bot, depuis l'écran à 360 px : publier sans description propose de
 l'écrire ; la description tapée est celle de la fiche v1 ; modifiée, la stratégie se republie en v2 ; supprimée, elle laisse
-sa fiche, retirée ensuite depuis l'onglet Marketplace. ⚠️ Pas essayés en réel : un refus du bot, un bot injoignable, une
-réponse perdue, un compte sans droit, la fiche d'un autre auteur.
+sa fiche, retirée ensuite depuis l'onglet Marketplace.
+
+**Complété le même jour sur le banc jetable** décrit plus haut :
+
+| Cas                                            | Ce qui se passe                                                                                |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| compte sans droit                              | ni « Publish » ni « Unpublish », dans le menu comme dans l'onglet                              |
+| droit retiré pendant que l'écran l'offre       | `403`, « your account is not allowed to », droits relus, les deux gestes disparaissent         |
+| administrateur, fiche d'un autre               | « It was published by alice-test, not by you. », puis la fiche est retirée                     |
+| l'auteur republie ensuite                      | v3 : la numérotation continue. Rien ne lui a dit que sa fiche avait été retirée                |
+| bot injoignable, ou règles refusées par le bot | rien n'est envoyé, la raison est affichée                                                      |
+| réponse perdue, en publiant ou en dépubliant   | « No confirmation that… », et une seule version. La liste relue montre déjà l'état réel à côté |
+
+⚠️ Dans le dernier cas, le message reste au doute alors que la relecture a tranché ; l'import, lui, conclut de sa
+relecture. Une réponse perdue fait aussi **renvoyer la requête par le navigateur**, ce qui compte pour les ordres :
+[roadmap.md](../roadmap.md#le-navigateur-peut-envoyer-un-ordre-deux-fois--ouvert-2026-12-08).
 
 **Mettre à jour une copie sur une version publiée plus récente** — conçu le 2026-12-03, pour après 5e2 (le « version N
 disponible » reporté en 5e1). Sur le modèle de `merge-upstream` de GitHub (lu en brut : `fast-forward`, `none`, `409`
