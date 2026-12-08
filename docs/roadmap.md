@@ -670,7 +670,7 @@ panneau. Un réglage par expression serait l'échappatoire, s'il manque un jour.
 Ce qui n'a pas pu être vérifié est écrit plutôt que laissé dormir. Chaque `⚠️` des docs
 désigne un risque et l'endroit où chercher s'il se manifeste.
 
-## Le navigateur peut envoyer un ordre deux fois — ouvert (2026-12-08)
+## Le navigateur peut envoyer un ordre deux fois — corrigé (2026-12-08)
 
 L'app et le gateway ne relancent jamais un ordre. **Chromium, si** : quand une connexion déjà utilisée se ferme avant le
 premier octet de réponse, il renvoie la requête, `POST` compris, et l'app n'en voit qu'une. Découvert en perdant exprès la
@@ -685,13 +685,25 @@ HTTP/1.1) :
 | gardée, avec un `502` pour réponse              | 1                          |
 
 Le pré-contrôle CORS passe d'abord sur la même connexion : elle est donc toujours « déjà utilisée ». Pour un ordre, le
-gateway en signerait deux : sans `cloid` ni numéro d'envoi, rien ne les distingue. Une ouverture serait doublée, un
-trailing stop aussi. La publication et l'import y échappent, le compte reconnaissant un rejeu.
+gateway en signait deux, rien ne les distinguant : une ouverture aurait été doublée, un trailing stop aussi. La publication
+et l'import y échappent, le compte reconnaissant un rejeu. **Node ne renvoie pas** : 0 sur 60, `fetch` natif et
+`node-fetch` ; ni le bot vers le gateway, ni le gateway vers Hyperliquid ne sont concernés.
 
 ⚠️ Non mesuré : la WebView du téléphone, HTTPS et HTTP/2 à travers le serveur de production, un passage du Wi-Fi à la 4G.
 
-La correction proposée : un numéro d'envoi tiré par l'app à chaque geste, porté par toute écriture, que le gateway retient
-et n'exécute qu'une fois. À faire avant de s'en servir avec de l'argent réel.
+**La correction** : `HyperliquidGatewayService` joint un numéro neuf à chaque envoi (`Idempotency-Key`), et le gateway
+(`SendOnceInterceptor`) rend au second exemplaire la réponse du premier, attendue si l'ordre est encore en cours.
+
+**Le numéro est facultatif et ne fait jamais refuser un ordre.** Un premier plan le rendait obligatoire, pour le bot aussi ;
+l'utilisateur l'a écarté à raison : un ancien APK n'aurait plus pu fermer une position, un oubli dans le bot aurait fait
+refuser un stop. Sans numéro, rien ne change ; un numéro réutilisé pour un autre ordre le laisse passer.
+
+Éprouvé le même jour depuis le vrai formulaire, connexion coupée exprès, devant un gateway dont la signature était remplacée
+par un compteur (3 essais par cas) : coupé après l'ordre ou pendant, 2 ordres sans numéro, **1 avec**, et l'app reçoit le
+bon oid ; le même ordre envoyé deux fois exprès en pose bien 2.
+
+⚠️ En mémoire du gateway, une heure : un redémarrage entre les deux exemplaires l'oublie. Et réessayer soi-même après un
+« état inconnu » reste un nouvel ordre ; la relecture de la position est là pour ça.
 
 ## Une lecture qui échoue se lit comme une liste vide — ouvert (2026-12-08)
 

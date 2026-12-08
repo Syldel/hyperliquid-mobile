@@ -39,6 +39,12 @@ describe('HyperliquidGatewayService — writes to the account', () => {
       'cancel',
       (s) => s.cancelOrder([{ asset: 0, oid: 1 }]).subscribe(ignore),
     ],
+    [
+      'placeTrailingStop',
+      'orders/trailing-stop',
+      'place',
+      (s) => s.placeTrailingStop({} as never).subscribe(ignore),
+    ],
   ];
 
   beforeEach(() => {
@@ -105,6 +111,38 @@ describe('HyperliquidGatewayService — writes to the account', () => {
     const call = httpMock.expectOne('http://gw.test/hyperliquid/order/batch-modify');
     expect(call.request.body).toEqual({ modifies: [{ oid: 42, order }], isTestnet: false });
     call.flush({ status: 'ok' });
+  });
+
+  /** Le numéro auquel le gateway reconnaît un `POST` que le navigateur a renvoyé de lui-même. */
+  describe('the number of a send', () => {
+    const numbersOf = (path: string) =>
+      httpMock
+        .match(`http://gw.test/${path}`)
+        .map(({ request }) => request.headers.get('Idempotency-Key'));
+
+    it.each(writes)('gives each %s its own, even for the same content', (_, path, __, send) => {
+      send(service);
+      send(service);
+      const [first, second] = numbersOf(path);
+      expect(first).toMatch(/^[0-9a-f-]{36}$/);
+      expect(second).toMatch(/^[0-9a-f-]{36}$/);
+      expect(second).not.toBe(first);
+    });
+
+    // Le même appel envoyé deux fois, ce sont deux ordres voulus : un numéro commun ferait taire le second.
+    it('is drawn when the request leaves, not when it is prepared', () => {
+      const prepared = service.placeOrder(order);
+      prepared.subscribe();
+      prepared.subscribe();
+      expect(new Set(numbersOf('hyperliquid/order')).size).toBe(2);
+    });
+
+    it('never holds an order back when it cannot be drawn', () => {
+      vi.stubGlobal('crypto', {});
+      service.placeOrder(order).subscribe();
+      vi.unstubAllGlobals();
+      expect(numbersOf('hyperliquid/order')).toEqual([null]);
+    });
   });
 
   // Une lecture ne change rien au compte : elle ne doit pas faire relire le chart.

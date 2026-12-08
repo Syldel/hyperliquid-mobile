@@ -14,7 +14,7 @@ import {
   HLTrailingStopAction,
 } from '@syldel/hl-shared-types';
 import type { TrailingStopRequestBody } from '../../features/secure/open-orders/trailing-stop-entry.util';
-import { finalize, Observable } from 'rxjs';
+import { defer, finalize, Observable } from 'rxjs';
 import { AccountActivityService, AccountWrite } from './account-activity.service';
 
 @Injectable({ providedIn: 'root' })
@@ -23,12 +23,22 @@ export class HyperliquidGatewayService {
   private readonly http = inject(HttpClient);
   private readonly activity = inject(AccountActivityService);
 
+  /**
+   * Chaque envoi porte un numéro neuf (`Idempotency-Key`). Chromium renvoie de lui-même un `POST` dont la
+   * connexion se coupe avant la réponse, sans que l'app le sache : à ce numéro, le gateway reconnaît le
+   * second exemplaire et n'exécute pas l'ordre deux fois (docs/roadmap.md, « Risques identifiés »).
+   *
+   * Tiré à l'**abonnement** (`defer`), pas à l'appel : envoyer deux fois le même ordre exprès en pose deux.
+   * Sans `randomUUID`, l'envoi part sans numéro, comme avant : jamais un ordre bloqué pour ça.
+   */
   private post<T>(path: string, body: object): Observable<T> {
-    return this.http.post<T>(
-      `${this.config.hyperliquidGatewayUrl}/${path}`,
-      body,
-      withWalletToken(),
-    );
+    return defer(() => {
+      const sendId = globalThis.crypto?.randomUUID?.();
+      return this.http.post<T>(`${this.config.hyperliquidGatewayUrl}/${path}`, body, {
+        ...withWalletToken(),
+        ...(sendId ? { headers: { 'Idempotency-Key': sendId } } : {}),
+      });
+    });
   }
 
   /**
@@ -101,9 +111,6 @@ export class HyperliquidGatewayService {
    * **Jamais relancé**, ni ici ni au gateway : l'action n'a pas de `cloid`, et un second envoi après une
    * réponse perdue poserait un second stop suiveur que rien ne distinguerait du premier
    * (`nest-hyperliquid-gateway/docs/trailing-stop.md`). Après un échec, on relit les ordres ouverts.
-   *
-   * ⚠️ Le navigateur, lui, peut renvoyer un `POST` dont la connexion se coupe avant la réponse, ici comme
-   * pour tout ordre (mesuré le 2026-12-08, ouvert : docs/roadmap.md, « Risques identifiés »).
    */
   placeTrailingStop(
     body: TrailingStopRequestBody,

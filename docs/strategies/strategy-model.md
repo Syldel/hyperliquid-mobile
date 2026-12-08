@@ -902,8 +902,8 @@ sa fiche, retirée ensuite depuis l'onglet Marketplace.
 | réponse perdue, en publiant ou en dépubliant   | « No confirmation that… », et une seule version. La liste relue montre déjà l'état réel à côté |
 
 ⚠️ Dans le dernier cas, le message reste au doute alors que la relecture a tranché ; l'import, lui, conclut de sa
-relecture. Une réponse perdue fait aussi **renvoyer la requête par le navigateur**, ce qui compte pour les ordres :
-[roadmap.md](../roadmap.md#le-navigateur-peut-envoyer-un-ordre-deux-fois--ouvert-2026-12-08).
+relecture. Une réponse perdue fait aussi **renvoyer la requête par le navigateur**, ce qui comptait pour les ordres :
+[roadmap.md](../roadmap.md#le-navigateur-peut-envoyer-un-ordre-deux-fois--corrigé-2026-12-08).
 
 **Mettre à jour une copie sur une version publiée plus récente** — conçu le 2026-12-03, pour après 5e2 (le « version N
 disponible » reporté en 5e1). Sur le modèle de `merge-upstream` de GitHub (lu en brut : `fast-forward`, `none`, `409`
