@@ -22,6 +22,7 @@ import {
   IonNote,
   IonSegment,
   IonSegmentButton,
+  IonSpinner,
   ModalController,
   ToastController,
 } from '@ionic/angular/standalone';
@@ -36,7 +37,7 @@ import {
   ellipsisHorizontal,
   timeOutline,
 } from 'ionicons/icons';
-import { firstValueFrom, timeout } from 'rxjs';
+import { firstValueFrom, from, timeout } from 'rxjs';
 import { WatchlistService } from '../../../watchlist/services/watchlist.service';
 import { MarketplaceTabComponent } from '../../components/marketplace-tab/marketplace-tab.component';
 import { LibrarySyncLogModalComponent } from '../../components/library-sync-log-modal/library-sync-log-modal.component';
@@ -54,6 +55,7 @@ import {
   StrategyLibraryService,
   generateStrategyId,
 } from '../../services/strategy-library.service';
+import { StrategyPublishingService } from '../../services/strategy-publishing.service';
 import {
   documentsToWrite,
   exportStrategies,
@@ -62,8 +64,8 @@ import {
   type ImportDecision,
 } from '../../domain/strategy-transfer.util';
 
-/** Attente de la liste des paires avant de confirmer une suppression sans les nommer. */
-const PAIRS_TIMEOUT_MS = 2_000;
+/** Attente du compte — paires, marketplace — avant de confirmer une suppression sans les nommer. */
+const ACCOUNT_TIMEOUT_MS = 2_000;
 
 /**
  * Bibliothèque de stratégies : point d'entrée unique pour créer, rouvrir et
@@ -92,6 +94,7 @@ const PAIRS_TIMEOUT_MS = 2_000;
     IonButton,
     IonSegment,
     IonSegmentButton,
+    IonSpinner,
     MarketplaceTabComponent,
     NgTemplateOutlet,
   ],
@@ -108,6 +111,7 @@ export class StrategiesPage {
   private readonly alertCtrl = inject(AlertController);
   private readonly pairsApi = inject(PairsApiService);
   private readonly watchlist = inject(WatchlistService);
+  readonly publishing = inject(StrategyPublishingService);
 
   /** La bibliothèque de l'utilisateur, ou ce que les comptes publient (étape 5e2b). */
   readonly tab = signal<'library' | 'marketplace'>('library');
@@ -157,6 +161,7 @@ export class StrategiesPage {
   /** À chaque arrivée sur la page : relire le compte, s'il y a un jeton. */
   ionViewWillEnter(): void {
     void this.sync.sync();
+    void this.publishing.refresh();
   }
 
   problemOf(id: string): string | undefined {
@@ -326,9 +331,19 @@ export class StrategiesPage {
   async openActions(document: StrategyDocument, event: Event): Promise<void> {
     event.stopPropagation();
 
+    const { publishing } = this;
+    const mark = publishing.markOf(document.id);
     const sheet = await this.actionSheetCtrl.create({
       header: document.name,
+      // Sans ça, un compte illisible se lirait comme un compte sans droit de publier.
+      subHeader: publishing.rightsUnknown()
+        ? 'Your account could not be read: publishing is not offered for now.'
+        : undefined,
       buttons: [
+        ...(publishing.canPublish() && (mark === null || mark.changed)
+          ? [{ text: mark ? 'Publish the changes' : 'Publish', role: 'publish' }]
+          : []),
+        ...(publishing.canUnpublish() && mark ? [{ text: 'Unpublish', role: 'unpublish' }] : []),
         { text: 'Duplicate', role: 'duplicate' },
         { text: 'Copy as JSON', role: 'copy' },
         { text: 'Delete', role: 'destructive' },
@@ -343,6 +358,16 @@ export class StrategiesPage {
     // et elle n'a rien à faire dans le `try` qui garde les écritures.
     if (role === 'copy') {
       await this.copy([document], `“${document.name}”`);
+      return;
+    }
+
+    if (role === 'publish') {
+      if ((await publishing.publish(document)) === 'describe') await this.openBuilder(document);
+      return;
+    }
+    if (role === 'unpublish') {
+      const listing = publishing.listingOf(document.id);
+      if (listing) await publishing.unpublish(listing);
       return;
     }
 
@@ -369,14 +394,16 @@ export class StrategiesPage {
   /** Supprimer gagne tous les appareils et ne se défait pas : on dit ce que ça touche, et on demande. */
   private async confirmDeletion(document: StrategyDocument): Promise<boolean> {
     const entry = this.library.entryOf(document.id);
-    const [pairs, charts] = await Promise.all([
+    const onAccount = (entry?.base ?? 0) > 0;
+    const [pairs, charts, published] = await Promise.all([
       this.pairsMadeFrom(document.id),
       this.chartsShowing(document.id),
+      this.publishedVersion(document.id, onAccount),
     ]);
 
     const alert = await this.alertCtrl.create({
       header: `Delete “${document.name}”?`,
-      message: describeDeletion({ onAccount: (entry?.base ?? 0) > 0, pairs, charts }).join('\n'),
+      message: describeDeletion({ onAccount, pairs, charts, published }).join('\n'),
       cssClass: 'alert--lines',
       buttons: [
         { text: 'Cancel', role: 'cancel' },
@@ -391,10 +418,26 @@ export class StrategiesPage {
   private async pairsMadeFrom(id: string): Promise<string[] | null> {
     if (!this.auth.isLoggedIn()) return null;
     try {
-      const pairs = await firstValueFrom(this.pairsApi.list().pipe(timeout(PAIRS_TIMEOUT_MS)));
+      const pairs = await firstValueFrom(this.pairsApi.list().pipe(timeout(ACCOUNT_TIMEOUT_MS)));
       return pairs.filter((pair) => pair.provenance?.strategyId === id).map((pair) => pair.name);
     } catch {
       return null;
+    }
+  }
+
+  /** Un document que le compte n'a jamais eu n'a pas pu être publié : rien à demander. */
+  private async publishedVersion(
+    id: string,
+    onAccount: boolean,
+  ): Promise<number | null | 'unknown'> {
+    if (!onAccount) return null;
+    if (!this.auth.isLoggedIn()) return 'unknown';
+    try {
+      return await firstValueFrom(
+        from(this.publishing.publishedVersion(id)).pipe(timeout(ACCOUNT_TIMEOUT_MS)),
+      );
+    } catch {
+      return 'unknown';
     }
   }
 

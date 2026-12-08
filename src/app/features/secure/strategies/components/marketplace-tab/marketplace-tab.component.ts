@@ -23,13 +23,15 @@ import { documentSummary } from '../../domain/strategy-summary.util';
 import { STRATEGY_DOCUMENT_SCHEMA_VERSION } from '../../models/strategy-document.model';
 import { MarketplaceImportService } from '../../services/marketplace-import.service';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
+import { StrategyPublishingService } from '../../services/strategy-publishing.service';
 
 /** Au-delà, la description se replie : elle peut faire 2 000 caractères, un écran et demi à 360 px. */
 const LONG_DESCRIPTION = 180;
 
 /**
  * L'onglet Marketplace de la page Strategies (étape 5e2b) : ce que les comptes publient, et
- * l'importer. Le contenu projeté est le sélecteur d'onglets de la page.
+ * l'importer. Un compte qui en a le droit y retire une fiche, la sienne ou non : c'est le seul
+ * chemin vers celle dont la stratégie a été supprimée. Le contenu projeté est le sélecteur d'onglets de la page.
  *
  * Lu du compte à l'ouverture, au tirer-pour-rafraîchir et au retour au premier plan, jamais sur un
  * minuteur. `requiresAuth` du layout n'est pas employé : il cacherait aussi les onglets, et
@@ -57,6 +59,7 @@ export class MarketplaceTabComponent {
   private readonly auth = inject(AuthService);
   private readonly importer = inject(MarketplaceImportService);
   private readonly library = inject(StrategyLibraryService);
+  readonly publishing = inject(StrategyPublishingService);
   private readonly alertCtrl = inject(AlertController);
   private readonly modalCtrl = inject(ModalController);
   private readonly toastCtrl = inject(ToastController);
@@ -132,6 +135,10 @@ export class MarketplaceTabComponent {
     } finally {
       this.importing.update((current) => toggled(current, listing.publishedId));
     }
+  }
+
+  async unpublish(listing: PublishedStrategy): Promise<void> {
+    if (await this.publishing.unpublish(listing)) this.reload();
   }
 
   /** Ne lève pas : le toast du layout dirait « une erreur », et la liste vide « rien n'est publié ». */

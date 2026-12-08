@@ -54,6 +54,17 @@
           }
           <div class="foot">
             <span class="mark">{{ row.mark }}</span>
+            @if (publishing.canUnpublish()) {
+              <ion-button
+                fill="clear"
+                color="medium"
+                [disabled]="publishing.busy() !== null"
+                [attr.aria-label]="'Unpublish ' + row.listing.name"
+                (click)="unpublish(row.listing)"
+              >
+                Unpublish
+              </ion-button>
+            }
             <ion-button
               fill="outline"
               [disabled]="importing().has(row.listing.publishedId)"

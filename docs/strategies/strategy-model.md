@@ -635,10 +635,9 @@ et `forkedFrom` dans `strategy-library.ts` (`trading-shared-types`) ; `marketpla
   le document, donc sa version : la fiche en reçoit une nouvelle.
   - Elle reste **obligatoire** à la publication. Un document sans description, ou dont le texte n'est fait que d'espaces,
     donne `409 DESCRIPTION_REQUIRED` : la requête est juste, c'est le document qui ne peut pas être publié ainsi.
-    `hasPublishableDescription` (types partagés) porte la règle ; l'app l'appliquera avant d'envoyer (5e2c).
+    `hasPublishableDescription` (types partagés) porte la règle ; l'app l'applique avant d'envoyer (5e2c).
   - Un corps qui porte encore une description est refusé (`400 UNKNOWN_FIELD`), jamais ignoré.
-  - Éprouvé : 163 tests e2e, 10 mutations attrapées sur 10. ⚠️ Pas essayé sur le service de développement ; l'app n'a
-    encore aucun écran pour écrire une description, il vient avec 5e2c.
+  - Éprouvé : 163 tests e2e, 10 mutations attrapées sur 10. Essayé en réel avec 5e2c.
 - **Dépublier** (`DELETE /marketplace/:publishedId`, droit `strategy:unpublish`, n'importe quelle fiche) marque sans
   effacer, et rejoué rend la même chose. Publier de nouveau réactive la fiche avec une nouvelle version. La suppression
   d'un compte retire ses publications ; les copies importées par d'autres restent les leurs.
@@ -853,6 +852,40 @@ la copie en v1 avec l'origine posée par le compte, et la marque passe à « In 
 pendant que l'écran montrait la v1 est refusée et relue ; une fiche dépubliée, de même. Aucun des deux refus n'a ajouté de
 copie. ⚠️ Pas essayés en réel : une réponse perdue pendant l'import, un second import mené au bout, l'onglet déconnecté, et
 l'import par un autre compte que l'auteur.
+
+#### Publier dans l'app, depuis 5e2c
+
+Fait le 2026-12-08, sur le contrat 0.48.0. Le code : `StrategyPublishingService` (l'enchaînement et ses questions),
+`publishing.util.ts` (les règles), `AccountProfileService` (les droits).
+
+- **La description s'écrit dans le builder**, sous le nom, 2 000 caractères au plus. Enregistrée sans les espaces qui
+  l'entourent ; celle que personne n'a touchée reste au caractère près, sans quoi ouvrir et enregistrer fabriquerait une
+  différence, donc un conflit. La copie d'une paire n'en a pas.
+- **Publier se trouve dans le menu d'une stratégie**, si le compte en a le droit. Dans l'ordre : une description (sinon
+  l'app propose d'ouvrir le builder), un passage de synchronisation, la fiche actuelle, le verdict du bot, la question, la
+  requête. On ne publie que ce que l'utilisateur a sous les yeux **et** que le compte tient : une version arrivée d'un autre
+  appareil arrête tout.
+- **Le bot injoignable bloque**, à la différence d'un enregistrement : rien ne presse, et d'autres liront. C'est un
+  garde-fou de l'app ; le compte ne juge pas les règles.
+- **La question dit** ce que les autres verront, la version remplacée, le nom du compte, et l'auteur d'origine si la
+  stratégie est une copie.
+- **« Published as v2, changed since »** sous la stratégie, pour un compte qui publie.
+- **Dépublier** se trouve au même endroit, et dans l'onglet Marketplace sur **toute** fiche : le droit vaut pour toutes, et
+  c'est le seul chemin vers celle dont la stratégie a été supprimée.
+- **Supprimer une stratégie publiée laisse sa fiche en ligne**, et la confirmation le dit. Faute de lire la marketplace en
+  2 secondes, elle le dit au conditionnel.
+- **Une réponse perdue** n'est pas présentée comme un refus, et réessayer ne publie pas deux fois.
+- **Les droits et l'agent viennent d'une seule lecture** de `/auth/me` (`AccountProfileService`), au moment où un wallet se
+  connecte. Un échec se retente à l'ouverture de Strategies, et le menu dit pourquoi « Publish » manque. ⚠️ Un droit accordé
+  par `set:roles` n'arrive qu'à la connexion ou au démarrage suivants.
+
+Éprouvé par 32 mutations, toutes attrapées. À 360 px, dans les deux thèmes, rien ne déborde ; 5,24:1 au plus bas.
+⚠️ Une description très longue repousse les règles vers le bas du builder, le champ n'ayant pas de hauteur maximale.
+
+**Essayé en réel le 2026-12-08**, base de dev, vrai bot, depuis l'écran à 360 px : publier sans description propose de
+l'écrire ; la description tapée est celle de la fiche v1 ; modifiée, la stratégie se republie en v2 ; supprimée, elle laisse
+sa fiche, retirée ensuite depuis l'onglet Marketplace. ⚠️ Pas essayés en réel : un refus du bot, un bot injoignable, une
+réponse perdue, un compte sans droit, la fiche d'un autre auteur.
 
 **Mettre à jour une copie sur une version publiée plus récente** — conçu le 2026-12-03, pour après 5e2 (le « version N
 disponible » reporté en 5e1). Sur le modèle de `merge-upstream` de GitHub (lu en brut : `fast-forward`, `none`, `409`
@@ -1179,7 +1212,7 @@ l'app et `nest-mongo-user` sont épinglés sur trading-shared-types **0.44.0** (
 | 5e2a — l'origine dans l'app   | **fait** (2026-12-05) — `forkedFrom` porté en lecture seule, repris au compte à la même version, retiré de toute copie dérivée en le disant, montré sous le nom dans la liste                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | consolidation                 | **fait** (2026-12-06) — un « Save » ou une suppression ne touche que ce qui a été lu, création au premier « Save », confirmation avant de supprimer ou d'abandonner, origine dans le sélecteur                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 5e2b — la marketplace, app    | **fait** (2026-12-06) — l'onglet Marketplace, l'import par le compte, sans doublon après une réponse perdue ; essayé en réel sur la base de dev                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| 5e2c — publier, dépublier     | à faire — sur le contrat 0.48.0 (la description du document) : l'éditer dans le builder, puis publier ; un service de profil partagé pour les droits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| 5e2c — publier, dépublier     | **fait** (2026-12-08) — la description dans le builder, publier après le verdict du bot, dépublier, la fiche annoncée à la suppression ; essayé en réel sur la base de dev                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | 6                             | à faire                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 Ce que l'étape 3 a fixé, et où le lire : la simulation et ses limites dans `nest-trading-bot/docs/known-gaps.md` et

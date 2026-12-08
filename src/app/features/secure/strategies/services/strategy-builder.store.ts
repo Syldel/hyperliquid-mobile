@@ -74,6 +74,7 @@ export class StrategyBuilderStore {
   /** Le contenu (`contentKey`) à l'ouverture ou au dernier enregistrement : voir `dirty`. */
   private readonly _baseline = signal('');
   private readonly _name = signal('');
+  private readonly _description = signal('');
   private readonly _rules = signal<StrategyRules>({});
   /**
    * Les règles de chaque côté décident-elles (`signals.enabled`) ? Hors de l'historique
@@ -130,6 +131,8 @@ export class StrategyBuilderStore {
    */
   readonly stored = this._stored.asReadonly();
   readonly name = this._name.asReadonly();
+  /** Le texte à l'écran, espaces compris. Ce qui serait enregistré : `savedDescription`. */
+  readonly description = this._description.asReadonly();
   readonly rules = this._rules.asReadonly();
   readonly active = this._active.asReadonly();
   readonly exitBehavior = this._exitBehavior.asReadonly();
@@ -155,11 +158,24 @@ export class StrategyBuilderStore {
   });
 
   /**
+   * La description telle qu'elle serait enregistrée : sans espaces autour, absente si elle est vide.
+   * Celle du document, au caractère près, tant que seuls ces espaces les séparent : ouvrir puis
+   * enregistrer sans rien changer ne doit pas fabriquer une différence, donc un conflit.
+   */
+  private readonly savedDescription = computed(() => {
+    const typed = this._description().trim();
+    const held = this._document()?.description;
+    if (typed === (held ?? '').trim()) return held;
+    return typed === '' ? undefined : typed;
+  });
+
+  /**
    * Fermer maintenant perdrait-il une modification ? Jugé sur ce qui serait enregistré : une branche
    * ajoutée et laissée vide, ou une modification défaite à la main, n'a rien à perdre.
    */
   readonly dirty = computed(
-    () => contentKey(this._name().trim(), this.block()) !== this._baseline(),
+    () =>
+      contentKey(this._name().trim(), this.savedDescription(), this.block()) !== this._baseline(),
   );
   readonly editedPaths = this._editedPaths.asReadonly();
   readonly focusedPath = this._focusedPath.asReadonly();
@@ -291,6 +307,7 @@ export class StrategyBuilderStore {
     this._document.set(document);
     this._stored.set(stored);
     this._name.set(document.name);
+    this._description.set(document.description ?? '');
     this._rules.set(documentRules(document));
     // Un côté sans signaux s'affiche allumé : s'il reçoit des règles, c'est pour qu'elles
     // décident. Un côté éteint l'a été explicitement — même règle que la modale de paire.
@@ -312,7 +329,7 @@ export class StrategyBuilderStore {
     this._focusedPath.set(null);
     this._serverIssues.set([]);
     this._saveAttempted.set(false);
-    this._baseline.set(contentKey(document.name.trim(), this.block()));
+    this._baseline.set(contentKey(document.name.trim(), document.description, this.block()));
   }
 
   /**
@@ -324,7 +341,7 @@ export class StrategyBuilderStore {
     this._document.set(saved);
     this._stored.set(saved);
     if (this._name().trim() === sent.name) this._name.set(saved.name);
-    this._baseline.set(contentKey(saved.name, saved.block));
+    this._baseline.set(contentKey(saved.name, saved.description, saved.block));
   }
 
   /** Enregistre le verdict du bot. Un tableau vide efface le précédent. */
@@ -334,6 +351,10 @@ export class StrategyBuilderStore {
 
   setName(name: string): void {
     this._name.set(name);
+  }
+
+  setDescription(description: string): void {
+    this._description.set(description);
   }
 
   setSideActive(side: StrategySideKey, active: boolean): void {
@@ -464,14 +485,17 @@ export class StrategyBuilderStore {
     this._editedPaths.set(previous.editedPaths);
   }
 
-  /** Document prêt à être enregistré : nom courant, bloc recomposé (`block`). */
+  /** Document prêt à être enregistré : nom et description courants, bloc recomposé (`block`). */
   toDocument(): StrategyDocument | null {
     const document = this._document();
     if (!document) return null;
 
+    const { description: _held, ...rest } = document;
+    const description = this.savedDescription();
     return {
-      ...document,
+      ...rest,
       name: this._name().trim(),
+      ...(description !== undefined ? { description } : {}),
       block: this.block(),
     };
   }
@@ -515,7 +539,7 @@ export class StrategyBuilderStore {
   }
 }
 
-/** Le nom et le bloc, comparables à l'ordre des clés près. */
-function contentKey(name: string, block: StrategyBlock): string {
-  return canonicalJson({ name, block });
+/** Le nom, la description et le bloc, comparables à l'ordre des clés près. */
+function contentKey(name: string, description: string | undefined, block: StrategyBlock): string {
+  return canonicalJson({ name, description: description ?? '', block });
 }

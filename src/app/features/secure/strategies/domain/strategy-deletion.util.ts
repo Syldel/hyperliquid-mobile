@@ -6,6 +6,8 @@ export interface DeletionReach {
   pairs: readonly string[] | null;
   /** Les charts de cet appareil qui la montrent ; `null` s'ils n'ont pas pu être lus. */
   charts: readonly string[] | null;
+  /** La version que la marketplace montre ; `null` si elle n'y est pas, `'unknown'` faute de lecture. */
+  published: number | null | 'unknown';
 }
 
 /**
@@ -14,8 +16,11 @@ export interface DeletionReach {
  * Une paire garde sa **copie** : supprimer la stratégie n'arrête rien, et c'est ce qu'on craint
  * d'abord devant un bouton « Delete » quand le bot tourne. Faute de connaître les paires ou les
  * charts, la phrase reste vraie sans les nommer, plutôt que de laisser croire qu'il n'y en a pas.
+ *
+ * La fiche de la marketplace survit à la stratégie : ce qui est publié est une copie figée, que
+ * seule une dépublication retire.
  */
-export function describeDeletion({ onAccount, pairs, charts }: DeletionReach): string[] {
+export function describeDeletion({ onAccount, pairs, charts, published }: DeletionReach): string[] {
   const lines = [
     onAccount
       ? 'It is deleted from your account and your other devices too. This cannot be undone.'
@@ -27,5 +32,10 @@ export function describeDeletion({ onAccount, pairs, charts }: DeletionReach): s
   }
   if (charts === null) lines.push('Charts that show it lose it.');
   else if (charts.length > 0) lines.push(`Charts that lose it: ${charts.join(', ')}.`);
+  if (published === 'unknown') {
+    lines.push('If it is published, it stays in the marketplace until it is unpublished there.');
+  } else if (published !== null) {
+    lines.push(`It stays in the marketplace as v${published} until it is unpublished there.`);
+  }
   return lines;
 }

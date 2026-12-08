@@ -67,13 +67,15 @@ ion-label ion-note {
 
 .foot {
   display: flex;
+  // Une marque longue et deux boutons ne tiennent pas sur une ligne à 360 px : la marque prend la sienne.
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 4px 8px;
   margin-top: 4px;
 }
 
 .mark {
+  flex: 1 1 auto;
   font-size: 0.8rem;
-  min-width: 0;
 }

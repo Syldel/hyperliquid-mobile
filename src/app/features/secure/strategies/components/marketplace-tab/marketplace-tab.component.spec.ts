@@ -13,6 +13,7 @@ import type { ImportOutcome } from '../../domain/marketplace.util';
 import type { StrategyDocument } from '../../models/strategy-document.model';
 import { MarketplaceImportService } from '../../services/marketplace-import.service';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
+import { StrategyPublishingService } from '../../services/strategy-publishing.service';
 import { MarketplaceTabComponent } from './marketplace-tab.component';
 
 /**
@@ -29,6 +30,8 @@ describe('MarketplaceTabComponent', () => {
   let alertRole: string;
   let alerts: { message: string }[];
   let toasts: string[];
+  let canUnpublish: ReturnType<typeof signal<boolean>>;
+  let unpublishAnswers: boolean;
   const listing = publishedStrategy();
 
   beforeEach(() => {
@@ -39,12 +42,18 @@ describe('MarketplaceTabComponent', () => {
     imported = [];
     outcome = { kind: 'imported' };
     alertRole = 'cancel';
+    canUnpublish = signal(false);
+    unpublishAnswers = true;
     alerts = [];
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     TestBed.configureTestingModule({
       providers: [
         { provide: MarketplaceApiService, useValue: api },
+        {
+          provide: StrategyPublishingService,
+          useValue: { canUnpublish, busy: signal(null), unpublish: async () => unpublishAnswers },
+        },
         { provide: AuthService, useValue: { isLoggedIn: loggedIn, currentAddress: signal('0xa') } },
         {
           provide: StrategyLibraryService,
@@ -102,6 +111,26 @@ describe('MarketplaceTabComponent', () => {
       name: 'Breakout',
       author: 'rabby_01',
     },
+  });
+
+  // Le droit vaut pour toute fiche : c'est aussi le seul chemin vers celle d'une stratégie supprimée.
+  it('offers to unpublish any listing to an account that may, and to no other', async () => {
+    expect(await settle()).not.toContain('Unpublish');
+    canUnpublish.set(true);
+    expect(await settle()).toContain('Unpublish');
+  });
+
+  it('reads the marketplace again after an unpublication, not after a cancel', async () => {
+    await settle();
+    const before = api.lists;
+    unpublishAnswers = false;
+    await fixture.componentInstance.unpublish(listing);
+    await settle();
+    expect(api.lists).toBe(before);
+    unpublishAnswers = true;
+    await fixture.componentInstance.unpublish(listing);
+    await settle();
+    expect(api.lists).toBe(before + 1);
   });
 
   it('shows what a strategy is, who published it, and that nobody checked it', async () => {

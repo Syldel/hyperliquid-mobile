@@ -59,7 +59,11 @@
         <p class="origin">{{ origin }}</p>
         }
         <ion-note>{{ branchSummary(document) }}</ion-note>
-        @if (problemOf(document.id); as problem) {
+        @if (publishing.markOf(document.id); as mark) {
+        <p class="published">
+          Published as v{{ mark.version }}{{ mark.changed ? ', changed since' : '' }}
+        </p>
+        } @if (problemOf(document.id); as problem) {
         <p class="sync-problem">Cannot sync: {{ problem }}</p>
         } @else if (isNotSynced(document.id)) {
         <p class="sync-pending">Not synced yet</p>
@@ -71,9 +75,14 @@
         color="medium"
         class="actions"
         [attr.aria-label]="'Actions for ' + document.name"
+        [disabled]="publishing.busy() === document.id"
         (click)="openActions(document, $event)"
       >
+        @if (publishing.busy() === document.id) {
+        <ion-spinner slot="icon-only" name="dots" />
+        } @else {
         <ion-icon slot="icon-only" name="ellipsis-horizontal" />
+        }
       </ion-button>
     </ion-item>
     }

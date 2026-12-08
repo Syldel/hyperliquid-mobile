@@ -72,6 +72,7 @@ describe('StrategyBuilderStore', () => {
           long: { entry: filledEntry, exit: filledEntry },
           short: { entry: filledEntry },
         }),
+        { ...document(), description: ' Spaced \n' },
         { ...document(), name: ' Spaced ', block: { ...emptyBlock(), long: { protective: [] } } },
       ]) {
         store.open(doc);
@@ -81,6 +82,7 @@ describe('StrategyBuilderStore', () => {
 
     it.each<[string, () => void]>([
       ['the name', () => store.setName('Renamed')],
+      ['the description', () => store.setDescription('Buys a breakout.')],
       ['a rule', () => store.setBranch('rules.long.exit', filledEntry)],
       ['a removed branch', () => store.setBranch('rules.long.entry', undefined)],
       ['a switch', () => store.setSideActive('long', false)],
@@ -307,6 +309,25 @@ describe('StrategyBuilderStore', () => {
 
     it('returns null when no document is open', () => {
       expect(store.toDocument()).toBeNull();
+    });
+
+    it('writes the description without the spaces around it', () => {
+      store.open(document());
+      store.setDescription('  Buys a breakout.\nSells at the stop. ');
+      expect(store.toDocument()!.description).toBe('Buys a breakout.\nSells at the stop.');
+    });
+
+    // Retirée du document, pas vide : c'est ce que le compte comprend comme « plus de description ».
+    it('drops a description that was cleared', () => {
+      store.open({ ...document(), description: 'Old' });
+      store.setDescription('  ');
+      expect(store.toDocument()).not.toHaveProperty('description');
+    });
+
+    // Réécrite, elle ferait d'un enregistrement sans changement une différence, donc un conflit.
+    it('keeps to the character a description nobody changed', () => {
+      store.open({ ...document(), description: ' Spaced \n' });
+      expect(store.toDocument()!.description).toBe(' Spaced \n');
     });
   });
 });

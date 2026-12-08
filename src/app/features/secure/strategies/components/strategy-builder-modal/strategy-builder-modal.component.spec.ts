@@ -484,6 +484,7 @@ describe('StrategyBuilderModalComponent save flow', () => {
         'xyz:BRENTOIL · Oracle Flow Reversion',
       );
       expect(host.querySelector('ion-input[label="Name"]')).toBeNull();
+      expect(host.querySelector('ion-textarea')).toBeNull();
     });
   });
 

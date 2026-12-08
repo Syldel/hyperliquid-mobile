@@ -12,6 +12,7 @@ import { WatchlistService } from '../../../watchlist/services/watchlist.service'
 import type { StrategyDocument } from '../../models/strategy-document.model';
 import { StrategyLibrarySyncService } from '../../services/strategy-library-sync.service';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
+import { StrategyPublishingService } from '../../services/strategy-publishing.service';
 import { StrategiesPage, importSummary } from './strategies.page';
 
 /**
@@ -46,6 +47,18 @@ const SYNC_AT_REST = {
   },
 };
 
+/** Un compte sans le droit de publier, et rien à lui dans la marketplace. */
+const NO_RIGHT = {
+  canPublish: () => false,
+  canUnpublish: () => false,
+  rightsUnknown: () => false,
+  busy: () => null,
+  markOf: () => null,
+  refresh: async () => {},
+  publishedVersion: async () => null as number | null,
+};
+const NOT_PUBLISHING = { provide: StrategyPublishingService, useValue: NO_RIGHT };
+
 /** Ce que la confirmation d'une suppression lit : aucune paire, aucun chart. */
 const NOTHING_LINKED = [
   { provide: PairsApiService, useValue: { list: () => of([]) } },
@@ -76,6 +89,7 @@ describe('StrategiesPage when the library refuses to write', () => {
     TestBed.configureTestingModule({
       providers: [
         SYNC_AT_REST,
+        NOT_PUBLISHING,
         {
           provide: StrategyLibraryService,
           useValue: {
@@ -172,6 +186,7 @@ describe('StrategiesPage after a write', () => {
       imports: [StrategiesPage],
       providers: [
         SYNC_AT_REST,
+        NOT_PUBLISHING,
         {
           provide: StrategyLibraryService,
           useValue: {
@@ -337,6 +352,7 @@ describe('StrategiesPage deleting a strategy', () => {
     TestBed.configureTestingModule({
       providers: [
         SYNC_AT_REST,
+        NOT_PUBLISHING,
         {
           provide: StrategyLibraryService,
           useValue: {
@@ -433,10 +449,138 @@ describe('StrategiesPage deleting a strategy', () => {
     expect(removed).toHaveLength(1);
   });
 
+  describe('a strategy that may be published', () => {
+    const lastLine = () => alerts[0].message.split('\n').at(-1);
+    const publishedVersion = (answers: () => Promise<number | null>) =>
+      Object.assign(TestBed.inject(StrategyPublishingService), { publishedVersion: answers });
+    afterEach(() => publishedVersion(NO_RIGHT.publishedVersion));
+
+    it('says what is published survives the deletion', async () => {
+      publishedVersion(async () => 2);
+      await page.openActions(document, new Event('click'));
+      expect(lastLine()).toBe('It stays in the marketplace as v2 until it is unpublished there.');
+    });
+
+    it.each<[string, () => Promise<number | null>]>([
+      ['refuses', () => Promise.reject(new Error('offline'))],
+      ['never answers', () => new Promise(() => {})],
+    ])('still warns when the marketplace %s', async (_, answers) => {
+      vi.useFakeTimers();
+      publishedVersion(answers);
+      const deletion = page.openActions(document, new Event('click'));
+      await vi.advanceTimersByTimeAsync(2_000);
+      await deletion;
+      expect(lastLine()).toMatch(/^If it is published/);
+    });
+  });
+
   it('says so when the strategy changed on another device in the meantime', async () => {
     removeAnswers = false;
     await page.openActions(document, new Event('click'));
     expect(toastCtrl.messages.at(-1)).toContain('was not deleted');
+  });
+});
+
+/** Quel geste le menu offre, selon le droit du compte et ce qui est déjà publié (étape 5e2c). */
+describe('StrategiesPage publishing a strategy', () => {
+  let sheet: { subHeader?: string; buttons: { text: string; role: string }[] };
+  let sheetRole: string;
+  let opened: number;
+  let calls: string[];
+  let publishAnswers: 'done' | 'describe';
+
+  async function openMenu(publishing: Partial<Record<keyof typeof NO_RIGHT, unknown>>) {
+    const listing = { publishedId: 'pub_a' };
+    TestBed.configureTestingModule({
+      providers: [
+        SYNC_AT_REST,
+        {
+          provide: StrategyPublishingService,
+          useValue: {
+            ...NO_RIGHT,
+            listingOf: () => listing,
+            publish: async (asked: StrategyDocument) => {
+              calls.push(`publish ${asked.id}`);
+              return publishAnswers;
+            },
+            unpublish: async (asked: typeof listing) =>
+              calls.push(`unpublish ${asked.publishedId}`),
+            ...publishing,
+          },
+        },
+        {
+          provide: StrategyLibraryService,
+          useValue: { library: () => null, load: async () => [], entryOf: () => undefined },
+        },
+        { provide: AuthService, useValue: { isLoggedIn: () => true } },
+        ...NOTHING_LINKED,
+        {
+          provide: ActionSheetController,
+          useValue: {
+            create: async (options: typeof sheet) => {
+              sheet = options;
+              return { present: async () => {}, onDidDismiss: async () => ({ role: sheetRole }) };
+            },
+          },
+        },
+      ],
+    });
+    const page = TestBed.runInInjectionContext(() => new StrategiesPage());
+    vi.spyOn(page, 'openBuilder').mockImplementation(async () => {
+      opened += 1;
+    });
+    await page.openActions(document, new Event('click'));
+    return sheet.buttons.map((button) => button.text);
+  }
+
+  beforeEach(() => {
+    sheetRole = 'cancel';
+    opened = 0;
+    calls = [];
+    publishAnswers = 'done';
+  });
+
+  const BOTH = { canPublish: () => true, canUnpublish: () => true };
+  const REST = ['Duplicate', 'Copy as JSON', 'Delete', 'Cancel'];
+
+  it.each([
+    ['an account without the right', {}, REST],
+    ['a strategy never published', BOTH, ['Publish', ...REST]],
+    [
+      'a strategy changed since it was published',
+      { ...BOTH, markOf: () => ({ version: 1, changed: true }) },
+      ['Publish the changes', 'Unpublish', ...REST],
+    ],
+    [
+      'a strategy published as it is',
+      { ...BOTH, markOf: () => ({ version: 1, changed: false }) },
+      ['Unpublish', ...REST],
+    ],
+  ])('offers what fits %s', async (_, publishing, buttons) => {
+    expect(await openMenu(publishing)).toEqual(buttons);
+    expect(sheet.subHeader).toBeUndefined();
+  });
+
+  // Un compte illisible se lirait sinon comme un compte sans droit.
+  it('says why publishing is not offered when the rights could not be read', async () => {
+    expect(await openMenu({ rightsUnknown: () => true })).toEqual(REST);
+    expect(sheet.subHeader).toMatch(/could not be read/);
+  });
+
+  it('publishes the strategy, and opens it when its description is missing', async () => {
+    sheetRole = 'publish';
+    await openMenu(BOTH);
+    expect([calls, opened]).toEqual([['publish st_1'], 0]);
+    TestBed.resetTestingModule();
+    publishAnswers = 'describe';
+    await openMenu(BOTH);
+    expect(opened).toBe(1);
+  });
+
+  it('unpublishes the listing of the strategy', async () => {
+    sheetRole = 'unpublish';
+    await openMenu({ ...BOTH, markOf: () => ({ version: 1, changed: false }) });
+    expect(calls).toEqual(['unpublish pub_a']);
   });
 });
 
@@ -473,6 +617,7 @@ describe('StrategiesPage importing from the clipboard', () => {
     TestBed.configureTestingModule({
       providers: [
         SYNC_AT_REST,
+        NOT_PUBLISHING,
         {
           provide: StrategyLibraryService,
           useValue: {
@@ -575,6 +720,7 @@ describe('StrategiesPage importing from the clipboard', () => {
     TestBed.configureTestingModule({
       providers: [
         SYNC_AT_REST,
+        NOT_PUBLISHING,
         {
           provide: StrategyLibraryService,
           useValue: {

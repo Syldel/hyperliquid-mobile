@@ -123,6 +123,15 @@ export class IonInputStub implements ControlValueAccessor {
   registerOnTouched(): void {}
 }
 
+@Component({ selector: 'ion-textarea', standalone: true, template: '' })
+export class IonTextareaStub {
+  @Input() value: unknown;
+  @Input() autoGrow = false;
+  @Input() rows?: number;
+  @Input() maxlength?: number;
+  @Output() ionInput = new EventEmitter<{ detail: { value: string | null } }>();
+}
+
 /**
  * `ion-range` et `ion-toggle` : des contrôles de formulaire, donc porteurs d'un
  * `ControlValueAccessor` comme `ion-input`. Sans lui, `formControlName` lève
@@ -528,6 +537,7 @@ export {
   IonHeaderStub as IonHeader,
   IonIconStub as IonIcon,
   IonInputStub as IonInput,
+  IonTextareaStub as IonTextarea,
   IonItemStub as IonItem,
   IonItemOptionStub as IonItemOption,
   IonItemOptionsStub as IonItemOptions,

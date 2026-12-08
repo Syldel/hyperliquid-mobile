@@ -65,6 +65,19 @@
             (ionInput)="store.setName($event.detail.value ?? '')"
           />
         </ion-item>
+        <ion-item>
+          <ion-textarea
+            label="Description"
+            labelPlacement="stacked"
+            placeholder="What it does, for someone who has never seen it"
+            autocapitalize="sentences"
+            [autoGrow]="true"
+            [rows]="2"
+            [maxlength]="maxDescription"
+            [value]="store.description()"
+            (ionInput)="store.setDescription($event.detail.value ?? '')"
+          />
+        </ion-item>
       }
       <ion-item>
         <ion-select

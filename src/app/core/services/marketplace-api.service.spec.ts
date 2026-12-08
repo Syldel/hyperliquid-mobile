@@ -37,4 +37,20 @@ describe('MarketplaceApiService', () => {
     expect(request.body).toEqual({ id: 'st_a', version: 2 });
     expect(request.context.get(WITH_WALLET_TOKEN)).toBe(true);
   });
+
+  // Le compte copie ce qu'il range : le contenu n'est pas dans la requête.
+  it('publishes by naming the document and its version', () => {
+    api.publish({ strategyId: 'st_a', version: 3 }).subscribe();
+    const { request } = http.expectOne('http://account/marketplace');
+    expect(request.method).toBe('POST');
+    expect(request.body).toEqual({ strategyId: 'st_a', version: 3 });
+    expect(request.context.get(WITH_WALLET_TOKEN)).toBe(true);
+  });
+
+  it('unpublishes a listing by its id', () => {
+    api.unpublish('pub_a').subscribe();
+    const { request } = http.expectOne('http://account/marketplace/pub_a');
+    expect(request.method).toBe('DELETE');
+    expect(request.context.get(WITH_WALLET_TOKEN)).toBe(true);
+  });
 });

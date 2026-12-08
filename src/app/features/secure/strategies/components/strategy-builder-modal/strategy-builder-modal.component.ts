@@ -24,6 +24,7 @@ import {
   IonSelectOption,
   IonSpinner,
   IonText,
+  IonTextarea,
   IonTitle,
   IonToggle,
   IonToolbar,
@@ -32,11 +33,12 @@ import {
 } from '@ionic/angular/standalone';
 import { FormGroup } from '@angular/forms';
 import { BotService } from '@services/bot.service';
-import type {
-  ExitBehaviorMeta,
-  LogicalGroup,
-  PublicStrategyValidationIssue,
-  StrategySideKey,
+import {
+  MAX_STRATEGY_DESCRIPTION_LENGTH,
+  type ExitBehaviorMeta,
+  type LogicalGroup,
+  type PublicStrategyValidationIssue,
+  type StrategySideKey,
 } from '@syldel/trading-shared-types';
 import { addIcons } from 'ionicons';
 import { arrowBackOutline, arrowUndoOutline, chevronForwardOutline } from 'ionicons/icons';
@@ -83,7 +85,7 @@ interface SideSection {
 }
 
 /**
- * Éditeur d'une stratégie : son nom, son comportement de sortie, et pour chaque
+ * Éditeur d'une stratégie : son nom, sa description, son comportement de sortie, et pour chaque
  * côté ses branches de règles et leur interrupteur (le bloc du document 2).
  *
  * Le store est fourni ici (`providers`) et pas en racine : chaque ouverture
@@ -109,6 +111,7 @@ interface SideSection {
     IonInput,
     IonNote,
     IonText,
+    IonTextarea,
     IonSpinner,
     IonSelect,
     IonSelectOption,
@@ -136,6 +139,9 @@ export class StrategyBuilderModalComponent implements OnInit {
    * chaque édition, protections de la paire comprises.
    */
   readonly pairCopy = input<{ pairName: string; envelope: PairStrategyEnvelope } | null>(null);
+
+  /** La borne du compte : au-delà, le document ne se synchroniserait pas. */
+  readonly maxDescription = MAX_STRATEGY_DESCRIPTION_LENGTH;
 
   readonly store = inject(StrategyBuilderStore);
   private readonly bot = inject(BotService);
