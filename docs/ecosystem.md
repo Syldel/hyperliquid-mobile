@@ -102,9 +102,9 @@ parce qu'elle a été écrite là.
 le jeton » : le gateway le vérifie aussi. Qui le reçoit, et pourquoi : voir plus bas.
 
 **C'est aussi le seul service qui ait une base de données, et le développement n'écrit plus
-dans celle de la production** (depuis le 2026-11-27). La production vit dans la base `test`
-du cluster Atlas — son `MONGO_URI` n'en nomme aucune, et le pilote ouvre alors `test` — jusqu'à
-sa copie vers `nest-mongo-user` (`nest-mongo-user/docs/deploy-2026-12.md`, pas encore faite) ; le
+dans celle de la production** (depuis le 2026-11-27). La production vit dans la base
+`nest-mongo-user` du cluster Atlas depuis le 2026-12-08 ; avant, dans `test`, que le pilote ouvre
+quand l'adresse ne nomme aucune base (`nest-mongo-user/docs/deploy-2026-12.md`) ; le
 développement dans `nest-mongo-user-dev`, par un utilisateur Atlas qui n'a de droits que sur
 elle (vérifié : lire `test` lui est refusé). Jusque-là, le `.env` de développement visait la
 production, et les tests e2e y créaient et supprimaient des comptes. Le service refuse
