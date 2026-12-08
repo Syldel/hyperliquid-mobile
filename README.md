@@ -50,6 +50,7 @@ npx cap add android
 | `android:sync`            | Sync Capacitor only                |
 | `android:run`             | Launch app on a device or emulator |
 | `android:live`            | Live reload on a physical device   |
+| `android:device`          | Debug build, installed over `adb`  |
 
 ---
 
@@ -88,6 +89,20 @@ npx cap open android
 ```bash
 npx cap run android
 ```
+
+> ⚠️ **This can erase the app's data.** If the installed app was signed with another key (built on another machine, or release instead of debug), `cap run` uninstalls it on its own before installing, and everything stored on the phone is lost. `android:run` and `android:live` both go through it. To update a phone in use, run `npm run android:device`: it goes through `adb install -r`, which refuses a different key and leaves the data alone.
+
+#### Building on the Mac and on the Windows PC
+
+The app is meant to build on both. Android only accepts an update signed with the same key, so both machines must share one debug key: the Mac's, which signed the app now on the phone.
+
+|                             | Mac          | Windows                                        |
+| --------------------------- | ------------ | ---------------------------------------------- |
+| Shell                       | any          | Git Bash: PowerShell does not find `sh`        |
+| Android SDK                 | installed    | to install, with `ANDROID_HOME` pointing to it |
+| `~/.android/debug.keystore` | the original | a copy of the Mac's                            |
+
+Copy the key before the first Windows build: without it, Gradle creates a new one, which the phone refuses. If that happened, replace the file. Never commit it: its password is public, so whoever holds the file can sign an update of the app.
 
 ---
 

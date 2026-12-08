@@ -118,13 +118,25 @@ echo "🔧 Starting Android build ($TYPE) with configuration ($CONFIGURATION)...
 npx capacitor-assets generate --android
 node scripts/android/generate-android-icons.mjs
 
-npx ng build --configuration $CONFIGURATION
+# Un échec s'arrête ici : sinon Gradle empaquetterait l'ancien `dist/`, et le téléphone
+# recevrait une version périmée annoncée comme neuve.
+npx ng build --configuration $CONFIGURATION || exit 1
 
-npx cap copy android
+npx cap copy android || exit 1
 
 # -----------------------------
 # Gradle build
 # -----------------------------
+# Un échec de Gradle annonçait quand même « APK generated » (2026-12-08, SDK absent).
+# `popd` avant de sortir : `restore_config` cherche sa sauvegarde à la racine du projet.
+run_gradle() {
+  if ! ./gradlew "$1"; then
+    echo "❌ Gradle failed ($1): nothing was generated."
+    popd > /dev/null
+    exit 1
+  fi
+}
+
 pushd android > /dev/null
 if [ "$TYPE" = "apk" ]; then
     FILE_PATH="app/build/outputs/apk/release/"
@@ -136,7 +148,7 @@ if [ "$TYPE" = "apk" ]; then
     fi
 
     # Nécessite une signature
-    ./gradlew assembleRelease
+    run_gradle assembleRelease
     echo "📦 APK generated"
 
 elif [ "$TYPE" = "debug" ]; then
@@ -148,7 +160,7 @@ elif [ "$TYPE" = "debug" ]; then
         rm "$APK_PATH"
     fi
 
-    ./gradlew assembleDebug
+    run_gradle assembleDebug
     echo "🐛 Debug APK generated"
 
 elif [ "$TYPE" = "aab" ]; then
@@ -161,7 +173,7 @@ elif [ "$TYPE" = "aab" ]; then
     fi
 
     # Pas installable avec adb
-    ./gradlew bundleRelease
+    run_gradle bundleRelease
     echo "📦 AAB generated"
 
 else
@@ -175,7 +187,9 @@ popd > /dev/null
 # Vérification URL dans le build
 # -----------------------------
 echo "🔍 Checking apiBaseUrl in build output…"
-URLS=$(grep -R -o "https\?://[^\"']*hyperliquid\.xyz[^\"']*" dist/ | sort -u)
+# `awk` et non `sort -u` : lancé par npm sous Windows, `sort` peut être celui de Windows,
+# qui prend `-u` pour un nom de fichier.
+URLS=$(grep -R -o "https\?://[^\"']*hyperliquid\.xyz[^\"']*" dist/ | awk '!seen[$0]++')
 if [ -z "$URLS" ]; then
   echo "❌ hyperliquid.xyz not found in dist/"
   exit 1

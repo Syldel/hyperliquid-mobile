@@ -243,6 +243,11 @@ disparaître un bloc entier du DOM sans erreur à l'écran. Redémarrer le serve
 chaque installation, ici comme sur le bot et le gateway en mode `watch`. Voir
 [docs/conventions.md](docs/conventions.md).
 
+**Tout doit marcher sur Mac et sur Windows**, dans tous les dépôts : le développement se fait
+sur les deux (demande du 2026-12-08). Un script npm passe par `cmd.exe` sous Windows : pas de
+`rm -rf`, de `VAR=x cmd` ni de `$VAR`, plutôt un script Node. Construire l'app sur les deux
+machines demande la même clé de signature : README, « Building on the Mac and on the Windows PC ».
+
 Les fins de ligne sont **LF partout**, imposées par `.gitattributes` et non par la
 config locale de git : le MacBook, le PC et une CI doivent se comporter à l'identique.
 `npm run format` peut donc réécrire tout `src/` sans bruit — le piège où
