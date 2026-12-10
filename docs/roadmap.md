@@ -504,10 +504,12 @@ calcul indépendant.
   ses 328 px ; la ligne d'un trade en prend trois, quatre pour deux branches nommées. Rien ne déborde. Contraste inchangé :
   7,75:1 pour la ligne d'un trade en sombre.
 
-⚠️ **Non vérifié dans le navigateur** : le champ « Name » de l'éditeur et le nom dans l'arbre du builder. Le serveur de
-développement servait encore les types 0.52.0 pré-assemblés à son démarrage, et la page des stratégies refusait de se
-charger (`MAX_RULE_GROUP_LABEL_LENGTH` introuvable) — à revoir à 360 px, dans les deux thèmes, après l'installation de
-0.53.0 et le redémarrage de `ng serve`. Ni le téléphone.
+Le builder, vérifié à 360 px le 2026-12-10 après l'installation de 0.53.0 et le redémarrage de `ng serve`, dans les deux
+thèmes, sur un brouillon abandonné ensuite (aucune écriture partie vers la bibliothèque) : le champ « Name » s'arrête à
+32 caractères ; un nom tapé entre deux espaces est nettoyé ; un nom de 32 caractères tient en deux lignes à côté de
+l'opérateur, et la corbeille d'un groupe imbriqué reste à l'écran. Contraste du nom : 16,83:1 en clair comme en sombre.
+
+⚠️ Non vérifié : le téléphone ; le titre nommé de « Why this trade » dans le navigateur, éprouvé par les tests seuls.
 
 ### Étape 4 — Enregistrer les décisions réelles
 
