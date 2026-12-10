@@ -16,6 +16,15 @@
   gap: 0.25rem;
 }
 
+// Le nom d'un groupe (32 caractères au plus) : il prend la place libre et revient à la ligne
+// plutôt que de pousser la corbeille hors de l'écran.
+.group-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
 .row {
   display: flex;
   align-items: center;

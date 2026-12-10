@@ -39,6 +39,7 @@ import {
   drawdownWindow,
   type DrawdownWindow,
   ENTRY_GROUP_MIN_TRADES,
+  entryBranchNames,
   entryGroupTables,
   equityLines,
   formatDuration,
@@ -167,7 +168,11 @@ export class BacktestReportModalComponent implements OnInit {
 
   readonly limits = computed(() => backtestLimits([this.report().fees]));
   readonly notes = computed(() => simulationNotes(this.report()));
-  readonly entryTables = computed(() => entryGroupTables(this.report().byEntryCause));
+  /** Les noms des branches de la stratégie envoyée avec ce rapport (types partagés 0.53.0). */
+  readonly branchNames = computed(() => entryBranchNames(this.strategy()));
+  readonly entryTables = computed(() =>
+    entryGroupTables(this.report().byEntryCause, this.branchNames()),
+  );
   readonly hasThinGroup = computed(() =>
     this.entryTables().some((table) => table.rows.some((row) => row.thin)),
   );

@@ -350,7 +350,7 @@
                 → {{ formatPriceForDisplay(position.markPrice) }}
               }
             </p>
-            @let positionNote = positionHow(position);
+            @let positionNote = positionHow(position, branchNames()[position.side]);
             @if (positionNote) {
               <p class="how">{{ positionNote }}</p>
             }
@@ -487,7 +487,7 @@
               {{ trade.exits.length > 1 ? 'avg ' : '' }}{{ formatPriceForDisplay(trade.exitPrice) }}
             </p>
             <!-- Un trade refermé par son stop et un autre par son signal se lisaient pareil. -->
-            @let tradeNote = positionHow(trade);
+            @let tradeNote = positionHow(trade, branchNames()[trade.side]);
             @if (tradeNote) {
               <p class="how">{{ tradeNote }}</p>
             }

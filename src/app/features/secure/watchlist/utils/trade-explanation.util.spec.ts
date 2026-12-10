@@ -216,6 +216,61 @@ describe('explanationSections', () => {
     expect(sections[1]!.rows![1]).toMatchObject({ label: 'close > 1000', values: '1001 vs 1000' });
   });
 
+  // Étape 3c : une branche nommée se dit par son nom, dans le titre comme sur la ligne de son groupe.
+  it('names a named branch in the title and on the row of its group', () => {
+    const cross = ENTRY.conditions[1]!;
+    const named: IExchangeStrategy = {
+      ...strategy,
+      long: {
+        signals: {
+          enabled: true,
+          entry: {
+            ...ENTRY,
+            conditions: [
+              ENTRY.conditions[0]!,
+              { type: 'logical', operator: 'AND', label: 'Breakout', conditions: [cross] },
+              ENTRY.conditions[2]!,
+            ],
+          },
+          exit: EXIT,
+        },
+      },
+    };
+    const trace = entryTrace(H, true);
+    const root = trace.root as Extract<RuleTrace['root'], { type: 'logical' }>;
+    const groupedTrace: RuleTrace = {
+      ...trace,
+      root: {
+        ...root,
+        children: [
+          root.children[0]!,
+          { type: 'logical', operator: 'AND', verdict: true, children: [root.children[1]!] },
+          root.children[2]!,
+        ],
+      },
+    };
+
+    const [entry] = explanationSections(
+      position(),
+      {
+        entry: groupedTrace,
+        exits: [{ kind: 'exit-rule', rule: exitTrace('rules.long.exit', 3 * H) }],
+      },
+      named,
+      { timeLabel },
+    );
+
+    expect(entry!.title).toBe('Entry · Branch 1 + Breakout + Branch 3');
+    expect(entry!.rows!.map((row) => row.label)).toEqual([
+      'OR',
+      'close > 50',
+      'Breakout · AND',
+      'EMA(9) crosses above EMA(21)',
+      'NOT',
+      'close > 200',
+    ]);
+  });
+
   // `exitBehavior` retient une sortie décidée à perte : la règle a été vraie bien avant la sortie.
   it('says when an exit was decided before it was carried out', () => {
     const [, exit] = explanationSections(

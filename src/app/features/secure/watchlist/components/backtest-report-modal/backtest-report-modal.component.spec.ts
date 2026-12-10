@@ -162,13 +162,14 @@ describe('BacktestReportModalComponent', () => {
     value: BacktestReport,
     sides: ('LONG' | 'SHORT')[] = ['LONG', 'SHORT'],
     orders = NONE,
+    strategy: IExchangeStrategy = STRATEGY,
   ): HTMLElement {
     fixture = TestBed.createComponent(BacktestReportModalComponent);
     fixture.componentRef.setInput('name', 'EMA cross');
     fixture.componentRef.setInput('color', '#4dd0e1');
     fixture.componentRef.setInput('report', value);
     fixture.componentRef.setInput('strategyId', 's1');
-    fixture.componentRef.setInput('strategy', STRATEGY);
+    fixture.componentRef.setInput('strategy', strategy);
     fixture.componentRef.setInput('request', REQUEST);
     fixture.componentRef.setInput('sides', sides);
     fixture.componentRef.setInput('orders', orders);
@@ -722,6 +723,56 @@ describe('BacktestReportModalComponent', () => {
       expect(rows[1]?.classList).not.toContain('thin');
       expect(rows[1]?.querySelector('.up')).not.toBeNull();
       expect(host.textContent).toContain('Greyed rows have fewer than 30 trades');
+    });
+
+    // Étape 3c : les noms viennent de la stratégie envoyée avec le rapport, qui ne porte que les places.
+    it('names a branch by the name its group has in the strategy sent with the report', () => {
+      const close = {
+        type: 'comparison',
+        operator: 'GT',
+        left: { type: 'price', field: 'close' },
+        right: { type: 'number', value: 1 },
+      } as const;
+      const named = {
+        ...STRATEGY,
+        long: {
+          signals: {
+            enabled: true,
+            entry: {
+              type: 'logical',
+              operator: 'OR',
+              conditions: [
+                { type: 'logical', operator: 'AND', label: 'Breakout', conditions: [close] },
+                close,
+                close,
+              ],
+            },
+          },
+        },
+      } as IExchangeStrategy;
+
+      const host = mount(
+        report({
+          byEntryCause: [group([0], 40, 3.5), group([0, 2], 40, -1.25)],
+          trades: [
+            trade(
+              2 * H,
+              3 * H,
+              101,
+              { gross: 1, net: 0.9 },
+              {
+                entryCause: { kind: 'signal', branches: [0] },
+              },
+            ),
+          ],
+        }),
+        ['LONG', 'SHORT'],
+        NONE,
+        named,
+      );
+
+      expect(rowsOf(host).map((row) => row[0])).toEqual(['Breakout', 'Breakout + Branch 3']);
+      expect(host.querySelector('.how')?.textContent?.trim()).toBe('Breakout · exit rule');
     });
 
     it('has no section for a rule whose trades all entered the same way', () => {

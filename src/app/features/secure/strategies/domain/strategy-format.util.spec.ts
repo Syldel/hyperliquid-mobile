@@ -147,6 +147,22 @@ describe('formatRuleNode', () => {
     expect(formatRuleNode(nested, { maxDepth: 1 })).toBe('Always true AND 2 conditions');
   });
 
+  it('names a summarised group by its name, and expands a named group as its conditions', () => {
+    const named = {
+      type: 'logical',
+      operator: 'AND',
+      label: 'Breakout',
+      conditions: [
+        { type: 'constant', value: true },
+        { type: 'constant', value: false },
+      ],
+    } as unknown as RuleNode;
+
+    expect(formatRuleNode(named, { maxDepth: 0 })).toBe('Breakout (2 conditions)');
+    // Déplié, un nom n'est pas une condition : l'expression reste celle de la règle.
+    expect(formatRuleNode(named)).toBe('Always true AND Always false');
+  });
+
   it('renders an empty group and a negation', () => {
     expect(formatRuleNode({ type: 'logical', operator: 'AND', conditions: [] })).toBe(
       'No condition',

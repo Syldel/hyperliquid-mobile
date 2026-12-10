@@ -332,7 +332,7 @@ Dans l'app, une petite feuille ouverte depuis la ligne du levier.
 ## En cours : l'historique et l'explication des trades du bot
 
 Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Les étapes 1,
-2, 3a, 3b-1 et 3b-2 sont codées** (2026-12-10) ; rien d'autre. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
+2 et 3 sont codées** (2026-12-10) ; rien d'autre. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
 
 1. quelle stratégie tournait, dans quelle version, de quand à quand ;
 2. pourquoi le bot est entré ou sorti — avec des `OR`, quelle branche était vraie, et avec quelles valeurs ;
@@ -343,13 +343,13 @@ Deux usages : comprendre un trade, et améliorer les stratégies.
 **Le principe** : enregistrer tôt ce que nous seuls savons ; ce qu'Hyperliquid garde peut attendre. Chaque étape est utile
 seule, et on peut s'arrêter après n'importe laquelle.
 
-| étape                                  | où                                   | quand                             |
-| -------------------------------------- | ------------------------------------ | --------------------------------- |
-| 1 — relire les paires avant un passage | bot                                  | **fait** le 2026-12-10            |
-| 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | **codée** le 2026-12-10           |
-| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | **3a et 3b codées** le 2026-12-10 |
-| 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | avant l'argent réel, après 2      |
-| 5 — les exécutions et l'écran          | `nest-mongo-user`, gateway, bot, app | plus tard                         |
+| étape                                  | où                                   | quand                        |
+| -------------------------------------- | ------------------------------------ | ---------------------------- |
+| 1 — relire les paires avant un passage | bot                                  | **fait** le 2026-12-10       |
+| 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | **codée** le 2026-12-10      |
+| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | **codée** le 2026-12-10      |
+| 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | avant l'argent réel, après 2 |
+| 5 — les exécutions et l'écran          | `nest-mongo-user`, gateway, bot, app | plus tard                    |
 
 ⚠️ **Les étapes 2 et 4 ne se rattrapent pas** : une paire modifiée avant l'étape 2 ne laisse que son dernier état, et une
 décision prise avant l'étape 4 n'a pas de raison enregistrée. C'est sans perte tant qu'aucune paire n'est activée.
@@ -396,7 +396,7 @@ stratégie (`strategyId` et `version` de la bibliothèque).
   structurée ;
 - sans règle de sortie, on sort quand l'entrée cesse d'être vraie : dire quelle condition a cessé de l'être ;
 - le rapport de backtest porte déjà `entryKind` (signal, latent) et `reason` (signal, stop-loss, take-profit) ;
-- dans le builder, un nom facultatif par branche (« Breakout ») ; sans nom, afficher la condition. `LogicalGroup` n'a pas
+- dans le builder, un nom facultatif par branche (« Breakout ») — fait en 3c, sauf « sans nom, afficher la condition ». `LogicalGroup` n'avait pas
   de champ pour ça aujourd'hui.
 
 **3a, codée le 2026-12-10** (types partagés 0.50.0) : chaque position du rapport dit pourquoi elle est entrée et sortie.
@@ -485,7 +485,29 @@ d'entrée faussé de 0,001 un 409 qui nomme l'écart, avec `fresh` un 400.
 et le refus provoqué ont été vus ; les valeurs des HMA, recalculées par le moteur que le backtest utilise et non par un
 calcul indépendant.
 
-Reste **3c** (un nom facultatif sur un groupe, dans le builder).
+**3c, codée le 2026-12-10** (types partagés 0.53.0) : un nom facultatif sur un groupe, que l'écran du backtest montre.
+
+- `LogicalGroup.label` : le moteur l'ignore, la trace et le rapport ne le portent pas. L'app le relit dans la stratégie
+  envoyée avec le rapport (`entryBranchNames`), qu'elle garde depuis la 3b-2 : `Breakout`, `Breakout + Branch 3` sur
+  la ligne d'un trade, dans « By entry » et dans le titre de « Why this trade », `Breakout · AND` sur la ligne du groupe.
+  C'est le `enter_tag` de Freqtrade (`strategy-advanced.md`, « Enter Tag », lu en brut le 2026-12-10).
+- **Refusé plutôt que tronqué**, là où Freqtrade coupe à 255 caractères sans rien dire : un nom vide, non nettoyé, de plus
+  de 32 caractères, sur deux lignes, ou porté deux fois dans un même groupe (`INVALID_GROUP_LABEL`,
+  `DUPLICATE_GROUP_LABEL`). Le bot l'applique par ses types, sans code à lui.
+- **Décidé le 2026-12-10**, deux écarts au plan : une branche sans nom reste « Branch 2 » — sa condition aurait pris 3 à 4
+  lignes dans la colonne de 115 px, et elle est à un toucher dans « Why this trade » ; une condition seule n'a pas de nom,
+  on la met dans un groupe d'une condition.
+- Éprouvée par 23 mutations (8 dans les types, 15 dans l'app) : chacune fait tomber au moins un test.
+- Vérifiée à 360 px le 2026-12-10 sur `xyz:BRENTOIL` 1 h, dans les deux thèmes, la stratégie et les causes du rapport
+  remplacées en mémoire (rien d'écrit dans la bibliothèque) par une tête `OR` dont une branche s'appelle
+  « Breakout above the 200-day highs » (32 caractères). Dans « By entry », un nom tient en deux lignes et le tableau garde
+  ses 328 px ; la ligne d'un trade en prend trois, quatre pour deux branches nommées. Rien ne déborde. Contraste inchangé :
+  7,75:1 pour la ligne d'un trade en sombre.
+
+⚠️ **Non vérifié dans le navigateur** : le champ « Name » de l'éditeur et le nom dans l'arbre du builder. Le serveur de
+développement servait encore les types 0.52.0 pré-assemblés à son démarrage, et la page des stratégies refusait de se
+charger (`MAX_RULE_GROUP_LABEL_LENGTH` introuvable) — à revoir à 360 px, dans les deux thèmes, après l'installation de
+0.53.0 et le redémarrage de `ng serve`. Ni le téléphone.
 
 ### Étape 4 — Enregistrer les décisions réelles
 

@@ -6,7 +6,9 @@ import type {
   BacktestFees,
   BacktestReport,
   BacktestStats,
+  IExchangeStrategy,
   LogicalGroup,
+  RuleNode,
 } from '@syldel/trading-shared-types';
 import {
   backtestLimits,
@@ -14,6 +16,7 @@ import {
   blockSides,
   drawdownWindow,
   ENTRY_GROUP_MIN_TRADES,
+  entryBranchNames,
   entryGroupTables,
   equityLines,
   formatDuration,
@@ -577,6 +580,29 @@ describe('positionHow', () => {
     expect(positionHow({ entryCause: branches(0, 2), size: 1, exits: [] })).toBe('Branches 1 + 3');
   });
 
+  // Étape 3c : une branche nommée se dit par son nom, une branche sans nom garde son numéro.
+  it('names a branch by its name when it has one, and by its number otherwise', () => {
+    const names = ['Breakout', null, 'Pullback'];
+    expect(positionHow({ entryCause: branches(0), size: 1, exits: [leg('signal')] }, names)).toBe(
+      'Breakout · exit rule',
+    );
+    expect(positionHow({ entryCause: branches(0, 1), size: 1, exits: [] }, names)).toBe(
+      'Breakout + Branch 2',
+    );
+    expect(positionHow({ entryCause: branches(0, 2), size: 0.5, exits: [] }, names)).toBe(
+      'Breakout + Pullback, 50% size',
+    );
+    // Aucune des branches vraies n'a de nom : la forme d'avant, mot compris.
+    expect(positionHow({ entryCause: branches(1), size: 1, exits: [] }, names)).toBe('Branch 2');
+    expect(positionHow({ entryCause: branches(1, 3), size: 1, exits: [] }, names)).toBe(
+      'Branches 2 + 4',
+    );
+    // Un latent n'est pas une branche.
+    expect(positionHow({ entryCause: latent(0), size: 1, exits: [] }, names)).toBe(
+      'Limit entry #1',
+    );
+  });
+
   it('says so instead of naming no branch, when a top OR entered with none true', () => {
     expect(positionHow({ entryCause: branches(), size: 1, exits: [] })).toBe(
       'Signal entry, no branch true',
@@ -697,6 +723,23 @@ describe('entryGroupTables', () => {
           },
         ],
       },
+    ]);
+  });
+
+  it('labels a group by the names of its side, never by those of the other side', () => {
+    const tables = entryGroupTables(
+      [
+        group('LONG', signal(0), 40),
+        group('LONG', signal(0, 1), 40),
+        group('SHORT', signal(0), 40),
+        group('SHORT', signal(1), 40),
+      ],
+      { LONG: ['Breakout', null], SHORT: [null, 'Fade'] },
+    );
+
+    expect(tables.map((table) => [table.side, table.rows.map((row) => row.label)])).toEqual([
+      ['LONG', ['Breakout', 'Breakout + Branch 2']],
+      ['SHORT', ['Branch 1', 'Fade']],
     ]);
   });
 
@@ -833,5 +876,58 @@ describe('tradeFocusRange', () => {
       from: 480 * H,
       to: 500 * H,
     });
+  });
+});
+
+describe('entryBranchNames', () => {
+  const close = (value: number): RuleNode => ({
+    type: 'comparison',
+    operator: 'GT',
+    left: { type: 'price', field: 'close' },
+    right: { type: 'number', value },
+  });
+  const group = (operator: 'AND' | 'OR', conditions: RuleNode[], label?: string): LogicalGroup => ({
+    type: 'logical',
+    operator,
+    conditions,
+    ...(label === undefined ? {} : { label }),
+  });
+  const strategy = (
+    long: LogicalGroup | null,
+    short: LogicalGroup | null = null,
+    shortEnabled = true,
+  ) =>
+    ({
+      ...(long ? { long: { signals: { enabled: true, entry: long } } } : {}),
+      ...(short ? { short: { signals: { enabled: shortEnabled, entry: short } } } : {}),
+    }) as unknown as IExchangeStrategy;
+
+  it('reads the name of each branch of a top OR, null for a branch without one', () => {
+    const entry = group('OR', [
+      group('AND', [close(1)], 'Breakout'),
+      close(2),
+      group('AND', [close(3)]),
+    ]);
+
+    expect(entryBranchNames(strategy(entry))).toEqual({ LONG: ['Breakout', null, null] });
+  });
+
+  // Seules les branches d'un OR de tête font des causes ; une tête AND n'a qu'une branche, la règle.
+  it('gives no names to a side whose entry rule is not a top OR, even with named groups inside', () => {
+    const entry = group('AND', [group('OR', [close(1)], 'Breakout')], 'Whole rule');
+
+    expect(entryBranchNames(strategy(entry))).toEqual({});
+  });
+
+  it('reads each side apart, and skips a side whose signals are off', () => {
+    const long = group('OR', [group('AND', [close(1)], 'Breakout')]);
+    const short = group('OR', [group('AND', [close(1)], 'Fade')]);
+
+    expect(entryBranchNames(strategy(long, short))).toEqual({
+      LONG: ['Breakout'],
+      SHORT: ['Fade'],
+    });
+    expect(entryBranchNames(strategy(long, short, false))).toEqual({ LONG: ['Breakout'] });
+    expect(entryBranchNames(null)).toEqual({});
   });
 });

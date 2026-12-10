@@ -145,6 +145,24 @@ export function isLogicalGroup(node: unknown): node is LogicalGroup {
   );
 }
 
+/**
+ * Le groupe avec le nom saisi (`LogicalGroup.label`, types partagés 0.53.0), débarrassé de ses
+ * blancs de bord. Une saisie vide **retire** le champ au lieu d'écrire `""` : un groupe sans nom est
+ * un groupe sans champ, et la validation partagée refuse un nom vide.
+ *
+ * Le reste du groupe est recopié tel quel, champs inconnus compris. Un nom inchangé rend le même
+ * objet, pour qu'une modale refermée sans retouche ne compte pas comme une modification.
+ */
+export function withGroupLabel(group: LogicalGroup, typed: string): LogicalGroup {
+  const label = typed.trim();
+  if (label === (group.label ?? '')) return group;
+  if (label === '') {
+    const { label: _dropped, ...rest } = group;
+    return rest;
+  }
+  return { ...group, label };
+}
+
 /** Ajoute une condition à la fin d'un groupe logique. Sans effet si `path` n'en désigne pas un. */
 export function appendCondition(
   rules: StrategyRules,

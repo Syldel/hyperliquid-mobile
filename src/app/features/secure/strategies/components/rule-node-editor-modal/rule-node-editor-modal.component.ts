@@ -24,8 +24,13 @@ import {
   ModalController,
 } from '@ionic/angular/standalone';
 import { BotService } from '@services/bot.service';
-import type { Operand, RuleNode } from '@syldel/trading-shared-types';
+import {
+  MAX_RULE_GROUP_LABEL_LENGTH,
+  type Operand,
+  type RuleNode,
+} from '@syldel/trading-shared-types';
 import { formatOperand } from '../../domain/strategy-format.util';
+import { isLogicalGroup, withGroupLabel } from '../../domain/strategy-tree.ops';
 import { OperandEditorModalComponent } from '../operand-editor-modal/operand-editor-modal.component';
 
 /** Emplacement d'opérande éditable sur un nœud, selon son type. */
@@ -72,6 +77,18 @@ export class RuleNodeEditorModalComponent implements OnInit {
 
   readonly node = signal<RuleNode | null>(null);
 
+  /**
+   * Le nom d'un groupe tel que tapé, appliqué à la confirmation seulement : nettoyé à chaque
+   * frappe, le champ effacerait l'espace entre deux mots au moment où on le tape.
+   */
+  readonly labelDraft = signal('');
+
+  /**
+   * La limite des types partagés de ce build, pour la saisie seulement : le verdict reste celui du
+   * bot, qui refuse un nom trop long avec sa propre limite si elle a changé depuis.
+   */
+  readonly maxLabelLength = MAX_RULE_GROUP_LABEL_LENGTH;
+
   readonly grammar = this.bot.ruleBuilderGrammar;
 
   /** Modes de tendance, précédés d'une option « défaut » : `mode` absent vaut STRICT. */
@@ -81,7 +98,9 @@ export class RuleNodeEditorModalComponent implements OnInit {
   ]);
 
   ngOnInit(): void {
-    this.node.set(this.initialNode());
+    const node = this.initialNode();
+    this.node.set(node);
+    this.labelDraft.set(isLogicalGroup(node) ? (node.label ?? '') : '');
   }
 
   /** Libellé d'un emplacement d'opérande, tel qu'affiché sur sa ligne. */
@@ -125,7 +144,11 @@ export class RuleNodeEditorModalComponent implements OnInit {
   }
 
   confirm(): void {
-    this.modalCtrl.dismiss(this.node(), 'confirm');
+    const node = this.node();
+    this.modalCtrl.dismiss(
+      isLogicalGroup(node) ? withGroupLabel(node, this.labelDraft()) : node,
+      'confirm',
+    );
   }
 
   cancel(): void {

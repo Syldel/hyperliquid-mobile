@@ -6,6 +6,9 @@
         <ion-chip outline (click)="editNode()">
           <ion-label>{{ group()!.operator }}</ion-label>
         </ion-chip>
+        @if (group()!.label; as name) {
+          <span class="group-name" (click)="editNode()">{{ name }}</span>
+        }
         @if (depth() > 0) {
           <ion-button fill="clear" size="small" color="medium" (click)="removeNode()">
             <ion-icon slot="icon-only" name="trash-outline" />

@@ -70,14 +70,21 @@ Deux unions fermées, toutes deux dans le paquet partagé.
 
 **`RuleNode`** — ce qu'une branche évalue :
 
-| Type         | Porte                                   |
-| ------------ | --------------------------------------- |
-| `logical`    | `operator` (AND/OR) + `conditions[]`    |
-| `comparison` | `left`, `operator`, `right`             |
-| `cross`      | `left`, `direction`, `right`            |
-| `trend`      | `target`, `direction`, `period`, `mode` |
-| `not`        | `condition`                             |
-| `constant`   | `value`                                 |
+| Type         | Porte                                           |
+| ------------ | ----------------------------------------------- |
+| `logical`    | `operator` (AND/OR) + `conditions[]` + `label?` |
+| `comparison` | `left`, `operator`, `right`                     |
+| `cross`      | `left`, `direction`, `right`                    |
+| `trend`      | `target`, `direction`, `period`, `mode`         |
+| `not`        | `condition`                                     |
+| `constant`   | `value`                                         |
+
+`label` est le nom facultatif d'un groupe (types partagés 0.53.0), posé dans l'éditeur du groupe. Il ne change rien
+à ce que la règle décide : l'écran du backtest s'en sert pour dire « Breakout » au lieu de « Branch 2 », pour une branche
+du `OR` de tête d'une règle d'entrée (`entryBranchNames`). Il se relit dans la stratégie envoyée avec la requête, jamais
+dans la bibliothèque. Vidé, le champ disparaît (`withGroupLabel`) ; la validation partagée refuse un nom vide, non
+nettoyé, de plus de 32 caractères, sur deux lignes, ou porté deux fois dans un même groupe. Une condition seule n'a pas de
+nom : on la nomme en la mettant dans un groupe d'une condition.
 
 **`Operand`** — ce qu'une condition compare :
 

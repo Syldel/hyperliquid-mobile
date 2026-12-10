@@ -1,15 +1,16 @@
-import type {
-  BacktestCurrentDrawdown,
-  BacktestDrawdown,
-  BacktestEntryCause,
-  BacktestEntryGroup,
-  BacktestExitCauseKind,
-  BacktestExitLeg,
-  BacktestFees,
-  BacktestReport,
-  BacktestStats,
-  IExchangeStrategy,
-  PositionSide,
+import {
+  signalRulesOf,
+  type BacktestCurrentDrawdown,
+  type BacktestDrawdown,
+  type BacktestEntryCause,
+  type BacktestEntryGroup,
+  type BacktestExitCauseKind,
+  type BacktestExitLeg,
+  type BacktestFees,
+  type BacktestReport,
+  type BacktestStats,
+  type IExchangeStrategy,
+  type PositionSide,
 } from '@syldel/trading-shared-types';
 import { formatRatePercent } from '@utils/fee-rate.utils';
 
@@ -420,18 +421,65 @@ const SIGNAL_EXIT_LABELS: Record<Exclude<BacktestExitCauseKind, 'protection'>, s
   reversal: 'reversal',
 };
 
-/** `[1]` → `Branch 2`, `[0, 2]` → `Branches 1 + 3` : la place dans le OR de tête, comptée depuis 1. */
-function branchesLabel(branches: readonly number[]): string {
+/**
+ * Le nom de chaque branche du `OR` de tête de la règle d'entrée d'un côté, dans l'ordre de la règle :
+ * `null` pour une branche sans nom (`LogicalGroup.label`, types partagés 0.53.0 — une condition
+ * seule n'en porte pas, on la nomme en la mettant dans un groupe). Absent pour un côté sans tête
+ * `OR` : ses entrées n'ont pas de branches (`BacktestEntryCause.branches` vaut `null`).
+ */
+export type EntryBranchNames = Partial<Record<PositionSide, readonly (string | null)[]>>;
+
+/**
+ * Les noms se lisent dans la stratégie **envoyée avec la requête** qui a produit le rapport, jamais
+ * dans la bibliothèque : le rapport ne porte que les places des branches, et un nom relu ailleurs
+ * pourrait appartenir à une règle retouchée depuis.
+ */
+export function entryBranchNames(
+  strategy: Pick<IExchangeStrategy, 'long' | 'short'> | undefined | null,
+): EntryBranchNames {
+  const rules = signalRulesOf(strategy);
+  const names: EntryBranchNames = {};
+  for (const [side, key] of [
+    ['LONG', 'long'],
+    ['SHORT', 'short'],
+  ] as const) {
+    const entry = rules[key]?.entry;
+    if (entry?.type !== 'logical' || entry.operator !== 'OR') continue;
+    names[side] = entry.conditions.map((branch) =>
+      branch.type === 'logical' && typeof branch.label === 'string' && branch.label !== ''
+        ? branch.label
+        : null,
+    );
+  }
+  return names;
+}
+
+/**
+ * `[1]` → `Branch 2`, `[0, 2]` → `Branches 1 + 3` : la place dans le OR de tête, comptée depuis 1.
+ * Une branche nommée se dit par son nom : `Breakout`, `Breakout + Branch 3`.
+ *
+ * Une place sans nom connu reste un numéro, y compris au-delà de la liste des noms : le numéro vient
+ * du rapport et reste vrai, le nom n'est qu'un complément.
+ */
+function branchesLabel(branches: readonly number[], names: readonly (string | null)[]): string {
   // Une entrée sur une tête OR a toujours une branche vraie ; une liste vide trahirait une cause
   // incohérente, et se dit au lieu d'afficher « Branch » seul.
   if (branches.length === 0) return 'Signal entry, no branch true';
-  const numbers = branches.map((index) => index + 1);
-  return numbers.length === 1 ? `Branch ${numbers[0]}` : `Branches ${numbers.join(' + ')}`;
+  const named = branches.map((index) => names[index] ?? null);
+  if (named.every((name) => name === null)) {
+    const numbers = branches.map((index) => index + 1);
+    return numbers.length === 1 ? `Branch ${numbers[0]}` : `Branches ${numbers.join(' + ')}`;
+  }
+  return branches.map((index, at) => named[at] ?? `Branch ${index + 1}`).join(' + ');
 }
 
-export function entryLabel(cause: BacktestEntryCause): string {
+/** `names` : ceux des branches du côté de cette entrée (`entryBranchNames`), s'il en a. */
+export function entryLabel(
+  cause: BacktestEntryCause,
+  names: readonly (string | null)[] = [],
+): string {
   if (cause.kind === 'latent') return `Limit entry #${cause.index + 1}`;
-  return cause.branches === null ? 'Signal entry' : branchesLabel(cause.branches);
+  return cause.branches === null ? 'Signal entry' : branchesLabel(cause.branches, names);
 }
 
 /**
@@ -478,12 +526,15 @@ function isPlainExit(leg: BacktestExitLeg): boolean {
  * retournement, une sortie retenue se distinguent ; « exit rule » contre « entry ended », non — une
  * stratégie a ou n'a pas de règle de sortie, et tous ses trades sortent de la même façon.
  */
-export function positionHow(position: {
-  entryCause: BacktestEntryCause;
-  size: number;
-  exits: readonly BacktestExitLeg[];
-  decidedByConvention?: boolean;
-}): string | null {
+export function positionHow(
+  position: {
+    entryCause: BacktestEntryCause;
+    size: number;
+    exits: readonly BacktestExitLeg[];
+    decidedByConvention?: boolean;
+  },
+  branchNames: readonly (string | null)[] = [],
+): string | null {
   const decided =
     position.decidedByConvention ?? position.exits.some((leg) => leg.decidedByConvention);
 
@@ -498,8 +549,8 @@ export function positionHow(position: {
 
   const entry =
     position.size < 1
-      ? `${entryLabel(position.entryCause)}, ${shareOf(position.size)} size`
-      : entryLabel(position.entryCause);
+      ? `${entryLabel(position.entryCause, branchNames)}, ${shareOf(position.size)} size`
+      : entryLabel(position.entryCause, branchNames);
 
   const legs =
     position.exits.length === 1
@@ -518,7 +569,7 @@ export function positionHow(position: {
 export const ENTRY_GROUP_MIN_TRADES = 30;
 
 export interface EntryGroupRow {
-  /** Le même libellé que la ligne d'un trade : `Branch 2`, `Branches 1 + 3`, `Limit entry #1`. */
+  /** Le même libellé que la ligne d'un trade : `Branch 2`, `Breakout + Branch 3`, `Limit entry #1`. */
   label: string;
   trades: number;
   winRatePercent: number;
@@ -542,7 +593,10 @@ export interface EntryGroupTable {
  *
  * Rien n'est recalculé ici : les comptes, le taux de réussite et le net sont ceux du bot.
  */
-export function entryGroupTables(groups: readonly BacktestEntryGroup[]): EntryGroupTable[] {
+export function entryGroupTables(
+  groups: readonly BacktestEntryGroup[],
+  branchNames: EntryBranchNames = {},
+): EntryGroupTable[] {
   const sides: PositionSide[] = ['LONG', 'SHORT'];
   return sides
     .map((side) => ({
@@ -550,7 +604,7 @@ export function entryGroupTables(groups: readonly BacktestEntryGroup[]): EntryGr
       rows: groups
         .filter((group) => group.side === side)
         .map((group) => ({
-          label: entryLabel(group.entry),
+          label: entryLabel(group.entry, branchNames[side]),
           trades: group.trades,
           winRatePercent: group.winRatePercent,
           realizedNetPercent: group.realizedNetPercent,

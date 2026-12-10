@@ -12,7 +12,7 @@ import {
   type TradeExplanation,
 } from '@syldel/trading-shared-types';
 import { formatRuleNode } from '../../strategies/domain/strategy-format.util';
-import { entryLabel, exitLabel } from './backtest-display.util';
+import { entryBranchNames, entryLabel, exitLabel } from './backtest-display.util';
 
 /**
  * ============================================================================
@@ -111,7 +111,10 @@ export function traceRows(
       depth,
       label:
         node.type === 'logical'
-          ? node.operator
+          ? // Un groupe nommé (types partagés 0.53.0) se reconnaît d'abord à son nom.
+            node.label
+            ? `${node.label} · ${node.operator}`
+            : node.operator
           : node.type === 'not'
             ? 'NOT'
             : formatRuleNode(node, { maxDepth: 1, grammar: options.grammar }),
@@ -194,12 +197,12 @@ export function explanationSections(
   const entry: ExplanationSection =
     position.entryCause.kind === 'latent'
       ? {
-          title: `Entry · ${entryLabel(position.entryCause)}`,
+          title: `Entry · ${entryLabel(position.entryCause, entryBranchNames(strategy)[side])}`,
           note: 'A limit order filled. The condition that placed it is not traced.',
           rows: null,
         }
       : {
-          title: `Entry · ${entryLabel(position.entryCause)}`,
+          title: `Entry · ${entryLabel(position.entryCause, entryBranchNames(strategy)[side])}`,
           note: null,
           rows: traceRows(
             ruleOf(strategy, side, 'entry'),

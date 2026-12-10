@@ -6,6 +6,7 @@ import {
   pruneEmptyRuleBranches,
   removeAtPath,
   replaceAtPath,
+  withGroupLabel,
 } from './strategy-tree.ops';
 
 function comparison(value: number): RuleNode {
@@ -160,6 +161,34 @@ describe('isLogicalGroup', () => {
     expect(isLogicalGroup(comparison(1))).toBe(false);
     expect(isLogicalGroup(null)).toBe(false);
     expect(isLogicalGroup('logical')).toBe(false);
+  });
+});
+
+describe('withGroupLabel', () => {
+  const group: LogicalGroup = { type: 'logical', operator: 'OR', conditions: [comparison(1)] };
+
+  it('names a group with the typed text, trimmed', () => {
+    expect(withGroupLabel(group, '  Breakout out ')).toEqual({ ...group, label: 'Breakout out' });
+  });
+
+  it('removes the field when the text is cleared, instead of writing an empty name', () => {
+    const next = withGroupLabel({ ...group, label: 'Breakout' }, '   ');
+    expect(next).toEqual(group);
+    expect('label' in next).toBe(false);
+  });
+
+  it('returns the same group when the name does not change, so a closed editor changes nothing', () => {
+    const named = { ...group, label: 'Breakout' };
+    expect(withGroupLabel(named, 'Breakout ')).toBe(named);
+    expect(withGroupLabel(group, '')).toBe(group);
+  });
+
+  it('keeps the other fields, unknown ones included', () => {
+    const fromNewerBuild = { ...group, weight: 2 } as LogicalGroup;
+    expect(withGroupLabel(fromNewerBuild, 'Breakout')).toEqual({
+      ...fromNewerBuild,
+      label: 'Breakout',
+    });
   });
 });
 

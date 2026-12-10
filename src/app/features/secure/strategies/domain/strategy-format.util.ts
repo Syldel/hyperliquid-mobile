@@ -159,7 +159,10 @@ function formatNode(node: unknown, depth: number, options: ResolvedFormatOptions
       if (conditions.length === 0) return 'No condition';
 
       if (depth >= maxDepth) {
-        return conditions.length === 1 ? '1 condition' : `${conditions.length} conditions`;
+        const count = conditions.length === 1 ? '1 condition' : `${conditions.length} conditions`;
+        // Un groupe résumé se reconnaît à son nom, quand il en a un (types partagés 0.53.0).
+        const label = current['label'];
+        return typeof label === 'string' && label !== '' ? `${label} (${count})` : count;
       }
 
       const parts = conditions.map((child) => formatNode(child, depth + 1, options));

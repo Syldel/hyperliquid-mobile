@@ -149,6 +149,31 @@ describe('RuleTreeComponent', () => {
     expect(text()).not.toContain('close > 4');
   });
 
+  it('shows the name of a group beside its operator, and in its summary once collapsed', () => {
+    const breakout = {
+      type: 'logical',
+      operator: 'AND',
+      label: 'Breakout',
+      conditions: [comparison(4), comparison(5)],
+    } as const;
+    const rules = {
+      long: { entry: { type: 'logical', operator: 'OR', conditions: [breakout] } },
+    } as const;
+
+    mount(rules as unknown as StrategyRules);
+    const name = fixture.nativeElement.querySelector('.group .group .group-name');
+    expect(name?.textContent.trim()).toBe('Breakout');
+    expect(text()).toContain('close > 4');
+
+    mount(rules as unknown as StrategyRules, 'rules.long.entry', 1);
+    expect(text()).toContain('AND · Breakout (2 conditions)');
+  });
+
+  it('shows no name on a group that has none', () => {
+    mount({ long: { entry: { type: 'logical', operator: 'AND', conditions: [comparison(1)] } } });
+    expect(fixture.nativeElement.querySelector('.group-name')).toBeNull();
+  });
+
   it('shows an unknown node read-only, without hiding its siblings', () => {
     const alien = { type: 'quantum' } as unknown as RuleNode;
     mount({

@@ -27,6 +27,22 @@
               }
             </ion-select>
           </ion-item>
+          <ion-item>
+            <ion-input
+              label="Name (optional)"
+              labelPlacement="stacked"
+              placeholder="e.g. Breakout"
+              [maxlength]="maxLabelLength"
+              [value]="labelDraft()"
+              (ionInput)="labelDraft.set($event.detail.value ?? '')"
+            />
+          </ion-item>
+          <ion-item lines="none">
+            <ion-note>
+              A branch of the entry rule's top OR shows this name in the backtest report, in place
+              of its number.
+            </ion-note>
+          </ion-item>
         </ion-list>
       }
 
