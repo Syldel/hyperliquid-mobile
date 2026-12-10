@@ -475,9 +475,15 @@ sans garde, comme les autres champs du rapport.
   valeur absente (« — »), le 409, et le bouton cible qui recentre sans ouvrir l'explication. Contraste de 6 à 16,8:1. La
   requête envoyée est celle du rapport, sans `fresh`.
 
-⚠️ **Non vérifié de bout en bout dans le navigateur** : le bot local tournait sur un `dist` antérieur à la route. La
-réponse de `/analysis/explain` a été fabriquée dans la page à partir de l'arbre envoyé : la mise en page est éprouvée,
-pas les valeurs. La route elle-même l'est par les tests du bot, avec le vrai moteur. Ni le téléphone.
+**De bout en bout le 2026-12-10**, contre le bot local reconstruit avec les types partagés 0.52.0, sur
+`xyz:BRENTOIL` 1 h : deux trades (une perte, un gain) expliqués par les vraies traces, chaque croisement cohérent avec ses
+quatre valeurs, l'heure et l'arrondi conformes à la réponse brute. L'explication n'a fait **aucun appel à Hyperliquid** —
+les bougies sortent du cache de `/analysis`, lu 36 s plus tôt. Le même corps renvoyé tel quel rend 201, avec un prix
+d'entrée faussé de 0,001 un 409 qui nomme l'écart, avec `fresh` un 400.
+
+⚠️ Non vérifié : le téléphone ; un 409 **naturel** (bougies changées entre le rapport et le toucher), dont seuls l'affichage
+et le refus provoqué ont été vus ; les valeurs des HMA, recalculées par le moteur que le backtest utilise et non par un
+calcul indépendant.
 
 Reste **3c** (un nom facultatif sur un groupe, dans le builder).
 
