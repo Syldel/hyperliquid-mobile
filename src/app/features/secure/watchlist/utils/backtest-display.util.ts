@@ -2,6 +2,7 @@ import type {
   BacktestCurrentDrawdown,
   BacktestDrawdown,
   BacktestEntryCause,
+  BacktestEntryGroup,
   BacktestExitCauseKind,
   BacktestExitLeg,
   BacktestFees,
@@ -506,6 +507,57 @@ export function positionHow(position: {
       : position.exits.map((leg) => `${exitLabel(leg)} ${shareOf(leg.fraction)}`).join(', ');
 
   return [entry, ...(legs ? [legs] : []), ...(decided ? ['by convention'] : [])].join(' · ');
+}
+
+/**
+ * Sous ce nombre de trades, un groupe est montré **grisé** : son taux de réussite et son résultat
+ * tiennent du hasard autant que de la branche. 30 est une **convention** — la taille d'échantillon
+ * à partir de laquelle on admet couramment qu'une moyenne se lit —, pas une mesure faite sur ce bot.
+ * Elle ne sert qu'à l'écran : le rapport rend le nombre de trades de chaque groupe, tel quel.
+ */
+export const ENTRY_GROUP_MIN_TRADES = 30;
+
+export interface EntryGroupRow {
+  /** Le même libellé que la ligne d'un trade : `Branch 2`, `Branches 1 + 3`, `Limit entry #1`. */
+  label: string;
+  trades: number;
+  winRatePercent: number;
+  realizedNetPercent: number;
+  /** Moins de `ENTRY_GROUP_MIN_TRADES` trades : trop peu pour distinguer la branche du hasard. */
+  thin: boolean;
+}
+
+export interface EntryGroupTable {
+  side: PositionSide;
+  rows: EntryGroupRow[];
+}
+
+/**
+ * Le bilan par cause d'entrée (`BacktestReport.byEntryCause`, types partagés 0.51.0), en une table
+ * par côté, dans l'ordre du rapport.
+ *
+ * Un côté n'a sa table que s'il a **au moins deux groupes** : un seul groupe referait la colonne de
+ * son côté dans le tableau du dessus, au chiffre près. C'est le cas d'une règle sans `OR` de tête et
+ * sans latent — le cas courant —, et la section entière disparaît alors.
+ *
+ * Rien n'est recalculé ici : les comptes, le taux de réussite et le net sont ceux du bot.
+ */
+export function entryGroupTables(groups: readonly BacktestEntryGroup[]): EntryGroupTable[] {
+  const sides: PositionSide[] = ['LONG', 'SHORT'];
+  return sides
+    .map((side) => ({
+      side,
+      rows: groups
+        .filter((group) => group.side === side)
+        .map((group) => ({
+          label: entryLabel(group.entry),
+          trades: group.trades,
+          winRatePercent: group.winRatePercent,
+          realizedNetPercent: group.realizedNetPercent,
+          thin: group.trades < ENTRY_GROUP_MIN_TRADES,
+        })),
+    }))
+    .filter((table) => table.rows.length >= 2);
 }
 
 /** `0.5` → `50%`, `0.333…` → `33%` : une part, pas une mesure — l'entier suffit. */

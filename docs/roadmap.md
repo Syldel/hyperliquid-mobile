@@ -332,7 +332,7 @@ Dans l'app, une petite feuille ouverte depuis la ligne du levier.
 ## En cours : l'historique et l'explication des trades du bot
 
 Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Les étapes 1,
-2 et 3a sont codées** (2026-12-10) ; rien d'autre. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
+2, 3a et 3b-1 sont codées** (2026-12-10) ; rien d'autre. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
 
 1. quelle stratégie tournait, dans quelle version, de quand à quand ;
 2. pourquoi le bot est entré ou sorti — avec des `OR`, quelle branche était vraie, et avec quelles valeurs ;
@@ -343,13 +343,13 @@ Deux usages : comprendre un trade, et améliorer les stratégies.
 **Le principe** : enregistrer tôt ce que nous seuls savons ; ce qu'Hyperliquid garde peut attendre. Chaque étape est utile
 seule, et on peut s'arrêter après n'importe laquelle.
 
-| étape                                  | où                                   | quand                        |
-| -------------------------------------- | ------------------------------------ | ---------------------------- |
-| 1 — relire les paires avant un passage | bot                                  | **fait** le 2026-12-10       |
-| 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | **codée** le 2026-12-10      |
-| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | **3a codée** le 2026-12-10   |
-| 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | avant l'argent réel, après 2 |
-| 5 — les exécutions et l'écran          | `nest-mongo-user`, gateway, bot, app | plus tard                    |
+| étape                                  | où                                   | quand                               |
+| -------------------------------------- | ------------------------------------ | ----------------------------------- |
+| 1 — relire les paires avant un passage | bot                                  | **fait** le 2026-12-10              |
+| 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | **codée** le 2026-12-10             |
+| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | **3a et 3b-1 codées** le 2026-12-10 |
+| 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | avant l'argent réel, après 2        |
+| 5 — les exécutions et l'écran          | `nest-mongo-user`, gateway, bot, app | plus tard                           |
 
 ⚠️ **Les étapes 2 et 4 ne se rattrapent pas** : une paire modifiée avant l'étape 2 ne laisse que son dernier état, et une
 décision prise avant l'étape 4 n'a pas de raison enregistrée. C'est sans perte tant qu'aucune paire n'est activée.
@@ -433,8 +433,32 @@ n'est coupé, et la page ne déborde pas de ses 360 px. Contraste inchangé : 5,
 ⚠️ **Non vérifié** : la ligne sur le téléphone, et si le nginx de Dokku compresse les réponses du bot, qui ne le
 fait pas lui-même.
 
-Restent **3b** (en touchant un trade, l'arbre avec ✓/✗/? et les valeurs ; un bilan par branche, calculé par le bot) et
-**3c** (un nom facultatif sur un groupe, dans le builder).
+**3b-1, codée le 2026-12-10** (types partagés 0.51.0) : le bilan par cause d'entrée, sous le nom « By entry » dans la
+modale.
+
+- `buildBacktestReport` groupe les trades refermés de chaque côté par **combinaison** de branches, ou par latent
+  (`byEntryCause`) : un trade entré par les branches 1 et 3 a sa ligne « Branches 1 + 3 », et les lignes d'un côté
+  refont sa colonne du tableau. C'est ce que donne Freqtrade, dont l'exemple concatène les `enter_tag` des signaux d'une
+  même bougie et dont le rapport groupe par tag (lu en brut le 2026-12-10, références dans l'en-tête de
+  `BacktestEntryGroup`). Le rapport refuse désormais des branches qui ne sont pas strictement croissantes, sans quoi
+  `[2, 0]` et `[0, 2]` feraient deux groupes.
+- L'app n'en fait que l'affichage (`entryGroupTables`) : une table par côté, seulement quand il a au moins deux groupes
+  — une règle sans `OR` de tête ni latent n'a donc pas de section, Basic HMA 9X21 compris. Une ligne de moins de
+  30 trades est grisée, sans vert ni rouge, avec une phrase qui le dit. **30 est une convention**, pas une mesure.
+- Éprouvée par 14 mutations (10 dans les types, 4 dans l'app) : chacune fait tomber au moins un test.
+- Vérifiée à 360 px le 2026-12-10 dans la modale ouverte sur `xyz:BRENTOIL` 1 h. Le bot local n'avait pas été relancé
+  depuis 0.49.0 (le bandeau « App out of sync » s'est affiché, comme il le doit) : les causes et le bilan ont été ajoutés
+  en mémoire à la réponse de `/analysis`, la page est restée intacte par ailleurs. La table fait 328 px, une ligne par
+  groupe, rien ne déborde. Contraste : de 6,2 à 16,8:1 en clair, de 6 à 16,8:1 en sombre, la ligne grisée à 6,37 et 6.
+
+⚠️ **Non vérifié** : la section sur le téléphone, et avec la réponse d'un bot relancé — l'ordre des lignes, qui vient des
+types, n'est donc éprouvé que par leurs tests.
+
+⚠️ Un bot plus ancien que l'app ne rend pas `byEntryCause` : le bandeau de version le signale, mais la modale lit le champ
+sans garde, comme les autres champs du rapport.
+
+Restent **3b-2** (en touchant un trade, l'arbre avec ✓/✗/? et les valeurs, que le bot recalcule en rejouant la même
+requête que `/analysis`) et **3c** (un nom facultatif sur un groupe, dans le builder).
 
 ### Étape 4 — Enregistrer les décisions réelles
 

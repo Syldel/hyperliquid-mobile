@@ -1,5 +1,6 @@
 import type {
   BacktestEntryCause,
+  BacktestEntryGroup,
   BacktestExitCause,
   BacktestExitLeg,
   BacktestFees,
@@ -12,6 +13,8 @@ import {
   blockOrderKinds,
   blockSides,
   drawdownWindow,
+  ENTRY_GROUP_MIN_TRADES,
+  entryGroupTables,
   equityLines,
   formatDuration,
   formatPercent,
@@ -73,6 +76,7 @@ function report(overrides: Partial<BacktestReport> = {}): BacktestReport {
     },
     exposurePercent: 0,
     trades: [],
+    byEntryCause: [],
     openPositions: [],
     carriedIn: [],
     equity: [
@@ -639,6 +643,86 @@ describe('positionHow', () => {
     expect(positionHow({ entryCause: SIGNAL, size: 1, exits: [leg('stop-loss', 0.5, true)] })).toBe(
       'Signal entry · stop-loss #1 · by convention',
     );
+  });
+});
+
+describe('entryGroupTables', () => {
+  const group = (
+    side: 'LONG' | 'SHORT',
+    entry: BacktestEntryCause,
+    trades: number,
+  ): BacktestEntryGroup => ({
+    side,
+    entry,
+    trades,
+    wins: trades,
+    losses: 0,
+    breakeven: 0,
+    winRatePercent: 100,
+    realizedNetPercent: 2.5,
+  });
+  const signal = (...branches: number[]): BacktestEntryCause => ({ kind: 'signal', branches });
+
+  it('labels each group as the trade lines do, in the order of the report', () => {
+    const tables = entryGroupTables([
+      group('LONG', signal(0), 40),
+      group('LONG', signal(0, 2), 40),
+      group('LONG', { kind: 'latent', index: 0 }, 40),
+    ]);
+
+    expect(tables).toEqual([
+      {
+        side: 'LONG',
+        rows: [
+          {
+            label: 'Branch 1',
+            trades: 40,
+            winRatePercent: 100,
+            realizedNetPercent: 2.5,
+            thin: false,
+          },
+          {
+            label: 'Branches 1 + 3',
+            trades: 40,
+            winRatePercent: 100,
+            realizedNetPercent: 2.5,
+            thin: false,
+          },
+          {
+            label: 'Limit entry #1',
+            trades: 40,
+            winRatePercent: 100,
+            realizedNetPercent: 2.5,
+            thin: false,
+          },
+        ],
+      },
+    ]);
+  });
+
+  // Un seul groupe referait la colonne de son côté, au chiffre près.
+  it('gives a side its table only when it has two groups or more', () => {
+    const tables = entryGroupTables([
+      group('LONG', { kind: 'signal', branches: null }, 12),
+      group('SHORT', signal(0), 5),
+      group('SHORT', signal(1), 5),
+    ]);
+
+    expect(tables.map((table) => table.side)).toEqual(['SHORT']);
+  });
+
+  it('is empty for a rule without a top OR and without a limit entry, the usual case', () => {
+    expect(entryGroupTables([group('LONG', { kind: 'signal', branches: null }, 50)])).toEqual([]);
+    expect(entryGroupTables([])).toEqual([]);
+  });
+
+  it(`greys out a group under ${ENTRY_GROUP_MIN_TRADES} trades, and not one at it`, () => {
+    const [table] = entryGroupTables([
+      group('LONG', signal(0), ENTRY_GROUP_MIN_TRADES - 1),
+      group('LONG', signal(1), ENTRY_GROUP_MIN_TRADES),
+    ]);
+
+    expect(table!.rows.map((row) => row.thin)).toEqual([true, false]);
   });
 });
 

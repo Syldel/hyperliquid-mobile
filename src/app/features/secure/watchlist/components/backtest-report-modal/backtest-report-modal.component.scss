@@ -73,6 +73,21 @@ h2 {
   }
 }
 
+// Le bilan par cause d'entrée : le nom du côté se lit en tête de la colonne des libellés, à gauche
+// comme eux. Une ligne de moins de ENTRY_GROUP_MIN_TRADES trades passe dans le gris des libellés,
+// sans vert ni rouge : un résultat qui tient du hasard ne s'affiche pas aussi affirmatif qu'un autre.
+.entries {
+  margin-bottom: 6px;
+
+  thead th:first-child {
+    text-align: left;
+  }
+
+  tr.thin td {
+    color: var(--ion-color-medium);
+  }
+}
+
 .up {
   color: var(--ion-color-success);
 }

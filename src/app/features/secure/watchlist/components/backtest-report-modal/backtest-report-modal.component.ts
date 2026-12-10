@@ -31,6 +31,8 @@ import {
   backtestLimits,
   drawdownWindow,
   type DrawdownWindow,
+  ENTRY_GROUP_MIN_TRADES,
+  entryGroupTables,
   equityLines,
   formatDuration,
   formatPercent,
@@ -150,6 +152,11 @@ export class BacktestReportModalComponent implements OnInit {
 
   readonly limits = computed(() => backtestLimits([this.report().fees]));
   readonly notes = computed(() => simulationNotes(this.report()));
+  readonly entryTables = computed(() => entryGroupTables(this.report().byEntryCause));
+  readonly hasThinGroup = computed(() =>
+    this.entryTables().some((table) => table.rows.some((row) => row.thin)),
+  );
+  readonly entryGroupMinTrades = ENTRY_GROUP_MIN_TRADES;
   readonly positionHow = positionHow;
   readonly formatPercent = formatPercent;
   readonly formatDuration = formatDuration;

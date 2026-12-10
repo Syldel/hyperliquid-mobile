@@ -2,6 +2,7 @@ import { Component, input } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ModalController } from '@ionic/angular/standalone';
 import type {
+  BacktestEntryGroup,
   BacktestExitLeg,
   BacktestReport,
   BacktestStats,
@@ -129,6 +130,7 @@ function report(overrides: Partial<BacktestReport> = {}): BacktestReport {
       trade(2 * H, 3 * H, 101, { gross: 1, net: 1 }),
       trade(5 * H, 7 * H, 98, { gross: -2, net: -2 }),
     ],
+    byEntryCause: [],
     openPositions: [],
     carriedIn: [],
     equity: [{ time: H, long: 0, short: 0, total: 0, hold: 0 }],
@@ -634,5 +636,54 @@ describe('BacktestReportModalComponent', () => {
       'Long',
       'Total',
     ]);
+  });
+  describe('by entry', () => {
+    const group = (
+      branches: number[] | null,
+      trades: number,
+      realizedNetPercent: number,
+    ): BacktestEntryGroup => ({
+      side: 'LONG',
+      entry: { kind: 'signal', branches },
+      trades,
+      wins: trades,
+      losses: 0,
+      breakeven: 0,
+      winRatePercent: 100,
+      realizedNetPercent,
+    });
+    const rowsOf = (host: HTMLElement) =>
+      [...host.querySelectorAll<HTMLElement>('.entries tbody tr')].map((row) =>
+        [...row.children].map((cell) => cell.textContent?.trim()),
+      );
+
+    it('shows the result of each branch of a top OR, as the bot grouped it', () => {
+      const host = mount(report({ byEntryCause: [group([0], 40, 3.5), group([0, 2], 40, -1.25)] }));
+
+      expect(host.querySelector('.entries thead th')?.textContent?.trim()).toBe('Long');
+      expect(rowsOf(host)).toEqual([
+        ['Branch 1', '40', '100%', '+3.50%'],
+        ['Branches 1 + 3', '40', '100%', '-1.25%'],
+      ]);
+    });
+
+    // Une branche entrée quatre fois existe : la cacher ferait croire que les autres font tout le côté.
+    it('greys out a group with few trades instead of hiding it, and says why', () => {
+      const host = mount(report({ byEntryCause: [group([0], 4, 3.5), group([1], 40, 2)] }));
+
+      const rows = host.querySelectorAll('.entries tbody tr');
+      expect(rows[0]?.classList).toContain('thin');
+      expect(rows[0]?.querySelector('.up')).toBeNull();
+      expect(rows[1]?.classList).not.toContain('thin');
+      expect(rows[1]?.querySelector('.up')).not.toBeNull();
+      expect(host.textContent).toContain('Greyed rows have fewer than 30 trades');
+    });
+
+    it('has no section for a rule whose trades all entered the same way', () => {
+      const host = mount(report({ byEntryCause: [group(null, 2, 1)] }));
+
+      expect(host.querySelector('.entries')).toBeNull();
+      expect(host.textContent).not.toContain('By entry');
+    });
   });
 });

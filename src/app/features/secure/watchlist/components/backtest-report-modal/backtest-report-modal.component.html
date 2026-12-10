@@ -399,6 +399,55 @@
     </ion-list>
   }
 
+  <!--
+    Le bilan par cause d'entrée (étape 3b-1 de l'historique des trades) : quelle branche du OR de
+    tête, ou quel latent, a fait le résultat. Une combinaison a sa propre ligne — un trade entré par
+    deux branches n'est pas compté deux fois —, et les lignes d'un côté refont sa colonne du tableau.
+
+    Grisé sous ENTRY_GROUP_MIN_TRADES trades plutôt que caché : une branche entrée quatre fois existe,
+    et la taire ferait croire que les autres font tout le côté.
+  -->
+  @if (entryTables().length > 0) {
+    <h2>By entry</h2>
+    <p class="note">
+      Closed trades, grouped by what entered them. A trade entered by two branches at once has its
+      own row.
+    </p>
+    @for (table of entryTables(); track table.side) {
+      <table class="stats entries">
+        <thead>
+          <tr>
+            <th>{{ sideLabel(table.side) }}</th>
+            <th>Trades</th>
+            <th>Win</th>
+            <th>Net</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of table.rows; track row.label) {
+            <tr [class.thin]="row.thin">
+              <th>{{ row.label }}</th>
+              <td>{{ row.trades }}</td>
+              <td>{{ row.winRatePercent.toFixed(0) }}%</td>
+              <td
+                [class.up]="!row.thin && percentTone(row.realizedNetPercent) === 'up'"
+                [class.down]="!row.thin && percentTone(row.realizedNetPercent) === 'down'"
+              >
+                {{ formatPercent(row.realizedNetPercent) }}
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    }
+    @if (hasThinGroup()) {
+      <p class="note">
+        Greyed rows have fewer than {{ entryGroupMinTrades }} trades: too few to tell the entry from
+        chance.
+      </p>
+    }
+  }
+
   <h2>Trades</h2>
   @if (tradesNewestFirst().length === 0) {
     <p class="note">No trade opened and closed on the visible range.</p>
