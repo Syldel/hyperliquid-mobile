@@ -329,48 +329,118 @@ Ce que ça demandera :
 
 Dans l'app, une petite feuille ouverte depuis la ligne du levier.
 
-## Plus tard : l'historique des paires — quelle stratégie, quand, pour quel résultat
+## En cours : l'historique et l'explication des trades du bot
 
-Demandé le 2026-12-01, pendant la préparation de 5a (les paires dans leur collection, voir
-[strategy-model.md](strategies/strategy-model.md#les-paires-dans-leur-propre-collection)). Pour chaque paire : quelle
-stratégie a été active, de quand à quand, à quel intervalle et pour quel ratio, et ce qu'elle a donné — nombre de trades,
-PnL net de frais.
+Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Rien n'est
+codé.** Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
 
-**Ce que 5a garantit dès maintenant**, pour que l'historique s'ajoute sans migration :
+1. quelle stratégie tournait, dans quelle version, de quand à quand ;
+2. pourquoi le bot est entré ou sorti — avec des `OR`, quelle branche était vraie, et avec quelles valeurs ;
+3. ce que ça a donné, net de frais.
 
-- un `id` de paire stable (`pr_…`), donné par le serveur et jamais réutilisé. L'historique s'y rattache, et non au nom :
-  une paire supprimée puis recréée sous le même nom n'est pas la même ;
-- une `version` incrémentée, et une date, à chaque écriture. L'historique sera une ligne par version, ajoutée dans la
-  même écriture que la paire et jamais modifiée ensuite. Une période d'activité se lit entre deux versions : `enabled`
-  qui passe à vrai puis à faux, ou une stratégie remplacée ;
-- la provenance de la copie (`strategyId` et `version` de la bibliothèque, étape 5c), qui dira d'où venait la stratégie
-  exécutée.
+Deux usages : comprendre un trade, et améliorer les stratégies.
 
-⚠️ **À faire avant la première activation avec de l'argent réel.** Un historique ne se reconstitue pas après coup : entre
-5a et ce chantier, une paire modifiée ou supprimée ne laisse que son dernier état. C'est sans perte aujourd'hui (aucune
-paire activée, aucun argent réel), et ça ne le sera plus ensuite.
+**Le principe** : enregistrer tôt ce que nous seuls savons ; ce qu'Hyperliquid garde peut attendre. Chaque étape est utile
+seule, et on peut s'arrêter après n'importe laquelle.
 
-**Les résultats se rattachent au trade, pas à la période.** C'est ce que fait Freqtrade : chaque trade porte la stratégie
-et l'intervalle qui l'ont ouvert (`strategy`, `timeframe`, `enter_tag` et `exit_reason` dans
-`freqtrade/persistence/trade_model.py`, lu en brut le 2026-12-01). Déduire les résultats d'une période mélangerait :
+| étape                                  | où                                   | quand                        |
+| -------------------------------------- | ------------------------------------ | ---------------------------- |
+| 1 — relire les paires avant un passage | bot                                  | avant d'activer une paire    |
+| 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | avant l'argent réel          |
+| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | quand on veut ; sans base    |
+| 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | avant l'argent réel, après 2 |
+| 5 — les exécutions et l'écran          | `nest-mongo-user`, gateway, bot, app | plus tard                    |
 
-- les trades manuels sur le même coin, que la règle du bot prioritaire ne fait que confirmer, sans les empêcher ;
-- une position ouverte avant un changement de stratégie et fermée après.
+⚠️ **Les étapes 2 et 4 ne se rattrapent pas** : une paire modifiée avant l'étape 2 ne laisse que son dernier état, et une
+décision prise avant l'étape 4 n'a pas de raison enregistrée. C'est sans perte tant qu'aucune paire n'est activée.
 
-Il faudra donc :
+### Étape 1 — Relire les paires avant chaque passage
 
-- **marquer les ordres du bot** (`cloid`, déjà « plus tard » dans
-  [strategy-model.md](strategies/strategy-model.md#lordre-de-réalisation)), et tenir quelque part la correspondance
-  entre un `cloid` et la paire et sa version : le bot n'a pas de base, `nest-mongo-user` en a une ;
-- lire les fills, avec leurs frais et le PnL réalisé. ⚠️ **Non relu** : les champs d'un fill chez Hyperliquid, et la
-  profondeur de l'historique que l'API rend. Si elle ne rend que les fills récents, les résultats devront s'enregistrer
-  au fil de l'eau, et non se recalculer plus tard.
+Le défaut qu'elle corrige, et où le lire : `nest-trading-bot/docs/known-gaps.md`, « Le bot peut garder une liste de paires
+périmée ».
 
-Un écart avec Freqtrade, voulu : Freqtrade range le **nom** de la stratégie, qui ne change pas quand on la modifie, si
-bien que ses résultats mêlent plusieurs versions. Ici, la version de la paire les sépare.
+- `GET /internal/users` avant chaque passage, sans aucun appel à Hyperliquid. L'avis actuel reste, pour la rapidité ;
+- si la lecture échoue : garder la dernière liste connue, pour continuer à protéger les positions, et alerter sur Slack
+  sans inonder le canal ;
+- ⚠️ **à trancher** : tant que la liste n'a pas pu être relue, le bot peut-il encore ouvrir une position ?
 
-Le prolongement naturel : rejouer le backtest de la même stratégie sur la même période, et le comparer au réel. C'est ce
-qui mesure la confiance qu'on peut avoir dans la simulation elle-même.
+### Étape 2 — Le journal des paires
+
+- à chaque modification ou suppression d'une paire, archiver la version qui s'en va. Les versions sont numérotées, donc
+  un trou se voit ;
+- noter aussi l'interrupteur de l'exchange (`setExchangeEnabled`), qui n'est pas dans la paire ;
+- les périodes se déduisent : paire activée, exchange activé, même stratégie, même intervalle, même ratio ;
+- un échec d'archivage ne doit **jamais** empêcher de désactiver une paire ;
+- donner au bot l'`id` et la `version` de chaque paire, que `exchangePairOf` ne porte pas : l'étape 4 en a besoin.
+
+Ce que 5a a déjà posé (voir [strategy-model.md](strategies/strategy-model.md#les-paires-dans-leur-propre-collection)) : un
+`id` de paire stable et jamais réutilisé, une `version` et une date à chaque écriture, et depuis 5c2 la provenance de la
+stratégie (`strategyId` et `version` de la bibliothèque).
+
+### Étape 3 — Les raisons dans le backtest
+
+- `evaluateLogicalTri` (`strategy-engine.service.ts`, dans le bot) s'arrête à la première branche vraie d'un `OR` : évaluer
+  toutes les branches, mais seulement au moment d'une entrée ou d'une sortie ;
+- `buildExplanation` écrit déjà une condition avec ses valeurs, en texte pour les journaux : en produire une forme
+  structurée ;
+- sans règle de sortie, on sort quand l'entrée cesse d'être vraie : dire quelle condition a cessé de l'être ;
+- le rapport de backtest porte déjà `entryKind` (signal, latent) et `reason` (signal, stop-loss, take-profit) ;
+- dans le builder, un nom facultatif par branche (« Breakout ») ; sans nom, afficher la condition. `LogicalGroup` n'a pas
+  de champ pour ça aujourd'hui.
+
+### Étape 4 — Enregistrer les décisions réelles
+
+- seulement quand le bot agit, jamais à chaque passage : raison, branches, valeurs, bougie de décision, `id` et `version`
+  de la paire, numéros d'ordre (`oid`) ;
+- l'`oid` relie la décision à ses exécutions, et distingue les trades du bot des trades manuels. ⚠️ Un `modify` change
+  l'`oid` ;
+- le bot n'a pas de base : il envoie au service utilisateur, qui range. Un échec ne doit jamais retarder ni bloquer un
+  ordre ; le trade s'affiche alors « raison inconnue » ;
+- couvrir aussi ce qui n'est pas un signal : ordre latent, stop-loss, take-profit, trailing, signal opposé, fermeture
+  manuelle, liquidation.
+
+### Étape 5 — Les exécutions et l'écran d'historique
+
+- une fois par jour, copier en base les nouvelles exécutions (et le funding) de chaque compte, par le gateway. Une copie
+  manquée est rattrapée le lendemain, sans doublon ;
+- ranger les faits, pas seulement un résultat : les chiffres se recalculent, et se voient même paire active ;
+- `position-cycle.ts`, dans le bot, reconstitue déjà le cycle d'une position depuis les exécutions.
+
+### L'affichage visé
+
+Textes en anglais, 360 px, deux thèmes, un nom long comme `xyz:BRENTOIL`.
+
+1. Dans la liste des trades, une ligne courte : « Breakout → Stop-loss ».
+2. En touchant un trade : l'arbre de la stratégie telle qu'elle était, avec ✓ / ✗ et les valeurs par condition, et le
+   chart centré sur la bougie.
+3. Un bilan par branche : nombre de trades, taux de réussite, résultat net, et un avertissement quand il y a trop peu de
+   trades.
+
+### Les choix faits, et pourquoi
+
+- **En réel, les raisons se stockent** : Hyperliquid ne garde que 5 000 bougies (52 jours en 15 min), et un recalcul peut
+  différer (fenêtre de bougies, version du moteur). En backtest, elles se recalculent.
+- **Les résultats se rattachent au trade, pas à la période** : une période mêlerait les trades manuels sur le même coin, et
+  une position ouverte avant un changement de stratégie et fermée après.
+- **Écarté, tout relire à l'affichage** : on ne saurait pas quelle stratégie tournait.
+- **Écarté, calculer seulement à la désactivation** : désactiver ne ferme pas la position, et on ne verrait rien tant que
+  la paire est active.
+- **Écarté, marquer les ordres par `cloid`** : la doc ne le montre pas dans les exécutions, le trailing stop natif n'en
+  accepte pas, et ça toucherait à l'envoi des ordres. L'`oid` enregistré à l'étape 4 suffit. Cette section en faisait un
+  préalable jusqu'au 2026-12-08.
+- **Améliorer une stratégie passe d'abord par le backtest** (des centaines de trades). Quelques dizaines de trades réels
+  mènent au sur-ajustement ; le réel sert à mesurer l'écart avec le backtest : prix obtenu, entrées manquées.
+
+### Les faits vérifiés (doc d'Hyperliquid et sources lues en brut le 2026-12-08)
+
+- `userFillsByTime` : 2 000 exécutions par réponse, et seulement les 10 000 plus récentes du compte, toutes paires
+  confondues. Poids 20, plus 1 par 20 éléments, sur 1 200 par minute. Deux comptes réels étudiés en octobre en totalisaient
+  1 046.
+- `userFunding` : une plage de temps, 500 éléments par réponse. ⚠️ La doc ne dit pas jusqu'où on peut remonter.
+- Freqtrade range trades et ordres dans sa base, avec `strategy`, `timeframe`, `enter_tag`, `exit_reason` et
+  `funding_fees`, et son backtest s'analyse par étiquette (`backtesting-analysis`). Hummingbot range chaque exécution avec
+  sa stratégie. Un écart voulu : Freqtrade range le **nom** de la stratégie, qui ne change pas quand on la modifie ; ici,
+  la version de la paire sépare les résultats.
 
 ## En cours : le trailing stop natif, en plus du stop du bot
 

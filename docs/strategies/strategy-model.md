@@ -487,7 +487,7 @@ cas le plus simple, sans file d'attente locale.
   position par coin, et deux paires sur le même coin se la disputeraient. Le bot retrouvait une paire par nom **et**
   intervalle, mais seul le formulaire de l'app empêchait le doublon ;
 - **l'`id` est donné par le serveur** (`pr_` et 24 chiffres hexadécimaux), jamais réutilisé : l'historique des paires
-  s'y rattachera ([roadmap.md](../roadmap.md#plus-tard--lhistorique-des-paires--quelle-stratégie-quand-pour-quel-résultat)) ;
+  s'y rattachera ([roadmap.md](../roadmap.md#en-cours--lhistorique-et-lexplication-des-trades-du-bot)) ;
 - **une suppression est réelle**, avec la version attendue, et laisse une ligne au journal du service (compte, paire,
   version, stratégie). Décidé le 2026-12-01 : une trace `deletedAt` aurait rendu l'index du nom partiel, pour ne dire
   que l'état final d'une paire, pas ce que le bot exécutait avant ;
@@ -1198,9 +1198,10 @@ Un changement cassant, accepté à ce stade du projet, mais jamais silencieux.
    - **5e — la marketplace** : publier une version figée, lister, importer (`forkedFrom`).
 6. **L'outil d'aide au placement des SL, TP et trailing stops** (une échelle de niveaux calculée par le bot).
 
-Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`. C'est le préalable de l'historique des paires
-(quelle stratégie, quand, pour quel résultat), à faire avant la première activation avec de l'argent réel : voir
-[roadmap.md](../roadmap.md#plus-tard--lhistorique-des-paires--quelle-stratégie-quand-pour-quel-résultat).
+Plus tard, hors de cet ordre : marquer les ordres du bot par `cloid`, pour qu'il ne touche que les siens. Ce n'est
+**pas** un préalable de l'historique des trades, contrairement à ce que ce paragraphe a dit jusqu'au 2026-12-08 :
+l'historique reliera une décision à ses exécutions par l'`oid`. Son plan, dont une partie est à faire avant la première
+activation : [roadmap.md](../roadmap.md#en-cours--lhistorique-et-lexplication-des-trades-du-bot).
 
 ### Où en est la réalisation
 
