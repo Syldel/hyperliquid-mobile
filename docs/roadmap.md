@@ -331,8 +331,8 @@ Dans l'app, une petite feuille ouverte depuis la ligne du levier.
 
 ## En cours : l'historique et l'explication des trades du bot
 
-Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **L'étape 1 est
-codée** (2026-12-10) ; rien d'autre. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
+Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Les étapes 1
+et 2 sont codées** (2026-12-10) ; rien d'autre. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
 
 1. quelle stratégie tournait, dans quelle version, de quand à quand ;
 2. pourquoi le bot est entré ou sorti — avec des `OR`, quelle branche était vraie, et avec quelles valeurs ;
@@ -346,7 +346,7 @@ seule, et on peut s'arrêter après n'importe laquelle.
 | étape                                  | où                                   | quand                        |
 | -------------------------------------- | ------------------------------------ | ---------------------------- |
 | 1 — relire les paires avant un passage | bot                                  | **fait** le 2026-12-10       |
-| 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | avant l'argent réel          |
+| 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | **codée** le 2026-12-10      |
 | 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | quand on veut ; sans base    |
 | 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | avant l'argent réel, après 2 |
 | 5 — les exécutions et l'écran          | `nest-mongo-user`, gateway, bot, app | plus tard                    |
@@ -374,6 +374,14 @@ périmée ».
 - les périodes se déduisent : paire activée, exchange activé, même stratégie, même intervalle, même ratio ;
 - un échec d'archivage ne doit **jamais** empêcher de désactiver une paire ;
 - donner au bot l'`id` et la `version` de chaque paire, que `exchangePairOf` ne porte pas : l'étape 4 en a besoin.
+
+**Codée le 2026-12-10**, non déployée. Le modèle est celui des tables temporelles de SQL Server : la version courante
+reste dans `pairs`, et chaque version remplacée ou supprimée est copiée dans `pair_versions` avec sa période ;
+l'interrupteur a son journal, `exchange_switches`. Le détail et l'écart voulu (l'archive suit l'écriture au lieu de la
+même transaction) : `nest-mongo-user/src/pairs/pair-version.schema.ts` et son README, « The history of the pairs ». Le
+bot reçoit `BotPair` (types partagés 0.49.0), et `/internal/users` refuse en entier un compte encore à l'ancien
+emplacement. ⚠️ À la prochaine montée de version des types dans l'app, `ExternalUser` n'est plus le type de
+`/auth/me` : `bot-strategies.page.ts` et `pairs-view.util.ts` passent à `AccountProfile`.
 
 Ce que 5a a déjà posé (voir [strategy-model.md](strategies/strategy-model.md#les-paires-dans-leur-propre-collection)) : un
 `id` de paire stable et jamais réutilisé, une `version` et une date à chaque écriture, et depuis 5c2 la provenance de la
