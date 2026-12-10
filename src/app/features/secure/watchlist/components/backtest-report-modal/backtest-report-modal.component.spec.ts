@@ -63,12 +63,27 @@ function holdFixture(): NonNullable<BacktestReport['hold']> {
 
 const NONE = { limitEntries: false, stopLosses: false, takeProfits: false };
 
+/**
+ * Une sortie, par défaut sur la règle de sortie à la bougie qui l'a décidée — le cas courant, que la
+ * liste ne commente pas ; une protection est la première de sa liste.
+ */
 function leg(
   time: number,
   price: number,
   reason: BacktestExitLeg['reason'] = 'signal',
 ): BacktestExitLeg {
-  return { time, price, fraction: 1, reason, role: 'taker', decidedByConvention: false };
+  return {
+    time,
+    price,
+    fraction: 1,
+    reason,
+    cause:
+      reason === 'signal'
+        ? { kind: 'exit-rule', decidedAt: time }
+        : { kind: 'protection', index: 0 },
+    role: 'taker',
+    decidedByConvention: false,
+  };
 }
 
 /** Un trade entré et sorti sur signal, en entier : la forme la plus courante. */
@@ -84,6 +99,7 @@ function trade(
     entryTime,
     entryPrice: 100,
     entryKind: 'signal',
+    entryCause: { kind: 'signal', branches: null },
     entryRole: 'taker',
     size: 1,
     exits: [leg(exitTime, exitPrice)],
@@ -529,7 +545,7 @@ describe('BacktestReportModalComponent', () => {
       }),
     );
 
-    expect(host.querySelector('.how')?.textContent?.trim()).toBe('Signal entry · stop-loss');
+    expect(host.querySelector('.how')?.textContent?.trim()).toBe('Signal entry · stop-loss #1');
   });
 
   // Le cas courant ne se dit pas, et la liste le dit pour une stratégie qui pose des ordres.

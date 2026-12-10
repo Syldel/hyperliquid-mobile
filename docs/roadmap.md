@@ -331,8 +331,8 @@ Dans l'app, une petite feuille ouverte depuis la ligne du levier.
 
 ## En cours : l'historique et l'explication des trades du bot
 
-Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Les étapes 1
-et 2 sont codées** (2026-12-10) ; rien d'autre. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
+Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Les étapes 1,
+2 et 3a sont codées** (2026-12-10) ; rien d'autre. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
 
 1. quelle stratégie tournait, dans quelle version, de quand à quand ;
 2. pourquoi le bot est entré ou sorti — avec des `OR`, quelle branche était vraie, et avec quelles valeurs ;
@@ -347,7 +347,7 @@ seule, et on peut s'arrêter après n'importe laquelle.
 | -------------------------------------- | ------------------------------------ | ---------------------------- |
 | 1 — relire les paires avant un passage | bot                                  | **fait** le 2026-12-10       |
 | 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | **codée** le 2026-12-10      |
-| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | quand on veut ; sans base    |
+| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | **3a codée** le 2026-12-10   |
 | 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | avant l'argent réel, après 2 |
 | 5 — les exécutions et l'écran          | `nest-mongo-user`, gateway, bot, app | plus tard                    |
 
@@ -380,8 +380,9 @@ reste dans `pairs`, et chaque version remplacée ou supprimée est copiée dans 
 l'interrupteur a son journal, `exchange_switches`. Le détail et l'écart voulu (l'archive suit l'écriture au lieu de la
 même transaction) : `nest-mongo-user/src/pairs/pair-version.schema.ts` et son README, « The history of the pairs ». Le
 bot reçoit `BotPair` (types partagés 0.49.0), et `/internal/users` refuse en entier un compte encore à l'ancien
-emplacement. ⚠️ À la prochaine montée de version des types dans l'app, `ExternalUser` n'est plus le type de
-`/auth/me` : `bot-strategies.page.ts` et `pairs-view.util.ts` passent à `AccountProfile`.
+emplacement. L'app lit `/auth/me` en `AccountProfile` depuis le 2026-12-10 : la montée à 0.49.0 avait été commitée sans ce
+changement, et l'app ne compilait plus. Neuf fichiers nommaient encore `ExternalUser`, et non les deux que cette note
+annonçait.
 
 Ce que 5a a déjà posé (voir [strategy-model.md](strategies/strategy-model.md#les-paires-dans-leur-propre-collection)) : un
 `id` de paire stable et jamais réutilisé, une `version` et une date à chaque écriture, et depuis 5c2 la provenance de la
@@ -397,6 +398,43 @@ stratégie (`strategyId` et `version` de la bibliothèque).
 - le rapport de backtest porte déjà `entryKind` (signal, latent) et `reason` (signal, stop-loss, take-profit) ;
 - dans le builder, un nom facultatif par branche (« Breakout ») ; sans nom, afficher la condition. `LogicalGroup` n'a pas
   de champ pour ça aujourd'hui.
+
+**3a, codée le 2026-12-10** (types partagés 0.50.0) : chaque position du rapport dit pourquoi elle est entrée et sortie.
+
+- Le moteur trace une règle (`traceRule`, `RuleTrace`) : toutes les branches, trois verdicts, les valeurs comparées. Le
+  détail : `nest-trading-bot/docs/trading/strategy-engine.md`, « La trace d'une règle ».
+- Une entrée : la branche vraie du `OR` de tête (**tranché le 2026-12-10** : seul celui-là fait des branches ; une tête
+  `AND` n'en a qu'une, la règle), ou le latent rempli. Une sortie : la règle de sortie, la règle d'entrée qui a cessé
+  d'être vraie et les conditions qui ont cessé de l'être, un retournement, ou quelle protection, avec la bougie de la
+  décision (`decidedAt`). Le rapport refuse une cause qui ne concorde pas avec `entryKind` ou `reason`, et une décision
+  postérieure à sa sortie.
+- **Le rapport ne porte pas la trace** (l'arbre et ses valeurs), par décision du 2026-12-10 : en backtest tout se
+  recalcule, et l'écran n'en montrait que la branche. L'arbre d'un trade se redemandera au bot en 3b. En réel, c'est
+  l'inverse : il s'enregistrera au moment de la décision (étape 4).
+- L'app l'écrit sur la ligne du trade (`positionHow`) : `Branch 2 · reversal`, `Limit entry #1 · stop-loss #2`,
+  `exit rule, held`. Le cas courant ne se dit toujours pas : **rien ne change à l'écran pour Basic HMA 9X21**, tête `AND`
+  et sorties par sa règle — mesuré sur 5 000 bougies BTC 4 h, 652 sorties par la règle de sortie, aucun retournement,
+  le croisement qui sort du long étant celui qui entre dans le short.
+- Éprouvée par 25 mutations dans les trois dépôts : chacune fait tomber au moins un test.
+
+**Ce que les causes pèsent**, mesuré le 2026-12-10 sur les bougies en cache du harnais (aucun appel) : environ
+100 octets par position, quelle que soit la taille de la règle. Le rapport de 1 000 bougies BTC 4 h passe de 176 à
+188 Kio avec Basic HMA 9X21 (+7 %) et de 149 à 155 Kio avec un `OR` de quatre branches (+4 %) ; compressé en gzip, de
+42 à 43 Kio et de 38 à 38,4 Kio. Avec la trace complète, c'était +45 % et +95 %.
+
+**La ligne à 360 px**, vérifiée le 2026-12-10 sur le bot local, avant l'allègement, qui ne change pas le texte
+affiché, avec `xyz:BRENTOIL` en 1 h et la stratégie « xyz:BRENTOIL rules » : la réponse de `/analysis` porte les causes (13 trades, tête `AND`, toutes les sorties par la
+règle de sortie), et aucune ligne n'est écrite, comme prévu. Pour voir les cas longs, les causes de trois trades ont été
+remplacées en mémoire dans la modale ouverte, sans rien écrire dans la bibliothèque. La colonne fait 115 px :
+`Branch 2 · reversal` tient sur une ligne, `Branches 1 + 3 · entry ended, held` sur deux, et
+`Limit entry #2, 50% size · take-profit #2 50%, exit rule 50%` sur quatre, comme son équivalent d'avant 3a. Rien
+n'est coupé, et la page ne déborde pas de ses 360 px. Contraste inchangé : 5,24:1 en clair, 7,75:1 en sombre.
+
+⚠️ **Non vérifié** : la ligne sur le téléphone, et si le nginx de Dokku compresse les réponses du bot, qui ne le
+fait pas lui-même.
+
+Restent **3b** (en touchant un trade, l'arbre avec ✓/✗/? et les valeurs ; un bilan par branche, calculé par le bot) et
+**3c** (un nom facultatif sur un groupe, dans le builder).
 
 ### Étape 4 — Enregistrer les décisions réelles
 

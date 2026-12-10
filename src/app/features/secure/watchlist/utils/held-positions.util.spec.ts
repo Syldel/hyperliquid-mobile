@@ -16,6 +16,7 @@ const leg = (time: number, fraction = 1): BacktestExitLeg => ({
   price: 100,
   fraction,
   reason: 'stop-loss',
+  cause: { kind: 'protection', index: 0 },
   role: 'taker',
   decidedByConvention: false,
 });
@@ -25,6 +26,7 @@ const trade = (entryTime: number, exits: BacktestExitLeg[]): BacktestTrade => ({
   entryTime,
   entryPrice: 100,
   entryKind: 'latent',
+  entryCause: { kind: 'latent', index: 0 },
   entryRole: 'maker',
   size: 0.5,
   exits,
@@ -40,6 +42,8 @@ const open = (entryTime: number, exits: BacktestExitLeg[] = []): BacktestOpenPos
   entryTime,
   entryPrice: 100,
   entryKind: 'signal',
+  // Ce module ne lit pas pourquoi une position est entrée ou sortie.
+  entryCause: { kind: 'signal', branches: null },
   size: 1,
   exits,
   remaining: 1 - exits.reduce((sum, l) => sum + l.fraction, 0),

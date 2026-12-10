@@ -1,9 +1,9 @@
 import type {
   BacktestCurrentDrawdown,
   BacktestDrawdown,
-  BacktestEntryKind,
+  BacktestEntryCause,
+  BacktestExitCauseKind,
   BacktestExitLeg,
-  BacktestExitReason,
   BacktestFees,
   BacktestReport,
   BacktestStats,
@@ -412,37 +412,73 @@ export function blockOrderKinds(
   };
 }
 
-const ENTRY_LABELS: Record<BacktestEntryKind, string> = {
-  signal: 'Signal entry',
-  latent: 'Limit entry',
+/** Les sorties sur signal, par leur cause (types partagés 0.50.0). */
+const SIGNAL_EXIT_LABELS: Record<Exclude<BacktestExitCauseKind, 'protection'>, string> = {
+  'exit-rule': 'exit rule',
+  'entry-no-longer-true': 'entry ended',
+  reversal: 'reversal',
 };
 
-const EXIT_LABELS: Record<BacktestExitReason, string> = {
-  signal: 'signal exit',
-  'stop-loss': 'stop-loss',
-  'take-profit': 'take-profit',
-};
+/** `[1]` → `Branch 2`, `[0, 2]` → `Branches 1 + 3` : la place dans le OR de tête, comptée depuis 1. */
+function branchesLabel(branches: readonly number[]): string {
+  // Une entrée sur une tête OR a toujours une branche vraie ; une liste vide trahirait une cause
+  // incohérente, et se dit au lieu d'afficher « Branch » seul.
+  if (branches.length === 0) return 'Signal entry, no branch true';
+  const numbers = branches.map((index) => index + 1);
+  return numbers.length === 1 ? `Branch ${numbers[0]}` : `Branches ${numbers.join(' + ')}`;
+}
+
+function entryLabel(cause: BacktestEntryCause): string {
+  if (cause.kind === 'latent') return `Limit entry #${cause.index + 1}`;
+  return cause.branches === null ? 'Signal entry' : branchesLabel(cause.branches);
+}
 
 /**
- * Comment une position est entrée et sortie, en une ligne : `Signal entry · stop-loss`,
- * `Limit entry, 50% size · take-profit 50%, signal exit 50%`.
+ * Une sortie par sa cause : `exit rule`, `reversal`, `stop-loss #2`… Le numéro d'une protection est
+ * sa place dans la liste de son côté, comme les journaux du bot (`LONG SL #1`).
  *
- * Le rapport porte ces faits depuis les types partagés 0.38.0, et la liste des trades ne
- * montrait que des dates et des prix : un trade refermé par son stop et un trade refermé
- * par son signal s'y lisaient pareil. Les parts d'une sortie ne sont écrites que lorsqu'il
- * y en a plusieurs — une sortie unique prend toujours tout.
+ * `held` quand la décision précède la sortie : `exitBehavior` a retenu une sortie décidée plus tôt (la
+ * même chose que la note « held past an exit signal by the exit behaviour »).
+ */
+function exitLabel(leg: BacktestExitLeg): string {
+  const { cause } = leg;
+  if (cause.kind === 'protection') return `${leg.reason} #${cause.index + 1}`;
+  const label = SIGNAL_EXIT_LABELS[cause.kind];
+  return cause.decidedAt < leg.time ? `${label}, held` : label;
+}
+
+/** Une sortie sur le signal de son côté, faite à la bougie qui l'a décidée : le cas courant. */
+function isPlainExit(leg: BacktestExitLeg): boolean {
+  return (
+    (leg.cause.kind === 'exit-rule' || leg.cause.kind === 'entry-no-longer-true') &&
+    leg.cause.decidedAt >= leg.time &&
+    !leg.decidedByConvention
+  );
+}
+
+/**
+ * Comment une position est entrée et sortie, en une ligne : `Branch 2 · reversal`,
+ * `Limit entry #1, 50% size · take-profit #1 50%, exit rule 50%`.
+ *
+ * Le rapport porte le genre de l'entrée et des sorties depuis les types partagés 0.38.0, et leur
+ * **cause** depuis 0.50.0 (étape 3a de l'historique des trades) : quelle branche du OR de tête a fait
+ * entrer, si la sortie vient de la règle de sortie, de la règle d'entrée qui a cessé d'être vraie,
+ * d'un retournement ou de quelle protection. Les parts d'une sortie ne sont écrites que lorsqu'il y
+ * en a plusieurs — une sortie unique prend toujours tout.
  *
  * `by convention` quand la simulation a tranché sans savoir : une bougie qui touchait le
  * stop et la cible, ou traversait deux latents (voir `backtestLimits`).
  *
- * `null` pour le cas courant — entrée sur signal, taille entière, sortie sur signal ou pas
- * encore de sortie, rien de tranché par convention. Mesuré à 360 px le 2026-11-26 : la colonne
- * du trade fait 112 px, « Signal entry · signal exit » y prenait deux lignes, **sur chaque
- * trade** d'une stratégie à signaux seuls, pour répéter la même chose. La ligne ne paraît donc
- * que lorsqu'elle distingue ce trade ; la liste dit que son absence vaut « sur signal ».
+ * `null` pour le cas courant — entrée sur signal d'une règle sans OR de tête, taille entière, sortie
+ * sur le signal de son côté à la bougie qui l'a décidée, ou pas encore de sortie, rien de tranché par
+ * convention. Mesuré à 360 px le 2026-11-26 : la colonne du trade fait 112 px, « Signal entry ·
+ * signal exit » y prenait deux lignes, **sur chaque trade** d'une stratégie à signaux seuls, pour
+ * répéter la même chose. La ligne ne paraît donc que lorsqu'elle distingue ce trade : une branche, un
+ * retournement, une sortie retenue se distinguent ; « exit rule » contre « entry ended », non — une
+ * stratégie a ou n'a pas de règle de sortie, et tous ses trades sortent de la même façon.
  */
 export function positionHow(position: {
-  entryKind: BacktestEntryKind;
+  entryCause: BacktestEntryCause;
   size: number;
   exits: readonly BacktestExitLeg[];
   decidedByConvention?: boolean;
@@ -451,24 +487,23 @@ export function positionHow(position: {
     position.decidedByConvention ?? position.exits.some((leg) => leg.decidedByConvention);
 
   const plain =
-    position.entryKind === 'signal' &&
+    position.entryCause.kind === 'signal' &&
+    position.entryCause.branches === null &&
     position.size >= 1 &&
-    position.exits.every((leg) => leg.reason === 'signal') &&
+    position.exits.every(isPlainExit) &&
     position.exits.length <= 1 &&
     !decided;
   if (plain) return null;
 
   const entry =
     position.size < 1
-      ? `${ENTRY_LABELS[position.entryKind]}, ${shareOf(position.size)} size`
-      : ENTRY_LABELS[position.entryKind];
+      ? `${entryLabel(position.entryCause)}, ${shareOf(position.size)} size`
+      : entryLabel(position.entryCause);
 
   const legs =
     position.exits.length === 1
-      ? EXIT_LABELS[position.exits[0]!.reason]
-      : position.exits
-          .map((leg) => `${EXIT_LABELS[leg.reason]} ${shareOf(leg.fraction)}`)
-          .join(', ');
+      ? exitLabel(position.exits[0]!)
+      : position.exits.map((leg) => `${exitLabel(leg)} ${shareOf(leg.fraction)}`).join(', ');
 
   return [entry, ...(legs ? [legs] : []), ...(decided ? ['by convention'] : [])].join(' · ');
 }

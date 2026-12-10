@@ -1,4 +1,6 @@
 import type {
+  BacktestEntryCause,
+  BacktestExitCause,
   BacktestExitLeg,
   BacktestFees,
   BacktestReport,
@@ -502,72 +504,141 @@ describe('blockOrderKinds', () => {
 });
 
 describe('positionHow', () => {
+  const SIGNAL: BacktestEntryCause = { kind: 'signal', branches: null };
+  const latent = (index: number): BacktestEntryCause => ({ kind: 'latent', index });
+  const branches = (...indices: number[]): BacktestEntryCause => ({
+    kind: 'signal',
+    branches: indices,
+  });
+
+  /** Une sortie à l'heure `H` ; sur signal, décidée à la même bougie sauf mention contraire. */
   const leg = (
     reason: BacktestExitLeg['reason'],
     fraction = 1,
     decidedByConvention = false,
+    cause: BacktestExitCause = reason === 'signal'
+      ? { kind: 'exit-rule', decidedAt: H }
+      : { kind: 'protection', index: 0 },
   ): BacktestExitLeg => ({
     time: H,
     price: 1,
     fraction,
     reason,
+    cause,
     role: 'taker',
     decidedByConvention,
   });
 
   // La liste ne montrait que des dates et des prix : un trade refermé par son
   // stop et un autre par son signal s'y lisaient pareil.
-  it('says how a position entered and how it left', () => {
-    expect(positionHow({ entryKind: 'signal', size: 1, exits: [leg('stop-loss')] })).toBe(
-      'Signal entry · stop-loss',
+  it('says how a position entered and how it left, numbering orders as the bot logs do', () => {
+    expect(positionHow({ entryCause: SIGNAL, size: 1, exits: [leg('stop-loss')] })).toBe(
+      'Signal entry · stop-loss #1',
     );
-    expect(positionHow({ entryKind: 'latent', size: 1, exits: [leg('signal')] })).toBe(
-      'Limit entry · signal exit',
+    expect(positionHow({ entryCause: latent(1), size: 1, exits: [leg('signal')] })).toBe(
+      'Limit entry #2 · exit rule',
     );
+    expect(
+      positionHow({
+        entryCause: SIGNAL,
+        size: 1,
+        exits: [leg('take-profit', 1, false, { kind: 'protection', index: 2 })],
+      }),
+    ).toBe('Signal entry · take-profit #3');
   });
 
   /**
    * Le cas courant ne se dit pas : à 360 px, « Signal entry · signal exit » prenait deux lignes
    * sur **chaque** trade d'une stratégie à signaux seuls (mesuré le 2026-11-26).
    */
-  it('says nothing of a position entered and left on a signal, whole', () => {
-    expect(positionHow({ entryKind: 'signal', size: 1, exits: [leg('signal')] })).toBeNull();
-    expect(positionHow({ entryKind: 'signal', size: 1, exits: [] })).toBeNull();
+  it('says nothing of a position entered and left on its own signals, whole', () => {
+    expect(positionHow({ entryCause: SIGNAL, size: 1, exits: [leg('signal')] })).toBeNull();
+    expect(
+      positionHow({
+        entryCause: SIGNAL,
+        size: 1,
+        exits: [
+          leg('signal', 1, false, { kind: 'entry-no-longer-true', decidedAt: H, ceased: [] }),
+        ],
+      }),
+    ).toBeNull();
+    expect(positionHow({ entryCause: SIGNAL, size: 1, exits: [] })).toBeNull();
+  });
+
+  // Étape 3a : avec un OR de tête, la branche distingue les trades d'une même stratégie.
+  it('names the branch of a top OR that entered, counted from 1', () => {
+    expect(positionHow({ entryCause: branches(1), size: 1, exits: [leg('signal')] })).toBe(
+      'Branch 2 · exit rule',
+    );
+    expect(positionHow({ entryCause: branches(0, 2), size: 1, exits: [] })).toBe('Branches 1 + 3');
+  });
+
+  it('says so instead of naming no branch, when a top OR entered with none true', () => {
+    expect(positionHow({ entryCause: branches(), size: 1, exits: [] })).toBe(
+      'Signal entry, no branch true',
+    );
+  });
+
+  it('names a reversal, which a signal exit hid', () => {
+    expect(
+      positionHow({
+        entryCause: SIGNAL,
+        size: 1,
+        exits: [leg('signal', 1, false, { kind: 'reversal', decidedAt: H })],
+      }),
+    ).toBe('Signal entry · reversal');
+  });
+
+  // `exitBehavior` a retenu une sortie décidée plus tôt : `decidedAt` est la bougie de la décision.
+  it('says an exit was held when it was decided before the candle that carried it out', () => {
+    expect(
+      positionHow({
+        entryCause: SIGNAL,
+        size: 1,
+        exits: [
+          leg('signal', 1, false, {
+            kind: 'entry-no-longer-true',
+            decidedAt: 0,
+            ceased: ['rules.long.entry.conditions[0]'],
+          }),
+        ],
+      }),
+    ).toBe('Signal entry · entry ended, held');
   });
 
   it('still speaks for a signal trade that was only partly sized', () => {
-    expect(positionHow({ entryKind: 'signal', size: 0.5, exits: [leg('signal')] })).toBe(
-      'Signal entry, 50% size · signal exit',
+    expect(positionHow({ entryCause: SIGNAL, size: 0.5, exits: [leg('signal')] })).toBe(
+      'Signal entry, 50% size · exit rule',
     );
   });
 
   it('gives the share of each exit only when there are several', () => {
     expect(
       positionHow({
-        entryKind: 'latent',
+        entryCause: latent(0),
         size: 0.5,
         exits: [leg('take-profit', 0.5), leg('signal', 0.5)],
       }),
-    ).toBe('Limit entry, 50% size · take-profit 50%, signal exit 50%');
+    ).toBe('Limit entry #1, 50% size · take-profit #1 50%, exit rule 50%');
   });
 
   it('says nothing of an exit a still-open position has not had', () => {
-    expect(positionHow({ entryKind: 'latent', size: 1, exits: [] })).toBe('Limit entry');
+    expect(positionHow({ entryCause: latent(0), size: 1, exits: [] })).toBe('Limit entry #1');
   });
 
   it('says when the simulation decided by convention', () => {
     expect(
       positionHow({
-        entryKind: 'signal',
+        entryCause: SIGNAL,
         size: 1,
         exits: [leg('stop-loss')],
         decidedByConvention: true,
       }),
-    ).toBe('Signal entry · stop-loss · by convention');
+    ).toBe('Signal entry · stop-loss #1 · by convention');
     // Une position encore ouverte n'a que ses sorties pour le dire.
-    expect(
-      positionHow({ entryKind: 'signal', size: 1, exits: [leg('stop-loss', 0.5, true)] }),
-    ).toBe('Signal entry · stop-loss · by convention');
+    expect(positionHow({ entryCause: SIGNAL, size: 1, exits: [leg('stop-loss', 0.5, true)] })).toBe(
+      'Signal entry · stop-loss #1 · by convention',
+    );
   });
 });
 
@@ -640,6 +711,7 @@ describe('equityLines', () => {
             entryTime: H,
             entryPrice: 1,
             entryKind: 'signal',
+            entryCause: { kind: 'signal', branches: null },
             size: 1,
             exits: [],
             remaining: 1,
