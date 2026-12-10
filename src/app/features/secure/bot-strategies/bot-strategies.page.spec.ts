@@ -7,7 +7,7 @@ import { BotService } from '@services/bot.service';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
 import { PairsApiService } from '@services/pairs-api.service';
 import { UserService } from '@services/user.service';
-import type { ExternalUser, PairDocument, PairRecord } from '@syldel/trading-shared-types';
+import type { AccountProfile, PairDocument, PairRecord } from '@syldel/trading-shared-types';
 import { FakePairsApi, pairRecord } from '@shared/testing/fake-pairs-api';
 import { firstValueFrom, of, Subject, delayWhen } from 'rxjs';
 import { BotStrategiesPage, type ToggleElement } from './bot-strategies.page';
@@ -451,7 +451,7 @@ describe('BotStrategiesPage — an account whose pairs are not migrated yet', ()
                     pairs: [{ name: 'ETH', ratio: 3, interval: '15', enabled: true }],
                   },
                 },
-              } as unknown as ExternalUser),
+              } as unknown as AccountProfile),
           },
         },
         {

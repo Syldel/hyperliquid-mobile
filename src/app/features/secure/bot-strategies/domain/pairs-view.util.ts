@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   storablePairOf,
-  type ExternalUser,
+  type AccountProfile,
   type IExchange,
   type PairConflict,
   type PairDocument,
@@ -38,7 +38,7 @@ export interface ExchangeEntry {
  * que le bot la reçoit (le compte fait de même dans `/internal/users`).
  */
 export function exchangeEntriesOf(
-  user: ExternalUser | null,
+  user: AccountProfile | null,
   records: readonly PairRecord[],
 ): ExchangeEntry[] {
   const entries = new Map<string, ExchangeEntry>();
@@ -72,7 +72,7 @@ export function exchangeEntriesOf(
  * et une paire supprimée ici serait nommée « non migrée ».
  */
 export function unmigratedPairsOf(
-  user: ExternalUser | null,
+  user: AccountProfile | null,
   records: readonly PairRecord[],
 ): string[] {
   const stored = new Set(records.map((record) => `${record.exchange}/${record.name}`));

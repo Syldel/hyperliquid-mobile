@@ -7,7 +7,7 @@ import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
 import { PairsApiService } from '@services/pairs-api.service';
 import { UserService } from '@services/user.service';
 import type {
-  ExternalUser,
+  AccountProfile,
   IExchangeStrategy,
   PairRecord,
   StrategyValidationResult,
@@ -127,7 +127,7 @@ describe('BotStrategiesPage — a strategy the bot refuses', () => {
     page.onLoaded({
       user: {
         tradingSettings: { hyperliquid: { enabled: true, pairs: [] } },
-      } as unknown as ExternalUser,
+      } as unknown as AccountProfile,
       pairs: records(enabled),
     });
     TestBed.tick();

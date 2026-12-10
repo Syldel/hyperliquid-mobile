@@ -38,7 +38,7 @@ export const WITH_WALLET_TOKEN = new HttpContextToken<boolean>(() => false);
  * À passer en options d'un appel `HttpClient` qui doit être authentifié :
  *
  * ```ts
- * this.http.get<ExternalUser>(url, withWalletToken());
+ * this.http.get<AccountProfile>(url, withWalletToken());
  * ```
  */
 export function withWalletToken(): { context: HttpContext } {

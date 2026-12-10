@@ -3,7 +3,7 @@ import type { CandleInterval } from '@syldel/hl-shared-types';
 import {
   backtestabilityOf,
   isLegacyPair,
-  type ExternalUser,
+  type AccountProfile,
   type IExchangeStrategy,
 } from '@syldel/trading-shared-types';
 import { candleIntervalOf } from '@utils/hl-interval.utils';
@@ -111,7 +111,7 @@ export function botPairBacktestOf(
 
 /** La même chose, depuis le compte : ce que le chart lit quand un lien de Bot Strategies l'ouvre. */
 export function botPairBacktestFromUser(
-  user: Pick<ExternalUser, 'tradingSettings'>,
+  user: Pick<AccountProfile, 'tradingSettings'>,
   exchangeKey: string,
   pairName: string,
 ): BotPairBacktestResolution {

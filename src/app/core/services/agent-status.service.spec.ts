@@ -1,7 +1,7 @@
 import { ApplicationRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@auth/auth.service';
-import type { ExternalUser, ExternalUserAgent } from '@syldel/trading-shared-types';
+import type { AccountProfile, ExternalUserAgent } from '@syldel/trading-shared-types';
 import { Observable, of, throwError } from 'rxjs';
 import { AgentStatusService } from './agent-status.service';
 import { AppLifecycleService } from './app-lifecycle.service';
@@ -19,7 +19,7 @@ describe('AgentStatusService', () => {
   let isLoggedIn: ReturnType<typeof signal<boolean>>;
   let currentAddress: ReturnType<typeof signal<string | null>>;
   let foregroundCount: ReturnType<typeof signal<number>>;
-  let getMe: ReturnType<typeof vi.fn<() => Observable<ExternalUser>>>;
+  let getMe: ReturnType<typeof vi.fn<() => Observable<AccountProfile>>>;
 
   const agentExpiringIn = (ms: number): ExternalUserAgent => ({
     address: '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266',
@@ -27,7 +27,8 @@ describe('AgentStatusService', () => {
     validUntil: new Date(Date.now() + ms).toISOString(),
     keyUpdatedAt: '2026-11-05T11:05:00.000Z',
   });
-  const userWith = (agent?: ExternalUserAgent) => ({ _id: 'u1', agent }) as unknown as ExternalUser;
+  const userWith = (agent?: ExternalUserAgent) =>
+    ({ _id: 'u1', agent }) as unknown as AccountProfile;
 
   function create(): AgentStatusService {
     TestBed.configureTestingModule({

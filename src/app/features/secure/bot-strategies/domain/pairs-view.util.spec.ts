@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import type { ExternalUser, PairRecord } from '@syldel/trading-shared-types';
+import type { AccountProfile, PairRecord } from '@syldel/trading-shared-types';
 import {
   describePairConflict,
   exchangeEntriesOf,
@@ -27,8 +27,8 @@ const record = (overrides: Partial<PairRecord> = {}): PairRecord => ({
   ...overrides,
 });
 
-const user = (tradingSettings: ExternalUser['tradingSettings']): ExternalUser =>
-  ({ tradingSettings }) as ExternalUser;
+const user = (tradingSettings: AccountProfile['tradingSettings']): AccountProfile =>
+  ({ tradingSettings }) as AccountProfile;
 
 describe('exchangeEntriesOf', () => {
   it('lists the exchanges of the account, each with its pairs from the collection', () => {

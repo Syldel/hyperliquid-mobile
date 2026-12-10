@@ -30,7 +30,7 @@ import { extractErrorMessage } from '@utils/hl-error.utils';
 import { RefreshableLayoutComponent } from '@shared/components/refreshable-layout/refreshable-layout.component';
 import { hlPerpDexOf } from '@syldel/hl-shared-types';
 import {
-  ExternalUser,
+  AccountProfile,
   IExchangeStrategy,
   isLegacyPair,
   MAX_STRATEGY_NAME_LENGTH,
@@ -124,7 +124,7 @@ import {
 
 /** Ce que l'écran charge : le compte pour ses exchanges, la collection pour ses paires et leur version. */
 export interface BotStrategiesData {
-  user: ExternalUser;
+  user: AccountProfile;
   pairs: PairRecord[];
 }
 
@@ -171,7 +171,7 @@ export class BotStrategiesPage extends MenuBasePage {
   private readonly librarySync = inject(StrategyLibrarySyncService);
 
   /** Le compte, pour ses exchanges et leur interrupteur. Ses paires assemblées ne servent qu'à `unmigratedPairs`. */
-  user = signal<ExternalUser | null>(null);
+  user = signal<AccountProfile | null>(null);
 
   /**
    * Les paires de la collection, avec leur `id` et leur version (étape 5a) : ce sont elles que l'écran montre et

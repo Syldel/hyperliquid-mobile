@@ -17,7 +17,7 @@ import { OrderFormComponent } from './order-form.component';
  * éprouvé dans `bot-pair-notice.util.spec.ts` ; ici, ce que le composant lui passe : le profil, la
  * position tenue (lue ou non), la cadence, et qu'il se tait sur une modification d'ordre.
  *
- * Les doubles ne rendent que les formes que les vrais rendent (`getMe` : un `ExternalUser` dont
+ * Les doubles ne rendent que les formes que les vrais rendent (`getMe` : un `AccountProfile` dont
  * seul `tradingSettings` est lu ; `getClearinghouseState` : `assetPositions[].position`).
  */
 describe('OrderFormComponent — what the bot will do with the order', () => {
