@@ -331,8 +331,8 @@ Dans l'app, une petite feuille ouverte depuis la ligne du levier.
 
 ## En cours : l'historique et l'explication des trades du bot
 
-Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Rien n'est
-codé.** Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
+Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **L'étape 1 est
+codée** (2026-12-10) ; rien d'autre. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
 
 1. quelle stratégie tournait, dans quelle version, de quand à quand ;
 2. pourquoi le bot est entré ou sorti — avec des `OR`, quelle branche était vraie, et avec quelles valeurs ;
@@ -345,7 +345,7 @@ seule, et on peut s'arrêter après n'importe laquelle.
 
 | étape                                  | où                                   | quand                        |
 | -------------------------------------- | ------------------------------------ | ---------------------------- |
-| 1 — relire les paires avant un passage | bot                                  | avant d'activer une paire    |
+| 1 — relire les paires avant un passage | bot                                  | **fait** le 2026-12-10       |
 | 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | avant l'argent réel          |
 | 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | quand on veut ; sans base    |
 | 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | avant l'argent réel, après 2 |
@@ -362,7 +362,9 @@ périmée ».
 - `GET /internal/users` avant chaque passage, sans aucun appel à Hyperliquid. L'avis actuel reste, pour la rapidité ;
 - si la lecture échoue : garder la dernière liste connue, pour continuer à protéger les positions, et alerter sur Slack
   sans inonder le canal ;
-- ⚠️ **à trancher** : tant que la liste n'a pas pu être relue, le bot peut-il encore ouvrir une position ?
+- **tranché le 2026-12-08** : les entrées restent permises 15 minutes après la dernière lecture réussie, puis sont
+  refusées. Les protections et les sorties suivent toujours. Pourquoi, et ce que fait Freqtrade :
+  `nest-trading-bot/src/services/entry-policy.ts`.
 
 ### Étape 2 — Le journal des paires
 
