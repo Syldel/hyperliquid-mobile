@@ -1,7 +1,11 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { AnalysisRequest, AnalysisResponse } from '@syldel/trading-shared-types';
+import {
+  AnalysisRequest,
+  AnalysisResponse,
+  TradeExplanationRequest,
+} from '@syldel/trading-shared-types';
 import { WITH_WALLET_TOKEN } from '../interceptors/auth.interceptor';
 import { ChartAnalysisService } from './chart-analysis.service';
 import { ConfigService } from './config.service';
@@ -105,5 +109,31 @@ describe('ChartAnalysisService', () => {
 
     expect(error?.status).toBe(400);
     expect(error?.error).toEqual({ message: 'Ambiguous or invalid indicator operand' });
+  });
+
+  describe('explain', () => {
+    const explainRequest: TradeExplanationRequest = {
+      ...request,
+      explain: {
+        strategyId: 's1',
+        position: {
+          side: 'LONG',
+          entryTime: 1,
+          entryPrice: 2,
+          entryCause: { kind: 'signal', branches: null },
+          exits: [],
+        },
+      },
+    };
+
+    it('posts the request unchanged to the bot explanation route', () => {
+      service.explain(explainRequest).subscribe();
+
+      const call = httpMock.expectOne('http://bot.test/analysis/explain');
+      expect(call.request.method).toBe('POST');
+      expect(call.request.body).toBe(explainRequest);
+      expect(call.request.context.get(WITH_WALLET_TOKEN)).toBe(false);
+      call.flush({});
+    });
   });
 });

@@ -1,0 +1,76 @@
+<ion-header>
+  <ion-toolbar>
+    <ion-buttons slot="start">
+      <ion-button (click)="close()">Back</ion-button>
+    </ion-buttons>
+    <ion-title>Why this trade</ion-title>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding">
+  <p class="window">
+    <span class="side" [style.background]="sideColor()">
+      {{ position().side === 'LONG' ? 'Long' : 'Short' }}
+    </span>
+    {{ position().entryTime | date: 'MMM d, HH:mm' }} →
+    @if (lastExitTime(); as exitTime) {
+      {{ exitTime | date: 'MMM d, HH:mm' }}
+    } @else {
+      still open
+    }
+    · {{ name() }}
+  </p>
+
+  @if (loading()) {
+    <p class="note">Replaying the backtest…</p>
+  } @else if (error(); as message) {
+    <!-- Le refus du bot, tel quel : il dit pourquoi, et quoi faire. -->
+    <div class="warning">
+      <p>This trade cannot be explained.</p>
+      <p>{{ message }}</p>
+    </div>
+  } @else {
+    @for (section of sections(); track $index) {
+      <h2>{{ section.title }}</h2>
+      @if (section.note) {
+        <p class="note">{{ section.note }}</p>
+      }
+      @if (section.rows) {
+        <ul class="trace">
+          @for (row of section.rows; track row.path) {
+            <li [style.padding-left.px]="row.depth * 14" [class.ceased]="row.ceased">
+              <span
+                class="verdict"
+                [class.verdict--true]="row.verdict === true"
+                [class.verdict--false]="row.verdict === false"
+                [attr.aria-label]="verdictName(row.verdict)"
+                [attr.title]="verdictName(row.verdict)"
+              >
+                {{ glyph(row.verdict) }}
+              </span>
+              <span class="trace__body">
+                <span class="trace__label">{{ row.label }}</span>
+                @if (row.values) {
+                  <span class="trace__values">{{ row.values }}</span>
+                }
+                @if (row.ceased) {
+                  <span class="trace__values trace__before">
+                    held on the candle before: {{ row.before }}
+                  </span>
+                }
+              </span>
+            </li>
+          }
+        </ul>
+      }
+    }
+    <!--
+      Le `?` n'est pas un ✗ : la donnée manquait pour trancher (historique trop court, indicateur pas
+      encore amorcé). La légende le dit une fois, sous l'arbre.
+    -->
+    <p class="note legend">
+      ✓ held · ✗ did not hold · ? not enough data to tell. Values are rounded to six significant
+      digits; a cross shows the candle before, then this one.
+    </p>
+  }
+</ion-content>

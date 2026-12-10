@@ -1,0 +1,102 @@
+h2 {
+  margin: 20px 0 6px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.window,
+.note {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--ion-color-medium);
+}
+
+.window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.warning {
+  margin: 8px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ion-color-warning-shade);
+
+  p {
+    margin: 0;
+  }
+
+  p + p {
+    margin-top: 4px;
+  }
+}
+
+// Mêmes couleurs et même forme que la pastille de côté de la modale du rapport.
+.side {
+  min-width: 44px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  color: #fff;
+}
+
+// L'arbre, une condition par ligne. Le retrait suit la profondeur (14 px par niveau, posé dans le
+// gabarit) ; les valeurs passent à la ligne sous leur condition plutôt que d'être coupées.
+.trace {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+
+  li {
+    display: flex;
+    gap: 6px;
+    padding: 3px 0;
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__label {
+    overflow-wrap: anywhere;
+  }
+
+  &__values {
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--ion-color-medium);
+    overflow-wrap: anywhere;
+  }
+}
+
+// Une condition qui a cessé d'être vraie : ce qui a fait sortir la position, à repérer d'un coup d'œil.
+.ceased .trace__label {
+  font-weight: 600;
+}
+
+.verdict {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  font-weight: 700;
+  color: var(--ion-color-medium);
+
+  &--true {
+    color: var(--ion-color-success);
+  }
+
+  &--false {
+    color: var(--ion-color-danger);
+  }
+}
+
+.legend {
+  margin-top: 16px;
+}

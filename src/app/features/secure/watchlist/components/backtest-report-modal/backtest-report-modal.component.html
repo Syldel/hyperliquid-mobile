@@ -338,11 +338,7 @@
     <h2>Still open</h2>
     <ion-list inset>
       @for (position of report().openPositions; track position.entryTime + position.side) {
-        <ion-item
-          button
-          detail="false"
-          (click)="focus({ entryTime: position.entryTime, exitTime: null })"
-        >
+        <ion-item button detail="false" (click)="explain(position)">
           <span slot="start" class="side" [style.background]="sideColor(position.side)">
             {{ sideLabel(position.side) }}
           </span>
@@ -366,6 +362,18 @@
                 : formatPercent(position.unrealizedNetPercent)
             }}
           </ion-note>
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            class="locate"
+            aria-label="Show it on the chart"
+            (click)="
+              $event.stopPropagation(); focus({ entryTime: position.entryTime, exitTime: null })
+            "
+          >
+            <ion-icon slot="icon-only" name="locate-outline" />
+          </ion-button>
         </ion-item>
       }
     </ion-list>
@@ -457,14 +465,14 @@
       positionHow) : pour une stratégie qui pose des ordres, son absence se dit.
     -->
     <p class="note">
-      Newest first. Tap one to see it on the chart.
+      Newest first. Tap one to see why it entered and left; its target shows it on the chart.
       @if (placesOrders()) {
         A trade without a note entered and left on a signal.
       }
     </p>
     <ion-list inset>
       @for (trade of tradesNewestFirst(); track trade.entryTime + trade.side) {
-        <ion-item button detail="false" (click)="focus(trade)">
+        <ion-item button detail="false" (click)="explain(trade)">
           <span slot="start" class="side" [style.background]="sideColor(trade.side)">
             {{ sideLabel(trade.side) }}
           </span>
@@ -491,7 +499,20 @@
           >
             {{ formatPercent(trade.netReturnPercent) }}
           </ion-note>
-          <ion-icon slot="end" name="locate-outline" color="medium" />
+          <!--
+            Le centrage sur le chart, à part : toute la ligne ouvre désormais l'explication. Le clic ne
+            remonte pas à la ligne, qui ouvrirait les deux.
+          -->
+          <ion-button
+            slot="end"
+            fill="clear"
+            color="medium"
+            class="locate"
+            aria-label="Show it on the chart"
+            (click)="$event.stopPropagation(); focus(trade)"
+          >
+            <ion-icon slot="icon-only" name="locate-outline" />
+          </ion-button>
         </ion-item>
       }
     </ion-list>

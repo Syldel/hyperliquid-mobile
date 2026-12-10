@@ -429,7 +429,7 @@ function branchesLabel(branches: readonly number[]): string {
   return numbers.length === 1 ? `Branch ${numbers[0]}` : `Branches ${numbers.join(' + ')}`;
 }
 
-function entryLabel(cause: BacktestEntryCause): string {
+export function entryLabel(cause: BacktestEntryCause): string {
   if (cause.kind === 'latent') return `Limit entry #${cause.index + 1}`;
   return cause.branches === null ? 'Signal entry' : branchesLabel(cause.branches);
 }
@@ -441,7 +441,7 @@ function entryLabel(cause: BacktestEntryCause): string {
  * `held` quand la décision précède la sortie : `exitBehavior` a retenu une sortie décidée plus tôt (la
  * même chose que la note « held past an exit signal by the exit behaviour »).
  */
-function exitLabel(leg: BacktestExitLeg): string {
+export function exitLabel(leg: BacktestExitLeg): string {
   const { cause } = leg;
   if (cause.kind === 'protection') return `${leg.reason} #${cause.index + 1}`;
   const label = SIGNAL_EXIT_LABELS[cause.kind];

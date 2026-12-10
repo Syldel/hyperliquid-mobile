@@ -153,6 +153,15 @@ ion-note.down {
   color: #fff;
 }
 
+// Le bouton qui recentre le chart : la cible de 44 px qu'un pouce atteint sans toucher la ligne.
+.locate {
+  --padding-start: 10px;
+  --padding-end: 10px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+}
+
 .limits {
   margin: 20px 0 0;
   padding-left: 16px;

@@ -332,7 +332,7 @@ Dans l'app, une petite feuille ouverte depuis la ligne du levier.
 ## En cours : l'historique et l'explication des trades du bot
 
 Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Les étapes 1,
-2, 3a et 3b-1 sont codées** (2026-12-10) ; rien d'autre. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
+2, 3a, 3b-1 et 3b-2 sont codées** (2026-12-10) ; rien d'autre. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
 
 1. quelle stratégie tournait, dans quelle version, de quand à quand ;
 2. pourquoi le bot est entré ou sorti — avec des `OR`, quelle branche était vraie, et avec quelles valeurs ;
@@ -343,13 +343,13 @@ Deux usages : comprendre un trade, et améliorer les stratégies.
 **Le principe** : enregistrer tôt ce que nous seuls savons ; ce qu'Hyperliquid garde peut attendre. Chaque étape est utile
 seule, et on peut s'arrêter après n'importe laquelle.
 
-| étape                                  | où                                   | quand                               |
-| -------------------------------------- | ------------------------------------ | ----------------------------------- |
-| 1 — relire les paires avant un passage | bot                                  | **fait** le 2026-12-10              |
-| 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | **codée** le 2026-12-10             |
-| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | **3a et 3b-1 codées** le 2026-12-10 |
-| 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | avant l'argent réel, après 2        |
-| 5 — les exécutions et l'écran          | `nest-mongo-user`, gateway, bot, app | plus tard                           |
+| étape                                  | où                                   | quand                             |
+| -------------------------------------- | ------------------------------------ | --------------------------------- |
+| 1 — relire les paires avant un passage | bot                                  | **fait** le 2026-12-10            |
+| 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | **codée** le 2026-12-10           |
+| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | **3a et 3b codées** le 2026-12-10 |
+| 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | avant l'argent réel, après 2      |
+| 5 — les exécutions et l'écran          | `nest-mongo-user`, gateway, bot, app | plus tard                         |
 
 ⚠️ **Les étapes 2 et 4 ne se rattrapent pas** : une paire modifiée avant l'étape 2 ne laisse que son dernier état, et une
 décision prise avant l'étape 4 n'a pas de raison enregistrée. C'est sans perte tant qu'aucune paire n'est activée.
@@ -409,7 +409,7 @@ stratégie (`strategyId` et `version` de la bibliothèque).
   décision (`decidedAt`). Le rapport refuse une cause qui ne concorde pas avec `entryKind` ou `reason`, et une décision
   postérieure à sa sortie.
 - **Le rapport ne porte pas la trace** (l'arbre et ses valeurs), par décision du 2026-12-10 : en backtest tout se
-  recalcule, et l'écran n'en montrait que la branche. L'arbre d'un trade se redemandera au bot en 3b. En réel, c'est
+  recalcule, et l'écran n'en montrait que la branche. L'arbre d'un trade se redemande au bot depuis la 3b-2. En réel, c'est
   l'inverse : il s'enregistrera au moment de la décision (étape 4).
 - L'app l'écrit sur la ligne du trade (`positionHow`) : `Branch 2 · reversal`, `Limit entry #1 · stop-loss #2`,
   `exit rule, held`. Le cas courant ne se dit toujours pas : **rien ne change à l'écran pour Basic HMA 9X21**, tête `AND`
@@ -457,8 +457,29 @@ types, n'est donc éprouvé que par leurs tests.
 ⚠️ Un bot plus ancien que l'app ne rend pas `byEntryCause` : le bandeau de version le signale, mais la modale lit le champ
 sans garde, comme les autres champs du rapport.
 
-Restent **3b-2** (en touchant un trade, l'arbre avec ✓/✗/? et les valeurs, que le bot recalcule en rejouant la même
-requête que `/analysis`) et **3c** (un nom facultatif sur un groupe, dans le builder).
+**3b-2, codée le 2026-12-10** (types partagés 0.52.0) : toucher un trade ouvre « Why this trade », par-dessus le rapport.
+
+- La ligne d'un trade ou d'une position ouverte ouvre l'explication ; son bouton cible (44 × 44 px) garde le centrage
+  sur le chart. **Décidé le 2026-12-10.**
+- Le bot rejoue la requête qui a produit le rapport, **au champ près** (`POST /analysis/explain`), retrouve la position,
+  la compare au bit près à celle que l'app a montrée, et rend les traces de la règle d'entrée et de ce qui a décidé
+  chaque sortie, à `decidedAt`. Une différence rend un 409 qui la nomme, affiché tel quel ; `fresh` est refusé. Le
+  détail : `nest-trading-bot/docs/trading/analysis-api.md`.
+- **Un défaut trouvé en route et corrigé** : la clé du cache de `/analysis` portait le début demandé, alors que le
+  préchauffage dépend de tout ce qui est posé sur le chart. Elle porte maintenant le début reculé.
+- L'app pose chaque nœud de trace sur la règle qu'elle a envoyée (`traceRows`, `explanationSections`), et refuse une
+  trace qui ne suit pas l'arbre. `rule-tree` ne se réutilise pas : il relit le brouillon du builder et porte ses
+  actions d'édition. Les valeurs sont affichées à six chiffres significatifs ; `?` dit « pas assez de données », jamais ✗.
+- Éprouvée par 24 mutations (14 dans le bot, 10 dans l'app) : chacune fait tomber au moins un test.
+- Vérifiée à 360 px le 2026-12-10 sur `xyz:BRENTOIL` 1 h, dans les deux thèmes : l'arbre, les verdicts ✓, ✗ et ?, une
+  valeur absente (« — »), le 409, et le bouton cible qui recentre sans ouvrir l'explication. Contraste de 6 à 16,8:1. La
+  requête envoyée est celle du rapport, sans `fresh`.
+
+⚠️ **Non vérifié de bout en bout dans le navigateur** : le bot local tournait sur un `dist` antérieur à la route. La
+réponse de `/analysis/explain` a été fabriquée dans la page à partir de l'arbre envoyé : la mise en page est éprouvée,
+pas les valeurs. La route elle-même l'est par les tests du bot, avec le vrai moteur. Ni le téléphone.
+
+Reste **3c** (un nom facultatif sur un groupe, dans le builder).
 
 ### Étape 4 — Enregistrer les décisions réelles
 

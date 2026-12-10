@@ -23,7 +23,14 @@ import {
   IonToolbar,
   ModalController,
 } from '@ionic/angular/standalone';
-import type { BacktestReport, BacktestStats, PositionSide } from '@syldel/trading-shared-types';
+import type {
+  AnalysisRequest,
+  BacktestReport,
+  BacktestStats,
+  ExplainedPosition,
+  IExchangeStrategy,
+  PositionSide,
+} from '@syldel/trading-shared-types';
 import { addIcons } from 'ionicons';
 import { locateOutline } from 'ionicons/icons';
 import { POSITION_COLORS } from '../../services/strategy-positions-pane.service';
@@ -46,6 +53,7 @@ import {
   underwaterWindow,
 } from '../../utils/backtest-display.util';
 import { EquityCurveComponent, type EquityCurveLine } from '../equity-curve/equity-curve.component';
+import { TradeExplanationModalComponent } from '../trade-explanation-modal/trade-explanation-modal.component';
 
 /** Ce que la modale renvoie quand un trade est touché : la page recentre son chart dessus. */
 export interface BacktestFocus {
@@ -104,9 +112,10 @@ const HOLD_LABEL = 'Buy and hold';
  * courbe, positions et liste des trades.
  *
  * N'affiche que ce que le bot a calculé (`BacktestReport`). Toucher un trade
- * referme la modale avec le rôle `focus` : la page recentre le chart principal
- * sur ce trade, là où ses bougies, ses marqueurs et sa bande de position se
- * lisent ensemble.
+ * ouvre son explication par-dessus (`TradeExplanationModalComponent`, étape
+ * 3b-2) ; son bouton cible referme la modale avec le rôle `focus` : la page
+ * recentre le chart principal sur ce trade, là où ses bougies, ses marqueurs et
+ * sa bande de position se lisent ensemble.
  */
 @Component({
   selector: 'app-backtest-report-modal',
@@ -135,6 +144,12 @@ export class BacktestReportModalComponent implements OnInit {
   readonly name = input.required<string>();
   readonly color = input.required<string>();
   readonly report = input.required<BacktestReport>();
+  /** L'id sous lequel la stratégie est partie dans la requête : le bot la retrouve par lui. */
+  readonly strategyId = input.required<string>();
+  /** Le bloc **envoyé**, sur lequel l'explication d'un trade pose ses traces. */
+  readonly strategy = input.required<IExchangeStrategy>();
+  /** La requête qui a produit ce rapport, sans `fresh` : l'explication la rejoue telle quelle. */
+  readonly request = input.required<Omit<AnalysisRequest, 'fresh'>>();
   /** Côtés sur lesquels la stratégie peut tenir une position — voir `blockSides`. */
   readonly sides = input.required<readonly PositionSide[]>();
   /**
@@ -258,6 +273,25 @@ export class BacktestReportModalComponent implements OnInit {
     if (id === 'total') return 'Total';
     if (id === 'hold') return HOLD_LABEL;
     return SIDE_LABELS[id as PositionSide];
+  }
+
+  /**
+   * L'explication d'un trade ou d'une position ouverte, par-dessus le rapport. La position part telle
+   * que le rapport l'a rendue : le bot la compare au rejeu, et refuse d'en expliquer une autre.
+   */
+  async explain(position: ExplainedPosition): Promise<void> {
+    const { side, entryTime, entryPrice, entryCause, exits } = position;
+    const modal = await this.modalCtrl.create({
+      component: TradeExplanationModalComponent,
+      componentProps: {
+        name: () => this.name(),
+        strategyId: () => this.strategyId(),
+        strategy: () => this.strategy(),
+        request: () => this.request(),
+        position: () => ({ side, entryTime, entryPrice, entryCause, exits }),
+      },
+    });
+    await modal.present();
   }
 
   close(): void {

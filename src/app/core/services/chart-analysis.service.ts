@@ -1,6 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { AnalysisRequest, AnalysisResponse } from '@syldel/trading-shared-types';
+import type {
+  AnalysisRequest,
+  AnalysisResponse,
+  TradeExplanation,
+  TradeExplanationRequest,
+} from '@syldel/trading-shared-types';
 import { Observable } from 'rxjs';
 import { ConfigService } from './config.service';
 
@@ -25,5 +30,16 @@ export class ChartAnalysisService {
   analyze(req: AnalysisRequest, options: { fresh?: boolean } = {}): Observable<AnalysisResponse> {
     const body: AnalysisRequest = options.fresh ? { ...req, fresh: true } : req;
     return this.http.post<AnalysisResponse>(`${this.config.botServiceUrl}/analysis`, body);
+  }
+
+  /**
+   * Les traces d'une position d'un backtest déjà rendu (`POST /analysis/explain`, étape 3b-2 de
+   * l'historique des trades). Le corps est la requête **telle qu'elle a produit le rapport** — jamais
+   * avec `fresh`, que le bot refuse ici : relire les bougies, ce serait rejouer sur autre chose.
+   *
+   * Une lecture, pas un ordre : rien ne s'exécute deux fois si le navigateur la renvoie.
+   */
+  explain(req: TradeExplanationRequest): Observable<TradeExplanation> {
+    return this.http.post<TradeExplanation>(`${this.config.botServiceUrl}/analysis/explain`, req);
   }
 }

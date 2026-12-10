@@ -7,8 +7,10 @@ import type {
   BacktestReport,
   BacktestStats,
   BacktestTrade,
+  IExchangeStrategy,
 } from '@syldel/trading-shared-types';
 import { EquityCurveComponent } from '../equity-curve/equity-curve.component';
+import { TradeExplanationModalComponent } from '../trade-explanation-modal/trade-explanation-modal.component';
 import { BacktestReportModalComponent } from './backtest-report-modal.component';
 
 /**
@@ -26,6 +28,13 @@ class EquityCurveStub {
 }
 
 const H = 3_600_000;
+
+const STRATEGY = {
+  name: 'EMA cross',
+  shortname: 'advanced-rules',
+  exitBehavior: 'STRATEGY_SIGNAL',
+} as IExchangeStrategy;
+const REQUEST = { symbol: 'xyz:BRENTOIL', interval: '60' } as const;
 
 function stats(overrides: Partial<BacktestStats> = {}): BacktestStats {
   return {
@@ -141,7 +150,13 @@ function report(overrides: Partial<BacktestReport> = {}): BacktestReport {
 
 describe('BacktestReportModalComponent', () => {
   let fixture: ComponentFixture<BacktestReportModalComponent>;
-  let modalCtrl: { dismissed: { data: unknown; role?: string }[] };
+  let modalCtrl: {
+    dismissed: { data: unknown; role?: string }[];
+    create: (options: {
+      component: unknown;
+      componentProps: Record<string, () => unknown>;
+    }) => Promise<unknown>;
+  };
 
   function mount(
     value: BacktestReport,
@@ -152,6 +167,9 @@ describe('BacktestReportModalComponent', () => {
     fixture.componentRef.setInput('name', 'EMA cross');
     fixture.componentRef.setInput('color', '#4dd0e1');
     fixture.componentRef.setInput('report', value);
+    fixture.componentRef.setInput('strategyId', 's1');
+    fixture.componentRef.setInput('strategy', STRATEGY);
+    fixture.componentRef.setInput('request', REQUEST);
     fixture.componentRef.setInput('sides', sides);
     fixture.componentRef.setInput('orders', orders);
     fixture.detectChanges();
@@ -168,17 +186,44 @@ describe('BacktestReportModalComponent', () => {
     modalCtrl.dismissed.length = 0;
   });
 
-  // Newest first : le trade touché est le premier de la liste, celui de 5h.
-  it('closes on a tapped trade and hands back exactly its range', () => {
+  // Newest first : le trade visé est le premier de la liste, celui de 5h.
+  it('closes on the target of a trade and hands back exactly its range', () => {
     const host = mount(report());
+    const create = vi.spyOn(modalCtrl, 'create');
 
-    const rows = host.querySelectorAll<HTMLElement>('ion-item[button]');
-    rows[0]?.click();
+    host.querySelectorAll<HTMLElement>('ion-item[button] .locate')[0]?.click();
 
     expect(modalCtrl.dismissed.at(-1)).toEqual({
       role: 'focus',
       data: { entryTime: 5 * H, exitTime: 7 * H },
     });
+    // Le clic ne remonte pas à la ligne : il n'ouvre pas aussi l'explication.
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  // La position part telle que le rapport l'a rendue : le bot la compare au rejeu.
+  it('opens the explanation of a tapped trade over the report, without closing it', async () => {
+    const host = mount(report());
+    const create = vi.spyOn(modalCtrl, 'create');
+
+    host.querySelectorAll<HTMLElement>('ion-item[button]')[0]?.click();
+    await fixture.whenStable();
+
+    expect(create).toHaveBeenCalledTimes(1);
+    const props = create.mock.calls[0]![0].componentProps;
+    const shown = report().trades[1]!;
+    expect(create.mock.calls[0]![0].component).toBe(TradeExplanationModalComponent);
+    expect(props['strategyId']!()).toBe('s1');
+    expect(props['strategy']!()).toBe(STRATEGY);
+    expect(props['request']!()).toBe(REQUEST);
+    expect(props['position']!()).toEqual({
+      side: shown.side,
+      entryTime: shown.entryTime,
+      entryPrice: shown.entryPrice,
+      entryCause: shown.entryCause,
+      exits: shown.exits,
+    });
+    expect(modalCtrl.dismissed).toEqual([]);
   });
 
   /**

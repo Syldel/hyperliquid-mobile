@@ -198,6 +198,13 @@ interface StrategyRunResult extends StrategySignalLayer {
   sides: PositionSide[];
   /** Les ordres que le bloc envoyé pose, par sorte (`blockOrderKinds`). Voir la modale du rapport. */
   orders: BlockOrderKinds;
+  /** Le bloc envoyé : l'explication d'un trade pose ses traces sur ses règles. */
+  strategy: IExchangeStrategy;
+  /**
+   * La requête qui a produit ce rapport, **sans `fresh`** : l'explication d'un trade la rejoue telle
+   * quelle (`POST /analysis/explain`), et le moindre champ changé changerait les bougies rejouées.
+   */
+  request: Omit<AnalysisRequest, 'fresh'>;
 }
 
 /** Un élément de `AnalysisRequest.strategies`. */
@@ -890,6 +897,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       this.cacheStrategyResults(
         res,
         new Map(strategies.map((sent) => [sent.id, sent.strategy] as const)),
+        request,
       );
       this.applyStrategyVisibility();
       this.cacheExpressionSeries(res);
@@ -984,6 +992,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   private cacheStrategyResults(
     res: AnalysisResponse,
     sent: ReadonlyMap<string, IExchangeStrategy>,
+    request: Omit<AnalysisRequest, 'fresh'>,
   ): void {
     const results = new Map<string, StrategyRunResult>();
     for (const result of res.strategies) {
@@ -1006,6 +1015,8 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
         report: result.report,
         sides: blockSides(block),
         orders: blockOrderKinds(block),
+        strategy: block,
+        request,
       });
     }
     this.strategyResults.set(results);
@@ -2058,6 +2069,9 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
         name: () => result.name,
         color: () => result.color,
         report: () => result.report,
+        strategyId: () => result.strategyId,
+        strategy: () => result.strategy,
+        request: () => result.request,
         sides: () => result.sides,
         orders: () => result.orders,
         formingOpenTime: () => this.formingOpenTime(),
