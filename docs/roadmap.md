@@ -522,6 +522,41 @@ l'opérateur, et la corbeille d'un groupe imbriqué reste à l'écran. Contraste
 - couvrir aussi ce qui n'est pas un signal : ordre latent, stop-loss, take-profit, trailing, signal opposé, fermeture
   manuelle, liquidation.
 
+**4a, codée le 2026-12-11** (types partagés 0.54.0) : chaque ordre au marché que le bot envoie sur un signal laisse une
+décision (`BotDecision`), rangée par `nest-mongo-user` dans `bot_decisions` (`POST /internal/bot-decisions`, scope
+`decisions:write`).
+
+- **Ce qu'elle porte** : l'action et le côté, la bougie de la décision, la cause — branches vraies, règle de sortie,
+  entrée qui a cessé, retournement, ou `coded` pour une stratégie codée —, la trace de la règle telle que le moteur l'a
+  lue, l'`id` et la `version` de la paire, l'`oid` de chaque tentative (ALO puis IOC) avec ce qu'elle a rempli, et la
+  version des types partagés du bot. Un ordre refusé ou rempli en partie s'enregistre aussi : c'est ce qui mesurera
+  les entrées manquées.
+- **Une seule dérivation des causes** pour le backtest et le réel (`signal-causes.ts`, sortie de la simulation du bloc).
+- **Rien ne peut retenir un ordre** : les raisons se lisent avant l'envoi, sur les bougies déjà en main, et une raison
+  illisible se dit (erreur, alerte) sans rien retenir ; la décision est rangée en mémoire après la réponse de
+  l'exchange, et envoyée **après** le passage, hors de la file HTTP du bot, sans que le passage suivant l'attende.
+  Un échec reste en attente et repart au passage suivant ; l'`id` que le bot tire rend le renvoi sans doublon.
+  L'attente est bornée à 1 000, au-delà la plus ancienne part, dite et alertée. À l'arrêt, un dernier envoi borné à 10 s.
+
+⚠️ Ce que 4a n'enregistre pas, et qui se lira « raison inconnue » à l'étape 5 :
+
+- une décision dont l'ordre a levé (limite de débit, ordre au sort inconnu) : la raison est connue, pas l'issue, et
+  le contrat n'a pas de case pour une issue inconnue ;
+- ce qui attend en mémoire au moment d'un plantage ou d'un arrêt brutal ;
+- une paire sans `id` (service utilisateur antérieur au 2026-12-10 : erreur et alerte) ou simulée (avertissement).
+
+**4b, remise à plus tard** : les `oid` des protections et des latents (six sites d'écriture dans
+`hl-protection.service.ts`), et les fermetures de secours du service de protection. Le type de l'ordre exécuté, lu
+chez Hyperliquid à l'étape 5, dit déjà stop-loss, take-profit ou trailing ; 4b n'y ajouterait que le lien à la règle.
+
+**Éprouvée** par cinq scénarios du faux gateway (entrée remplie, entrée refusée, retournement en deux tentatives, sortie
+sur règle de sortie, paire sans `id`), par les e2e de `nest-mongo-user` sur un vrai `mongod`, et par 30 mutations —
+8 dans les types, 18 dans le bot, 4 dans le service — qui font toutes tomber au moins un test. L'une d'elles a trouvé une
+boucle d'envoi sans fin, bornée depuis.
+
+⚠️ Non vérifié : en réel. Le contrôle est le tien, à ~20 $ : une entrée et une sortie sur une paire activée, puis
+`bot_decisions` relu dans Atlas — deux documents, leurs `oid` présents dans `userFills`.
+
 ### Étape 5 — Les exécutions et l'écran d'historique
 
 - une fois par jour, copier en base les nouvelles exécutions (et le funding) de chaque compte, par le gateway. Une copie
