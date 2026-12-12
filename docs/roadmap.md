@@ -564,8 +564,6 @@ décision (`BotDecision`), rangée par `nest-mongo-user` dans `bot_decisions` (`
 
 ⚠️ Ce que 4a n'enregistre pas, et qui se lira « raison inconnue » à l'étape 5 :
 
-- une décision dont l'ordre a levé (limite de débit, ordre au sort inconnu) : la raison est connue, pas l'issue, et
-  le contrat n'a pas de case pour une issue inconnue ;
 - ce qui attend en mémoire au moment d'un plantage ou d'un arrêt brutal ;
 - une paire sans `id` (service utilisateur antérieur au 2026-12-10 : erreur et alerte) ou simulée (avertissement).
 
@@ -578,14 +576,22 @@ sur règle de sortie, paire sans `id`), par les e2e de `nest-mongo-user` sur un 
 8 dans les types, 18 dans le bot, 4 dans le service — qui font toutes tomber au moins un test. L'une d'elles a trouvé une
 boucle d'envoi sans fin, bornée depuis.
 
-⚠️ Non vérifié : en réel. Le contrôle est le tien, à ~20 $ : une entrée et une sortie sur une paire activée, puis
-`bot_decisions` relu dans Atlas — deux documents, leurs `oid` présents dans `userFills`.
+**Un ordre au résultat inconnu s'enregistre aussi** (2026-12-12, types partagés 0.55.0) : `filledBase` et `fullyFilled`
+à `null`, jamais `0`. Le premier trade réel, `xyz:BRENTOIL` à 20 $, l'a imposé : le PC s'est mis en veille pendant que
+l'entrée attendait au carnet, l'ordre s'est exécuté, et sa raison est perdue — ce trade se lira « raison inconnue ».
+Même jour, dans le gateway : une lecture ratée n'abandonne plus un ordre posé
+(`nest-hyperliquid-gateway/docs/rate-limits.md`).
+
+⚠️ Non vérifié : une décision rangée en réel. Le contrôle est le tien, à ~20 $ : une entrée et une sortie sur une paire
+activée, puis `bot_decisions` relu dans Atlas — deux documents, leurs `oid` présents dans `userFills`.
 
 ### Étape 5 — Les exécutions et l'écran d'historique
 
 - une fois par jour, copier en base les nouvelles exécutions (et le funding) de chaque compte, par le gateway. Une copie
   manquée est rattrapée le lendemain, sans doublon ;
 - ranger les faits, pas seulement un résultat : les chiffres se recalculent, et se voient même paire active ;
+- rattacher une décision au résultat inconnu (`filledBase: null`) à ses exécutions **sans `oid`** : même marché, même
+  sens, après `sentAt`, et qu'aucune autre décision ne réclame. Un doute s'affiche, il ne se tranche pas ;
 - `position-cycle.ts`, dans le bot, reconstitue déjà le cycle d'une position depuis les exécutions.
 
 ### L'affichage visé
