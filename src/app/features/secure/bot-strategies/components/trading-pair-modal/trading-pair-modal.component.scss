@@ -53,6 +53,13 @@ ion-item {
     font-size: 0.8rem;
     color: var(--ion-color-medium);
   }
+
+  // `warning-shade` et non `warning` : le jaune plein ne se lit pas en clair (docs/theming.md).
+  &__minimum {
+    margin: 8px 0 0;
+    font-size: 0.8rem;
+    color: var(--ion-color-warning-shade);
+  }
 }
 
 /*

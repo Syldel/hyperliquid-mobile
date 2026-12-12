@@ -71,7 +71,7 @@ describe('AvailableCapitalService', () => {
     service.getAvailableCapital('BTC').subscribe((v) => (result = v));
     response.next(ok('100', '30'));
 
-    expect(result).toEqual({ status: 'ok', asset: 'USDC', amount: 70 });
+    expect(result).toEqual({ status: 'ok', asset: 'USDC', amount: 70, total: 100 });
   });
 
   describe('the cache', () => {
@@ -84,7 +84,7 @@ describe('AvailableCapitalService', () => {
       const second = firstValue(service.getAvailableCapital('BTC'));
 
       expect(getCollateralBalance).toHaveBeenCalledTimes(1);
-      expect(second).toEqual({ status: 'ok', asset: 'USDC', amount: 100 });
+      expect(second).toEqual({ status: 'ok', asset: 'USDC', amount: 100, total: 100 });
     });
 
     it('asks again once ten seconds have passed since the answer', () => {

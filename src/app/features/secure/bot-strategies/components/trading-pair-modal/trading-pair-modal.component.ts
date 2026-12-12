@@ -71,7 +71,15 @@ import {
   closeOutline,
   removeOutline,
 } from 'ionicons/icons';
-import { combineLatest, debounceTime, firstValueFrom } from 'rxjs';
+import {
+  catchError,
+  combineLatest,
+  debounceTime,
+  firstValueFrom,
+  of,
+  startWith,
+  switchMap,
+} from 'rxjs';
 import { StrategyBuilderModalComponent } from '../../../strategies/components/strategy-builder-modal/strategy-builder-modal.component';
 import { StrategyPickerModalComponent } from '../../../strategies/components/strategy-picker-modal/strategy-picker-modal.component';
 import { isLocallyExecutable } from '../../../strategies/domain/strategy-issues.util';
@@ -101,6 +109,7 @@ import {
 } from '../../../strategies/services/strategy-library.service';
 import { StrategyLibrarySyncService } from '../../../strategies/services/strategy-library-sync.service';
 import { linkableProvenance } from '../../domain/pair-provenance.util';
+import { entryMinimumWarning, ratioAmount } from '../../domain/ratio-amount.util';
 import {
   exchangeCatalogue,
   judgeableCatalogue,
@@ -655,40 +664,48 @@ export class TradingPairModalComponent implements OnInit {
   isLoadingCapital = signal(false);
 
   /**
-   * Le dex ne s'extrait plus du nom : le gateway résout le collatéral depuis le
-   * catalogue, et c'est lui qui sait de quel dex relève le marché.
+   * Suit le capital du marché choisi, **valeurs de départ comprises**.
+   *
+   * Une paire éditée est recopiée dans le formulaire avant l'abonnement, et `combineLatest` attend
+   * que chaque source ait émis : sans `startWith`, rien ne se chargeait à l'édition et la somme du
+   * ratio manquait sans un mot (relevé le 2026-12-12). `switchMap` écarte la réponse d'un marché
+   * quitté entre-temps, qui s'afficherait sinon sous le nouveau.
+   *
+   * Le dex ne s'extrait pas du nom : le gateway résout le collatéral depuis le catalogue, et c'est
+   * lui qui sait de quel dex relève le marché.
    */
-  private loadCapital(exchangeKey: string, pairName: string): void {
-    if (!pairName) {
-      this.availableCapital.set(null);
-      return;
-    }
+  private followCapital(): void {
+    const { exchangeKey, pairName } = this.form.controls;
 
-    if (exchangeKey === 'hyperliquid') {
-      this.isLoadingCapital.set(true);
-      this.availableCapitalService
-        .getAvailableCapital(pairName)
-        .pipe(takeUntilDestroyed(this.destroyRef))
-        .subscribe({
-          next: (capital) => this.availableCapital.set(capital),
-          error: () => {
-            this.availableCapital.set({ status: 'unavailable' });
-            this.isLoadingCapital.set(false);
-          },
-          complete: () => this.isLoadingCapital.set(false),
-        });
-    } else {
-      this.availableCapital.set(null);
-    }
+    combineLatest([
+      exchangeKey.valueChanges.pipe(startWith(exchangeKey.value)),
+      pairName.valueChanges.pipe(startWith(pairName.value)),
+    ])
+      .pipe(
+        debounceTime(200),
+        switchMap(([exchange, name]) => {
+          if (exchange !== 'hyperliquid' || !name) return of(null);
+
+          this.isLoadingCapital.set(true);
+          return this.availableCapitalService
+            .getAvailableCapital(name)
+            .pipe(catchError(() => of<AvailableCapital>({ status: 'unavailable' })));
+        }),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((capital) => {
+        this.availableCapital.set(capital);
+        this.isLoadingCapital.set(false);
+      });
   }
 
-  /** Le montant que le ratio représente, ou `null` quand le capital n'est pas un nombre connu. */
-  readonly ratioInUsd = computed(() => {
-    const capital = this.availableCapital();
-    const ratio = this.formValue().ratio;
-    if (capital?.status !== 'ok' || !ratio) return null;
-    return (capital.amount * ratio) / 100;
-  });
+  /** La valeur de la position que le ratio ouvrirait, ou `null` sans capital lu. */
+  readonly ratioInUsd = computed(() =>
+    ratioAmount(this.availableCapital(), this.formValue().ratio ?? 0),
+  );
+
+  /** Ce que l'écran doit dire d'un montant que l'exchange refuserait. */
+  readonly ratioWarning = computed(() => entryMinimumWarning(this.ratioInUsd()));
 
   /** Ce que l'écran doit dire quand il n'y a pas de montant à afficher. */
   readonly capitalGap = computed(() => describeCapitalGap(this.availableCapital()));
@@ -764,14 +781,7 @@ export class TradingPairModalComponent implements OnInit {
 
     this.loadMetadata();
 
-    combineLatest([
-      this.form.controls.exchangeKey.valueChanges,
-      this.form.controls.pairName.valueChanges,
-    ])
-      .pipe(debounceTime(200), takeUntilDestroyed(this.destroyRef))
-      .subscribe(([exchangeKey, pairName]) => {
-        this.loadCapital(exchangeKey, pairName);
-      });
+    this.followCapital();
   }
 
   /**

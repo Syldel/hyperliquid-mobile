@@ -13,7 +13,8 @@ import type {
   ProtectiveOrderEntry,
   StrategyMeta,
 } from '@syldel/trading-shared-types';
-import { NEVER, of, type Observable } from 'rxjs';
+import type { AvailableCapital } from '@utils/available-capital.utils';
+import { NEVER, of, Subject, type Observable } from 'rxjs';
 import {
   documentRules,
   toStrategyDocument,
@@ -124,7 +125,8 @@ describe('TradingPairModalComponent prefill', () => {
           provide: AvailableCapitalService,
           useValue: {
             // La forme réelle du service : un statut, puis un montant.
-            getAvailableCapital: () => of({ status: 'ok', asset: 'USDC', amount: 1000 }),
+            getAvailableCapital: () =>
+              of({ status: 'ok', asset: 'USDC', amount: 1000, total: 1000 }),
           },
         },
       ],
@@ -245,6 +247,140 @@ describe('TradingPairModalComponent prefill', () => {
 });
 
 /**
+ * La somme que vaut le ratio. Elle existait, mais ne s'affichait jamais à l'édition d'une paire :
+ * le chargement attendait que l'exchange **et** la paire changent (relevé le 2026-12-12).
+ */
+describe('TradingPairModalComponent — what the ratio is worth', () => {
+  let fixture: ComponentFixture<TradingPairModalComponent>;
+  let component: TradingPairModalComponent;
+  /** Les réponses en attente, par marché : le test choisit quand, et dans quel ordre. */
+  let replies: Map<string, Subject<AvailableCapital>>;
+  let asked: string[];
+
+  /** Le délai de saisie que la modale laisse passer avant de demander. */
+  const DEBOUNCE_MS = 200;
+
+  function mount(edited?: TradingPair): void {
+    fixture = TestBed.createComponent(TradingPairModalComponent);
+    component = fixture.componentInstance;
+    if (edited) {
+      fixture.componentRef.setInput('editPair', edited);
+      fixture.componentRef.setInput('editExchangeKey', 'hyperliquid');
+    }
+    fixture.detectChanges();
+    vi.advanceTimersByTime(DEBOUNCE_MS);
+    fixture.detectChanges();
+  }
+
+  /** Comme le service : une valeur, puis la fin. */
+  function reply(pairName: string, capital: AvailableCapital): void {
+    const pending = replies.get(pairName)!;
+    pending.next(capital);
+    pending.complete();
+    fixture.detectChanges();
+  }
+
+  function shown(selector: string): string | null {
+    const element = (fixture.nativeElement as HTMLElement).querySelector(selector);
+    return element?.textContent?.trim() ?? null;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    replies = new Map();
+    asked = [];
+    TestBed.configureTestingModule({
+      imports: [TradingPairModalComponent],
+      providers: [
+        ...new FakeLibrary().providers,
+        {
+          provide: BotService,
+          useValue: {
+            getExchangeFormMetadata: () => of(META),
+            indicators: signal([]),
+            transforms: signal([]),
+            validateStrategy: () => of({ valid: true, issues: [] }),
+          },
+        },
+        {
+          provide: AvailableCapitalService,
+          useValue: {
+            getAvailableCapital: (pairName: string) => {
+              asked.push(pairName);
+              const pending = new Subject<AvailableCapital>();
+              replies.set(pairName, pending);
+              return pending;
+            },
+          },
+        },
+      ],
+    });
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('shows the amount as soon as an existing pair is opened, with nothing touched', () => {
+    mount(pair({ ratio: 20 }));
+    expect(asked).toEqual(['SOL']);
+
+    reply('SOL', { status: 'ok', asset: 'USDC', amount: 300, total: 300 });
+
+    expect(shown('.ratio__usd')).toBe('≈ $60.00');
+    expect(shown('.ratio__minimum')).toBeNull();
+  });
+
+  it('follows the ratio without asking for the capital again', () => {
+    mount(pair({ ratio: 20 }));
+    reply('SOL', { status: 'ok', asset: 'USDC', amount: 300, total: 300 });
+
+    component.adjustRatio(5);
+    vi.advanceTimersByTime(DEBOUNCE_MS);
+    fixture.detectChanges();
+
+    expect(shown('.ratio__usd')).toBe('≈ $75.00');
+    expect(asked).toEqual(['SOL']);
+  });
+
+  // Le cas relevé : 10 % de 21,38 $. La paire était activée et rien ne pouvait s'ouvrir.
+  it('warns that the bot could open nothing with such an amount', () => {
+    mount(pair({ ratio: 10 }));
+    reply('SOL', { status: 'ok', asset: 'USDC', amount: 21.37864982, total: 21.37864982 });
+
+    expect(shown('.ratio__usd')).toBe('≈ $2.14');
+    expect(shown('.ratio__minimum')).toContain('would be refused');
+  });
+
+  it('says why when the capital cannot be read, instead of an amount', () => {
+    mount(pair());
+    reply('SOL', { status: 'unavailable' });
+
+    expect(shown('.ratio__usd')).toBe('Capital unavailable — the gateway could not be reached');
+    expect(shown('.ratio__minimum')).toBeNull();
+  });
+
+  it('asks nothing while a new pair has no market yet', () => {
+    mount();
+
+    expect(asked).toEqual([]);
+    expect(component.isLoadingCapital()).toBe(false);
+  });
+
+  // Les marchés n'ont pas tous le même collatéral : la réponse du premier, arrivée en dernier, ne
+  // doit pas s'afficher sous le second.
+  it('ignores the capital of a market left in the meantime', () => {
+    mount(pair({ ratio: 20 }));
+    component.form.patchValue({ pairName: 'BTC' });
+    vi.advanceTimersByTime(DEBOUNCE_MS);
+    expect(asked).toEqual(['SOL', 'BTC']);
+
+    reply('BTC', { status: 'ok', asset: 'USDC', amount: 500, total: 500 });
+    reply('SOL', { status: 'ok', asset: 'USDC', amount: 300, total: 300 });
+
+    expect(shown('.ratio__usd')).toBe('≈ $100.00');
+  });
+});
+
+/**
  * Le pendant du test « leaves the selector empty » ci-dessus : laisser le
  * champ vide était correct, mais muet. Ces invariants disent quand la modale
  * doit parler — et surtout quand elle doit se taire.
@@ -271,7 +407,8 @@ describe('TradingPairModalComponent stalled strategy notice', () => {
           provide: AvailableCapitalService,
           useValue: {
             // La forme réelle du service : un statut, puis un montant.
-            getAvailableCapital: () => of({ status: 'ok', asset: 'USDC', amount: 1000 }),
+            getAvailableCapital: () =>
+              of({ status: 'ok', asset: 'USDC', amount: 1000, total: 1000 }),
           },
         },
       ],
@@ -389,7 +526,8 @@ describe('TradingPairModalComponent exchange-scoped catalogue', () => {
           provide: AvailableCapitalService,
           useValue: {
             // La forme réelle du service : un statut, puis un montant.
-            getAvailableCapital: () => of({ status: 'ok', asset: 'USDC', amount: 1000 }),
+            getAvailableCapital: () =>
+              of({ status: 'ok', asset: 'USDC', amount: 1000, total: 1000 }),
           },
         },
       ],
@@ -650,7 +788,8 @@ describe('TradingPairModalComponent — what saving writes', () => {
         {
           provide: AvailableCapitalService,
           useValue: {
-            getAvailableCapital: () => of({ status: 'ok', asset: 'USDC', amount: 1000 }),
+            getAvailableCapital: () =>
+              of({ status: 'ok', asset: 'USDC', amount: 1000, total: 1000 }),
           },
         },
       ],

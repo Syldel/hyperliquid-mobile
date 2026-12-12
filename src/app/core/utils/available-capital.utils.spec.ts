@@ -30,6 +30,7 @@ describe('readAvailableCapital', () => {
       status: 'ok',
       asset: 'USDC',
       amount: 200,
+      total: 250.5,
     });
   });
 
@@ -38,6 +39,7 @@ describe('readAvailableCapital', () => {
       status: 'ok',
       asset: 'USDC',
       amount: 0.01079182,
+      total: 0.01079182,
     });
   });
 
@@ -48,6 +50,7 @@ describe('readAvailableCapital', () => {
       status: 'ok',
       asset: 'USDC',
       amount: 0,
+      total: 10,
     });
   });
 
@@ -58,6 +61,7 @@ describe('readAvailableCapital', () => {
       status: 'ok',
       asset: 'USDC',
       amount: 0,
+      total: 0,
     });
   });
 
@@ -118,7 +122,7 @@ describe('describeCapitalGap', () => {
   // Un montant lu n'a rien à expliquer : c'est ce qui distingue « il y a un
   // chiffre » de « il n'y en a pas, et voici pourquoi ».
   it('has nothing to say when an amount was read', () => {
-    expect(describeCapitalGap({ status: 'ok', asset: 'USDC', amount: 12 })).toBeNull();
+    expect(describeCapitalGap({ status: 'ok', asset: 'USDC', amount: 12, total: 12 })).toBeNull();
   });
 
   it('has nothing to say before anything was asked', () => {

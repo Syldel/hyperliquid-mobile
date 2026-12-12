@@ -30,8 +30,11 @@ import type { AccountAbstractionMode, CollateralBalance } from '@syldel/hl-share
  */
 
 export type AvailableCapital =
-  /** Solde lu. `amount` est le capital **disponible** : total moins ce qui est engagé. */
-  | { status: 'ok'; asset: string; amount: number }
+  /**
+   * Solde lu. `amount` est le capital **disponible** : total moins ce qui est engagé. `total`
+   * compte l'engagé : c'est la base sur laquelle le gateway applique le ratio d'une paire du bot.
+   */
+  | { status: 'ok'; asset: string; amount: number; total: number }
   /** Collatéral identifié, mais le compte ne porte aucune ligne pour lui. */
   | { status: 'no-balance-entry'; asset: string }
   /** Le catalogue ne dit pas dans quoi ce marché se règle. */
@@ -76,7 +79,7 @@ export function readAvailableCapital(balance: CollateralBalance): AvailableCapit
   // Disponible, et non total : `used` est la part déjà engagée — bloquée par des
   // ordres ouverts en spot, ou servant de marge en perp. Un disponible négatif
   // n'a pas de sens ; il se borne à zéro sans cesser d'être un solde lu.
-  return { status: 'ok', asset: balance.collateral, amount: Math.max(total - used, 0) };
+  return { status: 'ok', asset: balance.collateral, amount: Math.max(total - used, 0), total };
 }
 
 /**

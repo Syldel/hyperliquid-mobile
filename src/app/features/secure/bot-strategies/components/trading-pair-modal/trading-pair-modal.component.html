@@ -315,13 +315,13 @@
             <ion-icon slot="icon-only" name="add-outline" />
           </ion-button>
         </div>
-        @if (ratioInUsd() !== null) {
+        @if (isLoadingCapital()) {
           <ion-note class="ratio__usd">
-            @if (isLoadingCapital()) {
-              <ion-spinner name="dots" />
-            } @else {
-              ≈ {{ ratioInUsd() | currency: 'USD' : 'symbol' : '1.0-0' }}
-            }
+            <ion-spinner name="dots" />
+          </ion-note>
+        } @else if (ratioInUsd() !== null) {
+          <ion-note class="ratio__usd">
+            ≈ {{ ratioInUsd() | currency: 'USD' : 'symbol' : '1.2-2' }}
           </ion-note>
         }
         <!-- Cet écran masquait la ligne quand le capital manquait ; il dit
@@ -345,6 +345,9 @@
           <ion-label slot="end">100%</ion-label>
         </ion-range>
       </ion-item>
+      @if (!isLoadingCapital() && ratioWarning(); as warning) {
+        <p class="ratio__minimum">{{ warning }}</p>
+      }
     </ion-list>
 
     <!-- Interval -->
