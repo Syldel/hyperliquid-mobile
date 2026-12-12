@@ -582,8 +582,17 @@ l'entrée attendait au carnet, l'ordre s'est exécuté, et sa raison est perdue 
 Même jour, dans le gateway : une lecture ratée n'abandonne plus un ordre posé
 (`nest-hyperliquid-gateway/docs/rate-limits.md`).
 
-⚠️ Non vérifié : une décision rangée en réel. Le contrôle est le tien, à ~20 $ : une entrée et une sortie sur une paire
-activée, puis `bot_decisions` relu dans Atlas — deux documents, leurs `oid` présents dans `userFills`.
+**Essayée en réel le 2026-12-12** (`xyz:BRENTOIL`, 15m, ~20 $) : deux retournements et une sortie, cinq décisions envoyées et
+cinq dites rangées par le service, sans échec. Déroulé : `nest-trading-bot/docs/hyperliquid/live-check.md`, « Le test de
+l'étape 4a ». L'essai a trouvé deux défauts du gateway, corrigés le même jour :
+
+- le reste d'une sortie, sous 10 $, était refusé alors qu'Hyperliquid l'accepte : sortie finie au passage suivant, et
+  retournement manqué ;
+- un ordre annulé pouvait être relu avec une quantité remplie en retard : le bot aurait renvoyé une entrée trop grande.
+
+⚠️ Non vérifié : le contenu des documents dans Atlas (cinq attendus dans `bot_decisions`, leurs `oid` présents dans
+`userFills`), et une décision au résultat inconnu. Le balayage d'un reste sous 10 $ n'enregistre aucune décision : il se
+lira « raison inconnue » tant que 4b n'est pas faite.
 
 ### Étape 5 — Les exécutions et l'écran d'historique
 
