@@ -329,6 +329,26 @@ Ce que ça demandera :
 
 Dans l'app, une petite feuille ouverte depuis la ligne du levier.
 
+**Et un levier par paire du bot** (demande du 2026-12-12) : le réglage se ferait dans « Edit Pair »,
+borné par le levier maximal du marché choisi. Aujourd'hui, le bot ne règle aucun levier avant une
+entrée : il garde celui que le compte a sur la paire. À trancher avant de coder : le ratio donne une
+**valeur de position**, pas une marge (section suivante). Changer le levier ne changerait donc que la
+marge bloquée et le prix de liquidation, pas la somme investie, sauf à redéfinir le ratio.
+
+## À corriger : la somme que vaut le ratio, dans « Edit Pair »
+
+Relevé le 2026-12-12, sur une paire réelle (`xyz:BRENTOIL`, ratio de 10 %, 21,38 USDC sur le compte).
+Le montant existe (`ratioInUsd` dans `trading-pair-modal.component.ts`), mais :
+
+- **il ne s'affiche jamais à l'édition d'une paire**, sans rien dire. `loadCapital` n'est appelé que par un
+  `combineLatest` des `valueChanges` de l'exchange et de la paire, abonné après le pré-remplissage : il
+  attend que les deux changent. Mesuré : `availableCapital` vaut `null` à l'ouverture ; `loadCapital`
+  appelé à la main affiche bien « ≈ $2 » ;
+- **il ne part pas de la même base que l'ordre** : l'app prend le disponible (`total − used`), le gateway
+  le total (`resolveQuoteFromPercent`). Les deux divergent dès qu'une part du capital est engagée ;
+- **il ne dit pas qu'un ordre de 10 $ ou moins sera refusé** (`ORDER_MIN_VALUE`, levé par le gateway avant
+  tout envoi). Ici, 10 % valent 2,14 $ : la paire était activée et aucune entrée ne pouvait passer.
+
 ## En cours : l'historique et l'explication des trades du bot
 
 Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Les étapes 1,
