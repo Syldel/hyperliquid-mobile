@@ -335,19 +335,23 @@ entrée : il garde celui que le compte a sur la paire. À trancher avant de code
 **valeur de position**, pas une marge (section suivante). Changer le levier ne changerait donc que la
 marge bloquée et le prix de liquidation, pas la somme investie, sauf à redéfinir le ratio.
 
-## À corriger : la somme que vaut le ratio, dans « Edit Pair »
+## Fait : la somme que vaut le ratio, dans « Edit Pair » (2026-12-12)
 
-Relevé le 2026-12-12, sur une paire réelle (`xyz:BRENTOIL`, ratio de 10 %, 21,38 USDC sur le compte).
-Le montant existe (`ratioInUsd` dans `trading-pair-modal.component.ts`), mais :
+Relevé sur une paire réelle (`xyz:BRENTOIL`, ratio de 10 %, 21,38 USDC sur le compte). Le montant existait
+(`ratioInUsd` dans `trading-pair-modal.component.ts`), mais :
 
-- **il ne s'affiche jamais à l'édition d'une paire**, sans rien dire. `loadCapital` n'est appelé que par un
-  `combineLatest` des `valueChanges` de l'exchange et de la paire, abonné après le pré-remplissage : il
-  attend que les deux changent. Mesuré : `availableCapital` vaut `null` à l'ouverture ; `loadCapital`
-  appelé à la main affiche bien « ≈ $2 » ;
-- **il ne part pas de la même base que l'ordre** : l'app prend le disponible (`total − used`), le gateway
-  le total (`resolveQuoteFromPercent`). Les deux divergent dès qu'une part du capital est engagée ;
-- **il ne dit pas qu'un ordre de 10 $ ou moins sera refusé** (`ORDER_MIN_VALUE`, levé par le gateway avant
-  tout envoi). Ici, 10 % valent 2,14 $ : la paire était activée et aucune entrée ne pouvait passer.
+- **il ne s'affichait jamais à l'édition d'une paire**, sans rien dire : le chargement attendait que l'exchange
+  **et** la paire changent. Il part maintenant de leurs valeurs à l'ouverture, et la réponse d'un marché quitté
+  entre-temps est ignorée ;
+- **il ne partait pas de la même base que l'ordre** : le disponible (`total − used`) au lieu du total, que le
+  gateway applique (`resolveQuoteFromPercent`). C'est le total (`domain/ratio-amount.util.ts`) ;
+- **il ne disait pas qu'un ordre de 10 $ ou moins est refusé** (`ORDER_MIN_VALUE`, levé par le gateway avant tout
+  envoi). Ici, 10 % valaient 2,14 $ : la paire était activée et aucune entrée ne pouvait passer. Un avertissement
+  le dit, et un autre entre 10 et 11 $, où l'arrondi de la taille peut encore faire refuser l'entrée. Ni l'un ni
+  l'autre ne bloque l'enregistrement.
+
+Vérifié à l'écran sur cette paire, à 360 px et dans les deux thèmes (contraste de l'avertissement : 8,68 en sombre,
+5,43 en clair). ⚠️ Non vu en réel : un compte dont une part du capital est engagée, où total et disponible diffèrent.
 
 ## En cours : l'historique et l'explication des trades du bot
 
