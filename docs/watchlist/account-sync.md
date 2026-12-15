@@ -1,0 +1,269 @@
+# La watchlist sur le compte
+
+## Purpose
+
+La watchlist et la configuration de chaque chart ne vivent aujourd'hui que sur l'appareil
+(`watchlist_items`, Preferences, rangé par wallet). Ce document fixe comment elles rejoignent le
+compte (`nest-mongo-user`), comme la bibliothèque de stratégies avant elles.
+
+**Décidé le 2026-12-15, rien n'est codé.** Les règles de synchronisation des stratégies, dont
+celles-ci partent, sont dans
+[strategy-model.md](../strategies/strategy-model.md#la-synchronisation-telle-que-5c1-la-faite) ;
+ce document ne dit que ce qui diffère, et pourquoi.
+
+---
+
+# Ce qui part sur le compte, et ce qui n'y part pas
+
+| Rangé avec le chart                                                     | Pourquoi                                                       |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------- |
+| la paire, la date d'ajout                                               | l'identité du chart (voir plus bas)                            |
+| l'intervalle, **y compris celui choisi dans le chart**                  | décidé le 2026-12-15 ; aujourd'hui, `onIntervalChange` le perd |
+| les indicateurs : paramètres, couleurs, styles des lignes, niveaux      | la configuration elle-même                                     |
+| les stratégies attachées (par `strategyId`), les expressions (par `id`) | des références, jamais des copies, comme aujourd'hui           |
+| l'état affiché ou masqué de chacun                                      | confirmé le 2026-12-15 : c'est ce qu'on retrouve en rouvrant   |
+
+| Jamais rangé                            | Pourquoi                                                                                                 |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| la période affichée                     | TradingView ne la range pas non plus (« the visible time range is not included »)                        |
+| la paire du bot ouverte par `?botPair=` | elle vient de l'URL et se relit sur le compte à chaque ouverture                                         |
+| les positions et le rapport du backtest | le bot les recalcule ; une copie vieillirait sans rien dire, comme un catalogue embarqué                 |
+| les positions et ordres réels           | Hyperliquid fait autorité                                                                                |
+| les couleurs par défaut des indicateurs | restent sur l'appareil, par décision (voir [Les préférences](#les-préférences--trois-niveaux-plus-tard)) |
+
+Un indicateur que le bot ne connaît plus reste rangé : `mapIndicatorSeriesById` ne le trace pas,
+mais ne le retire pas. ⚠️ Que l'écran le signale n'a pas été vérifié.
+
+---
+
+# Un chart par paire : la paire est l'identité
+
+**Un seul chart par paire**, décidé le 2026-12-15 : deux charts de BTC n'apportent que de la
+confusion. La construction qui le garantit est de faire de **la paire l'identifiant du document**
+(`BTC`, `xyz:BRENTOIL`), et non un identifiant tiré au hasard.
+
+Avec un identifiant aléatoire, le PC et le téléphone qui ajoutent chacun BTC avant de s'être
+synchronisés créeraient deux documents, et la rencontre forcerait à montrer deux charts de BTC
+ou à les fusionner après coup. Avec la paire pour identité, ils écrivent **le même document** : le
+second reçoit un `409` et fusionne. Un doublon est impossible par construction.
+
+Ce que ça entraîne :
+
+- **la règle de conflit des stratégies ne s'applique pas.** Elle garde la version de l'appareil
+  sous un nouvel `id` (« (conflict …) ») ; il ne peut pas y avoir de second BTC. D'où la fusion,
+  plus bas ;
+- **retirer une paire laisse une trace** (`deletedAt`), comme une stratégie ; la rajouter écrit sur
+  cette trace et la fait revivre. Le chart repart **vierge**, comme aujourd'hui : la trace n'est
+  pas restaurée ;
+- ⚠️ **les caractères permis dans le nom** se mesurent avant d'écrire le contrat, sur les marchés
+  réels (standard et dex HIP-3) : le `:` passe dans une URL, un `/` poserait problème derrière le
+  proxy de production. La watchlist ne liste aujourd'hui que des marchés Hyperliquid
+  (`LISTABLE_EXCHANGE`) ;
+- un chart ouvert depuis une paire du bot, hors watchlist, ne range toujours rien.
+
+---
+
+# Deux étages : l'appareil toujours, le compte avec une session valide
+
+**On modifie sans être connecté ; rien ne part sans session valide** (décidé le 2026-12-15). C'est
+déjà le modèle des stratégies ; ce qui change ici, c'est le moment des envois.
+
+## L'appareil : à chaque geste
+
+Chaque modification s'écrit **localement, tout de suite**, session ou pas. Une écriture
+Preferences ne coûte rien, et c'est elle qui fait survivre à une app tuée par Android une
+modification faite hors session : sans elle, ce changement resterait en mémoire jusqu'à la
+prochaine session.
+
+À côté de son contenu, chaque chart garde :
+
+- **ce qui reste à envoyer** (rien, une écriture, une suppression) ;
+- **la version du compte sur laquelle il repose** (0 s'il n'y a jamais été rangé) ;
+- **le contenu de cette version** — ce que les stratégies ne gardent pas, et dont la fusion a
+  besoin pour savoir quel côté a changé quoi.
+
+## Le compte : à des moments clés, jamais à chaque geste
+
+Une session valide est ce que l'app sait déjà reconnaître : `AuthService.isLoggedIn` n'est vrai que
+si l'expiration du jeton est dans le futur, et le jeton est retiré quand elle passe. Sans session,
+aucun passage ne commence ; une session qui expire pendant un passage prend un `401`, le passage
+s'arrête et rien n'est perdu.
+
+Un passage part :
+
+- **quand une session arrive** : connexion, session restaurée, wallet changé ;
+- **à la sortie d'un chart** : toutes les bascules d'une visite font un seul envoi ;
+- **à l'entrée de la page Watchlist**, et au tirer-pour-rafraîchir ;
+- **sur « Sync now »**, dans la ligne d'état.
+
+Jamais à chaque geste, jamais sur un minuteur. Les stratégies, elles, gardent leur envoi après
+chaque « Save » : un enregistrement de stratégie est rare, une bascule de pastille ne l'est pas.
+
+**Pas au passage de l'app en arrière-plan**, par décision (2026-12-15). Ce serait un envoi au
+mieux — Android peut suspendre l'app avant la réponse —, et rien n'est perdu sans lui : le chart
+part au moment clé suivant. À ajouter si le besoin se fait sentir ; `AppLifecycleService` écoute
+déjà `appStateChange`.
+
+TradingView envoie ses layouts après un délai de calme réglable (« threshold delay ») ; on va plus
+loin, faute d'avoir besoin d'un affichage en direct entre deux appareils.
+
+## Ce qui se voit
+
+Aucun échec ne passe en silence, comme pour les stratégies :
+
+- une **ligne d'état** en haut de la page Watchlist : « 2 charts not on your account yet ·
+  Sign in », « Synced at 14:03 », « Sync failed: … · Retry » ;
+- une marque sur une carte non synchronisée ;
+- le **journal des passages**, qui dit en particulier ce qu'une fusion a remplacé.
+
+---
+
+# Les conflits : fusion élément par élément
+
+Décidé le 2026-12-15. Le cas réel, fréquent avec un jeton d'une heure : le téléphone reste deux
+jours sans session et l'on y modifie BTC, pendant que le PC, connecté, envoie une autre
+modification de BTC. À la connexion suivante du téléphone, le compte refuse son écriture
+(`409 STALE_VERSION`) et rend sa version.
+
+L'app **fusionne** alors trois contenus : celui de référence (la dernière version commune), celui
+d'ici et celui du compte. Les éléments sont l'intervalle, chaque indicateur (par son `id`), chaque
+stratégie attachée (par `strategyId`) et chaque expression (par son `id`). Pour un indicateur,
+**l'état affiché ou masqué est un champ à part de ses réglages** : un RSI masqué sur le téléphone
+et passé à 21 sur le PC garde les deux changements.
+
+| Ce qui a changé depuis la version de référence | Ce que garde la fusion                                                        |
+| ---------------------------------------------- | ----------------------------------------------------------------------------- |
+| d'un seul côté                                 | ce côté                                                                       |
+| des deux côtés, à l'identique                  | ce contenu                                                                    |
+| le même champ des deux côtés, différemment     | **le compte**, et le journal le dit : avant, après, « changé ailleurs »       |
+| un élément ajouté de chaque côté               | les deux (deux EMA 21 ajoutées de part et d'autre font deux indicateurs)      |
+| retiré d'un côté, modifié de l'autre           | l'élément, modifié ; annoncé                                                  |
+| retiré d'un côté, intact de l'autre            | rien : il est retiré                                                          |
+| le chart retiré d'un côté, modifié de l'autre  | le chart, modifié ; annoncé, comme une suppression de stratégie non appliquée |
+
+L'ordre des indicateurs est celui du compte ; ce qui n'existe qu'ici s'ajoute à la fin, dans
+l'ordre d'ici. La fusion est une **fonction pure**, testée sur chacune de ces lignes.
+
+Le résultat repart en écriture, à la version du compte. Un second `409` dans le même passage —
+un troisième appareil — laisse ce chart en attente jusqu'au passage suivant : jamais de boucle.
+
+**Écartées :** la copie « (conflict …) » des stratégies, impossible avec un chart par paire ; « la
+dernière écriture gagne », ce que fait TradingView avec un layout ouvert dans plusieurs onglets
+(« only the latest changes will be saved »), parce que la modification de l'autre appareil
+disparaîtrait sans un mot ; une question à chaque conflit, qui bloque le chart tant qu'on n'a pas
+répondu ; le chart entier au compte avec restauration depuis le journal, plus simple, mais qui
+perd jusqu'à restauration des changements qui n'entraient en conflit avec rien.
+
+**Les identifiants des éléments doivent être uniques entre appareils**, puisque la fusion les
+apparie. Ils ne le sont pas tout à fait : un indicateur reçoit `${name}-` et quatre caractères
+aléatoires (`indicator-picker.component.ts`), un niveau horizontal `hl_` et l'heure
+(`indicator-hline-defaults.util.ts`). Ils passent à `crypto.randomUUID`, avec le même repli que
+`generateStrategyId`.
+
+## La première jonction
+
+Un appareil qui rejoint le compte pour la première fois n'a pas de version de référence sur
+laquelle fusionner. Comme pour les stratégies, la jonction est **explicite** : un plan s'affiche,
+et rien ne part avant « Send ».
+
+- une paire présente des deux côtés avec la même configuration : rien à faire ;
+- présente des deux côtés avec des configurations différentes : **un choix par paire**, celle du
+  compte ou celle de cet appareil, le compte par défaut. Une seule fois ;
+- présente ici seulement : envoyée ; sur le compte seulement : rapportée ici.
+
+Une jonction qui n'enverrait rien se fait seule. Les `base` sont liées à l'URL du service de
+comptes, comme pour les stratégies : en changer redemande la jonction.
+
+Les stratégies sont relues **avant** les charts, dans le même passage : un chart arrivé d'un autre
+appareil ne doit pas afficher « Unavailable » pour une stratégie que l'appareil n'a simplement pas
+encore reçue. Une référence orpheline n'est jamais retirée — c'est déjà le cas.
+
+---
+
+# Le contrat et le compte
+
+**Le contrat** va dans `trading-shared-types` (`chart-layout.ts`), écrit comme celui d'un service
+distant, sur le modèle de `strategy-library.ts` :
+
+- `GET /charts`, traces comprises ; `PUT /charts/:coin` avec `expectedVersion` (0 pour une
+  création) ; `DELETE /charts/:coin?expectedVersion=n`, qui laisse une trace ;
+- **le compte contrôle l'enveloppe, pas le contenu** : la paire, l'intervalle, les dates,
+  `schemaVersion` et la taille. Un champ inconnu de l'enveloppe est refusé. La configuration
+  elle-même (`layout`) est rangée sans être lue, comme le `block` d'une stratégie : la
+  personnalisation des indicateurs évoluera sans redéployer le compte ;
+- **le type du contenu reste dans l'app**, la seule à le lire — le bot ne le lit jamais ;
+- **un build ne réécrit jamais un format plus récent que le sien.** Il migre vers le haut ce qu'il
+  connaît ; un `schemaVersion` supérieur au sien met le chart en **lecture seule**, et l'écran le
+  dit. Sans cette règle, un téléphone pas encore mis à jour réécrirait le document en perdant les
+  champs qu'il ignore — ce qui est arrivé à `forkedFrom` le 2026-12-02. Chaque changement du
+  contenu fait donc monter `schemaVersion`.
+
+Taille estimée le 2026-12-15 à environ 1,8 ko pour un chart chargé (six indicateurs dont un RSI à
+niveaux et deux bandes de Bollinger, deux stratégies, deux expressions). ⚠️ Un JSON construit à la
+main, pas une mesure sur des données réelles. Un document par chart tient donc largement sous les
+32 Kio d'un document de stratégie ; une watchlist entière en un seul document ne les tiendrait pas.
+
+**Côté compte** : une collection `chart_layouts`, un document par (`ownerId`, paire) tenu par un
+index unique, les écritures conditionnées sur la version en une seule opération Mongo, les traces
+purgées par un index TTL, et la suppression avec le compte (`removeAllOf`, appelé par
+`internal-users.controller.ts`).
+
+---
+
+# Un moteur de synchronisation pour deux collections
+
+« Le même mécanisme servira plus tard aux watchlists : il se construit une fois, pour deux
+collections » ([strategy-model.md](../strategies/strategy-model.md)). Il a été construit une fois,
+pour une seule : `library-state.util.ts`, `library-sync.util.ts`, `StrategyLibrarySyncService` et,
+côté compte, `StrategiesService` ne connaissent que des stratégies.
+
+Il est **extrait avant** que les charts ne s'y branchent, dans l'app comme dans le compte. Chaque
+collection fournit ce qui lui est propre : sa règle de conflit (copie pour les stratégies, fusion
+pour les charts), ses moments d'envoi, son contrôle de contrat, ses routes. Ce qui touche à la
+marketplace reste aux stratégies.
+
+La condition : **les specs existantes des stratégies passent sans changement**, et les mutations
+qu'elles attrapaient, elles les attrapent encore. Recopier ces règles pour les charts aurait été
+plus rapide ; deux copies de règles aussi délicates divergent.
+
+⚠️ La synchronisation des stratégies était encore en test chez l'utilisateur le 2026-12-15 :
+l'extraction touche ce qui est éprouvé.
+
+---
+
+# Les préférences : trois niveaux, plus tard
+
+Hors de ce chantier, et décidé comme tel le 2026-12-15. Une préférence se résoudra par niveaux :
+
+1. **la valeur de l'app**, quand personne n'a rien choisi ;
+2. **la valeur de l'appareil**, commune à tous les comptes qu'il connaît — c'est le cas des
+   couleurs et styles par défaut des indicateurs (`IndicatorColorService`), **et ça reste ainsi** :
+   leur passage sur le compte n'est pas prioritaire ;
+3. **la valeur du compte**, quand l'utilisateur en a fixé une — un levier par défaut, par exemple.
+
+Ce chantier n'en dépend pas : un indicateur porte sa propre copie de ses couleurs et styles, donc un
+chart arrivé d'un autre appareil s'y affiche à l'identique, quels que soient les défauts locaux. Le
+moteur de synchronisation devra simplement accepter, le jour venu, une collection d'un seul
+document par compte.
+
+---
+
+# L'ordre de réalisation
+
+| étape | quoi                                                                                                                                                                                                       | où                     |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| 1     | le chart en document versionné, identifié par sa paire ; l'intervalle rangé ; les marques de l'étage local ; identifiants uniques ; migration de `watchlist_items` ; lecture seule d'un format plus récent | app, sans réseau       |
+| 2     | le moteur de synchronisation extrait, les stratégies inchangées                                                                                                                                            | app, `nest-mongo-user` |
+| 3     | le contrat `chart-layout.ts`, puis un tag                                                                                                                                                                  | `trading-shared-types` |
+| 4     | la collection, les routes, la suppression avec le compte, les tests e2e                                                                                                                                    | `nest-mongo-user`      |
+| 5     | la synchronisation des charts : moments clés, fusion, jonction, ligne d'état, journal ; éprouvée à deux appareils (le volet et Chrome) puis sur le téléphone                                               | app                    |
+
+L'étape 1 est utile seule : elle rend le stockage local plus sûr avant tout réseau.
+
+## ⚠️ Ouvert
+
+- **Où ranger `chart_layouts`** (étape 4) : dans la base du module `strategies`, dont le nom
+  deviendrait alors inexact ; dans une base à part, avec un droit Atlas de plus ; ou en renommant
+  la base, ce qui demande une migration en production.
+- **Les caractères permis dans le nom d'une paire**, à mesurer (étape 3).
+- **Le nombre maximal de charts** par compte, traces comprises (étape 3).

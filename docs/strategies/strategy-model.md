@@ -945,6 +945,8 @@ seule l'adresse du wallet étant mémorisée, alors que `nest-mongo-user` exige 
 5. la bibliothèque locale est rangée par wallet, le serveur par compte : la correspondance est à établir.
 
 Le même mécanisme servira plus tard aux watchlists : il se construit une fois, pour deux collections.
+Décidé le 2026-12-15, avec une autre règle de conflit (un chart par paire interdit la copie) :
+[account-sync.md](../watchlist/account-sync.md).
 
 **Local d'abord, confirmé le 2026-11-27**, en connaissant son coût. Le jeton ne vit qu'une heure
 (`JWT_EXPIRES_IN=3600s` dans `nest-mongo-user`) : une bibliothèque « non synchronisée » sera l'état courant, et la

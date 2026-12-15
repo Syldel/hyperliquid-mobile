@@ -311,6 +311,15 @@ l'écriture passe par `navigator.clipboard`.
 accepte déjà les brouillons, et la validation vit là où elle se montre déjà — le builder,
 l'attachement à un chart, l'envoi au bot.
 
+## Décidé : la watchlist sur le compte (2026-12-15)
+
+La watchlist et la configuration de chaque chart (indicateurs, stratégies et expressions attachées, ce
+qui est affiché ou masqué, l'intervalle) rejoindront le compte comme la bibliothèque de stratégies : on
+modifie sans session, rien ne part sans session valide. Un chart par paire, la paire étant l'identité du
+document ; des envois à des moments clés et non à chaque geste ; les conflits réglés par une fusion
+élément par élément. **Rien n'est codé.** Les décisions, ce qui en est écarté et l'ordre de
+réalisation : [watchlist/account-sync.md](watchlist/account-sync.md).
+
 ## Plus tard : le mode de marge et le levier depuis le mobile
 
 **Non prioritaire.** Le formulaire d'ordre affiche le mode et le levier d'une paire

@@ -265,6 +265,7 @@ plus. Si un diff de fins de ligne réapparaît, vérifier `git config core.autoc
 | [docs/strategies/rule-model.md](docs/strategies/rule-model.md)         | l'arbre de règles, les chemins, les anomalies        |
 | [docs/strategies/strategy-model.md](docs/strategies/strategy-model.md) | le bloc stratégie par côté : décision à implémenter  |
 | [docs/watchlist/chart-overlays.md](docs/watchlist/chart-overlays.md)   | les couches du chart et les règles de pane           |
+| [docs/watchlist/account-sync.md](docs/watchlist/account-sync.md)       | la watchlist sur le compte : décisions, conflits     |
 | [docs/conventions.md](docs/conventions.md)                             | exigence, usages, tests, pièges d'outillage          |
 | [docs/angular.md](docs/angular.md)                                     | quelle primitive choisir, et l'état réel du dépôt    |
 | [docs/theming.md](docs/theming.md)                                     | les deux thèmes, les paliers, les contrastes mesurés |
