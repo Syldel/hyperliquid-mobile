@@ -445,7 +445,7 @@ export class StrategiesPage {
     try {
       const items = await this.watchlist.load();
       return items
-        .filter((item) => item.strategyRefs?.some((ref) => ref.strategyId === id))
+        .filter((item) => item.strategyRefs.some((ref) => ref.strategyId === id))
         .map((item) => item.coin);
     } catch {
       return null;

@@ -42,6 +42,7 @@ import {
   Time,
 } from 'lightweight-charts';
 import { WatchlistItem } from '../../models/watchlist-item.model';
+import type { WatchlistItemChanges } from '../../utils/watchlist-store.util';
 
 @Component({
   selector: 'app-watchlist-card',
@@ -54,7 +55,7 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
   // ── Inputs / Outputs ────────────────────────────────────────────────────────
   readonly item = input.required<WatchlistItem>();
   readonly removeRequested = output<string>();
-  readonly itemUpdated = output<{ coin: string } & Partial<WatchlistItem>>();
+  readonly itemUpdated = output<{ coin: string } & WatchlistItemChanges>();
   readonly clicked = output<string>();
 
   // ── View query — always in DOM, never inside @if ────────────────────────────

@@ -1,5 +1,5 @@
 import type { LogicalGroup, StrategyRules } from '@syldel/trading-shared-types';
-import type { WatchlistItem } from '../../watchlist/models/watchlist-item.model';
+import type { WatchlistItemV0 } from '../../watchlist/models/watchlist-item.model';
 import { migrateLegacyWatchlistStrategies } from './legacy-strategy-migration.util';
 
 const rules: StrategyRules = {
@@ -19,13 +19,18 @@ const rules: StrategyRules = {
   },
 };
 
-function legacyItem(coin: string, strategy: unknown): WatchlistItem {
-  return { coin, interval: '1h', addedAt: 1, activeStrategy: strategy } as unknown as WatchlistItem;
+function legacyItem(coin: string, strategy: unknown): WatchlistItemV0 {
+  return {
+    coin,
+    interval: '1h',
+    addedAt: 1,
+    activeStrategy: strategy,
+  } as unknown as WatchlistItemV0;
 }
 
 describe('migrateLegacyWatchlistStrategies', () => {
   it('reports nothing to do on already-migrated items', () => {
-    const items: WatchlistItem[] = [
+    const items: WatchlistItemV0[] = [
       {
         coin: 'BTC',
         interval: '1h',
@@ -111,7 +116,7 @@ describe('migrateLegacyWatchlistStrategies', () => {
           { id: 'i1', request: { name: 'ema', period: 9 }, visible: true, color: '#fff' },
         ],
         activeStrategy: { id: 's1', name: 'Breakout', rules },
-      } as unknown as WatchlistItem,
+      } as unknown as WatchlistItemV0,
     ];
 
     const result = migrateLegacyWatchlistStrategies(items);

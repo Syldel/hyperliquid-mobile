@@ -1,7 +1,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { StoredDataError } from '@storage/stored-data-error';
 
 /** Pourquoi une page n'a pas pu se charger, dit à l'utilisateur. Le détail technique part en console. */
 export function loadFailureReason(error: unknown): string {
+  // Écrite pour l'utilisateur : la cause est sur l'appareil, pas sur le réseau.
+  if (error instanceof StoredDataError) return error.message;
   if (!(error instanceof HttpErrorResponse) || error.status === 200) {
     return 'The answer could not be read.';
   }

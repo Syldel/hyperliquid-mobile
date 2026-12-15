@@ -33,7 +33,40 @@ export interface ExpressionRef {
   visible: boolean;
 }
 
+/**
+ * Un chart de la watchlist : sa paire et sa configuration. C'est le document que le compte rangera
+ * (`chart_layouts`, voir `docs/watchlist/account-sync.md`).
+ *
+ * **La paire est l'identité** : un seul chart par paire, et deux appareils qui ajoutent la même
+ * paire écrivent le même document au lieu d'en créer deux.
+ *
+ * `schemaVersion` est la version de **forme** du document. Un document plus récent que ce build
+ * (`isNewerThanThisBuild`) n'est ni interprété ni réécrit : le réécrire perdrait les champs que ce
+ * build ignore, ce qui est arrivé à `forkedFrom` le 2026-12-02. Tout changement de forme fait donc
+ * monter `WATCHLIST_ITEM_SCHEMA_VERSION`.
+ */
 export interface WatchlistItem {
+  coin: string;
+  interval: CandleInterval;
+  /** L'ajout à la watchlist, en millisecondes. */
+  addedAt: number;
+  /** La dernière modification faite par l'utilisateur, en millisecondes, horloge de l'appareil. */
+  updatedAt: number;
+  schemaVersion: number;
+  activeIndicators: ActiveIndicator[];
+  strategyRefs: StrategyRef[];
+  expressionRefs: ExpressionRef[];
+}
+
+/** 1 depuis le 2026-12-15 : la forme ci-dessus. Les éléments d'avant n'en portaient pas. */
+export const WATCHLIST_ITEM_SCHEMA_VERSION = 1;
+
+/**
+ * Un élément tel que l'app l'écrivait avant le 2026-12-15, dans une liste nue par wallet : ni date de
+ * modification, ni version de forme, des listes facultatives. Lu par `readWalletWatchlist`, jamais
+ * plus écrit.
+ */
+export interface WatchlistItemV0 {
   coin: string;
   interval: CandleInterval;
   addedAt: number;

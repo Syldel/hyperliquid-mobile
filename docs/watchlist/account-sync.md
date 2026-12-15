@@ -6,7 +6,9 @@ La watchlist et la configuration de chaque chart ne vivent aujourd'hui que sur l
 (`watchlist_items`, Preferences, rangé par wallet). Ce document fixe comment elles rejoignent le
 compte (`nest-mongo-user`), comme la bibliothèque de stratégies avant elles.
 
-**Décidé le 2026-12-15, rien n'est codé.** Les règles de synchronisation des stratégies, dont
+**Décidé le 2026-12-15 ; l'étape 1 est faite le même jour**
+([L'étape 1 telle qu'elle est faite](#létape-1-telle-quelle-est-faite-2026-12-15)) : rien ne
+part encore vers le compte. Les règles de synchronisation des stratégies, dont
 celles-ci partent, sont dans
 [strategy-model.md](../strategies/strategy-model.md#la-synchronisation-telle-que-5c1-la-faite) ;
 ce document ne dit que ce qui diffère, et pourquoi.
@@ -15,13 +17,13 @@ ce document ne dit que ce qui diffère, et pourquoi.
 
 # Ce qui part sur le compte, et ce qui n'y part pas
 
-| Rangé avec le chart                                                     | Pourquoi                                                       |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------- |
-| la paire, la date d'ajout                                               | l'identité du chart (voir plus bas)                            |
-| l'intervalle, **y compris celui choisi dans le chart**                  | décidé le 2026-12-15 ; aujourd'hui, `onIntervalChange` le perd |
-| les indicateurs : paramètres, couleurs, styles des lignes, niveaux      | la configuration elle-même                                     |
-| les stratégies attachées (par `strategyId`), les expressions (par `id`) | des références, jamais des copies, comme aujourd'hui           |
-| l'état affiché ou masqué de chacun                                      | confirmé le 2026-12-15 : c'est ce qu'on retrouve en rouvrant   |
+| Rangé avec le chart                                                     | Pourquoi                                                            |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| la paire, la date d'ajout                                               | l'identité du chart (voir plus bas)                                 |
+| l'intervalle, **y compris celui choisi dans le chart**                  | fait le 2026-12-15 (étape 1) ; avant, `onIntervalChange` le perdait |
+| les indicateurs : paramètres, couleurs, styles des lignes, niveaux      | la configuration elle-même                                          |
+| les stratégies attachées (par `strategyId`), les expressions (par `id`) | des références, jamais des copies, comme aujourd'hui                |
+| l'état affiché ou masqué de chacun                                      | confirmé le 2026-12-15 : c'est ce qu'on retrouve en rouvrant        |
 
 | Jamais rangé                            | Pourquoi                                                                                                 |
 | --------------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -237,7 +239,8 @@ Ce que le renommage touche, relevé le 2026-12-15 :
   Ni l'app ni le bot ne le voient : ils ne connaissent que les routes. Le `.env` local, sur le PC et
   sur le Mac, est à mettre à jour ;
 - **Atlas** : en production, `nestuser` a `readWriteAnyDatabase`, rien à faire ; en développement,
-  `mongo-user-dev` n'a de droits que sur ses bases, il lui faut `readWrite` sur `workspace-dev` ;
+  `mongo-user-dev` n'a de droits que sur ses bases : `readWrite` sur `workspace-dev` a été posé par
+  l'utilisateur le 2026-12-15 ;
 - **les données : une copie, obligatoire.** Laisser l'app tout renvoyer ne marcherait pas : chaque
   appareil repose sur des versions que la nouvelle base n'aurait pas, et chaque stratégie y
   paraîtrait absente du compte (« la retirer ici ou la renvoyer ») ; `forkedFrom` n'est écrit que
@@ -317,6 +320,66 @@ document par compte.
 L'étape 1 est utile seule : elle rend le stockage local plus sûr avant tout réseau. L'étape 4a ne
 dépend d'aucune autre ; elle est déployée seule pour que, si la production casse, on sache si c'est
 le renommage ou les charts.
+
+## L'étape 1 telle qu'elle est faite (2026-12-15)
+
+Le code : `watchlist-store.util.ts` (les règles, en fonctions pures), `WatchlistService` (le
+stockage), `WatchlistItem` (le document). Rien n'est envoyé au compte.
+
+- **Le format 2**, sous la même clé `watchlist_items`, par wallet : `format`, `entries`, `account`,
+  `journal`, `journalReadAt` — l'enveloppe de la bibliothèque de stratégies, pour que l'étape 2 lise
+  les deux sans que la forme rangée change une seconde fois. `account` vaut `null` et `journal` est
+  vide tant que rien ne se synchronise. Chaque entrée porte le document, `base` (0), `baseDocument`
+  (`null`) et `pending` (`write`).
+- **Le document** gagne `updatedAt` et `schemaVersion` (1) ; ses trois listes sont toujours
+  présentes, vides au besoin.
+- **L'ancienne liste se lit toujours**, et n'est réécrite qu'au premier geste : la conversion est
+  déterministe (`updatedAt` prend `addedAt`). Les champs qu'un élément a jamais portés ont été
+  relevés dans l'historique git du modèle : un autre champ est refusé en le nommant. Un élément qui
+  porte encore une copie de sa stratégie passe d'abord par `migrateLegacyWatchlistStrategies`, comme
+  avant. Deux charts pour la même paire sont refusés : `add` ne l'a jamais permis, depuis sa
+  première version.
+- **Les identifiants anciens des indicateurs sont gardés** ; les nouveaux sont uniques entre
+  appareils (`uniqueId`, `core/utils/unique-id.util.ts`), niveaux horizontaux compris. Garder les
+  anciens est sans risque pour la fusion : à la jonction, un chart divergent se règle par un choix,
+  jamais par une fusion, donc deux historiques indépendants ne sont jamais appariés par identifiant.
+- **L'intervalle** choisi dans le chart (intervalle ou période) s'enregistre ; celui qu'impose une
+  paire du bot ouverte par `?botPair=` ne passe pas par là, et ne s'enregistre donc pas — par
+  construction, non mesuré.
+- **Une file d'écriture**, comme pour la bibliothèque : chaque geste relit ce qui est rangé. Sans
+  elle, un changement d'intervalle suivi d'une bascule d'indicateur rétablissait l'ancien intervalle.
+- **Plus récent que ce build** :
+  - une watchlist d'un format supérieur fait échouer la page Watchlist avec sa raison (« The
+    watchlist was saved by a newer version of the app (format 3) … Update the app. »), et rien
+    n'est écrit. Cette raison s'affiche grâce à `StoredDataError` (`core/storage/`) : avant, toute
+    erreur qui n'était pas HTTP se disait « The answer could not be read. », la phrase d'une réponse
+    réseau illisible ;
+  - un chart d'une version de forme supérieure s'ouvre sans sa configuration, et le dit sous la bande
+    (« Chart layout not saved: this chart was saved by a newer version of the app … ») ; rien de ce
+    qui s'y fait n'est écrit. Modifier son intervalle depuis la liste est refusé avec la raison
+    (fixé par les specs du service ; le toast n'a pas été vu à l'écran) ;
+  - une watchlist illisible au chargement du chart le dit au même endroit, et le chart s'ouvre quand
+    même (non vu à l'écran).
+
+**Éprouvé.** 2 601 tests passent (`npm run verify`). Neuf mutations, chacune attrapée par le test
+qui nomme la règle : la file d'écriture retirée, le refus d'un chart plus récent, un champ
+`undefined` étalé, une entrée sans contenu de référence acceptée, un geste sans effet réécrit, la
+copie de stratégie non refusée, un format plus récent non nommé, la mémoire mise à jour avant
+l'écriture, la raison d'une donnée illisible. La première ne faisait d'abord rien tomber : le double
+du stockage rendait l'objet rangé au lieu d'une copie, ce que ne fait pas `StorageService`, qui relit
+du JSON. Corrigé, elle fait tomber le test des deux gestes simultanés.
+
+Dans le navigateur, sur une watchlist au format 1 rangée à la main (BTC avec une EMA, `xyz:BRENTOIL`) :
+lue sans être réécrite ; 4H puis l'EMA masquée dans la foulée, les deux rangés, la watchlist passée au
+format 2 ; BTC rouvert en 4H, EMA masquée. Un chart passé en version 2, champ inconnu compris, s'ouvre
+avec la note et sans son EMA, et son intervalle changé ne réécrit rien. À 360 px, sur
+`xyz:BRENTOIL`, la note tient entre 16 et 344 px, sans débordement : contraste 6,20:1 en clair, 6,11:1
+en sombre. La raison d'une watchlist au format 3 : 5,24:1 en clair, 7,75:1 en sombre. Le stockage du
+navigateur a été rendu tel qu'il était.
+
+⚠️ Non vu sur le téléphone. Une app installée avant cette étape, si on la réinstallait par-dessus
+une app qui a déjà écrit le format 2, ne saurait pas le lire : ce n'est pas un chemin prévu, et
+c'est la raison du refus bruyant d'un format plus récent à partir d'ici.
 
 ## ⚠️ Ouvert
 

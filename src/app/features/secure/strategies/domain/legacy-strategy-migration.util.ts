@@ -1,5 +1,5 @@
 import type { StrategyRules } from '@syldel/trading-shared-types';
-import type { StrategyRef, WatchlistItem } from '../../watchlist/models/watchlist-item.model';
+import type { StrategyRef, WatchlistItemV0 } from '../../watchlist/models/watchlist-item.model';
 import {
   emptyBlock,
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
@@ -10,7 +10,7 @@ import {
 /**
  * ============================================================================
  * 🔁 LEGACY STRATEGY MIGRATION
- * Reprise des `WatchlistItem` écrits avant la bibliothèque, quand un chart
+ * Reprise des éléments de watchlist écrits avant la bibliothèque, quand un chart
  * portait une **copie** complète de sa stratégie
  * (`activeStrategy?: AnalysisStrategyRequest | null`).
  *
@@ -42,12 +42,12 @@ interface LegacyStrategyCopy {
 }
 
 /** Forme historique, telle qu'elle dort encore dans Preferences. */
-type LegacyWatchlistItem = WatchlistItem & {
+type LegacyWatchlistItem = WatchlistItemV0 & {
   activeStrategy?: LegacyStrategyCopy | null;
 };
 
 export interface LegacyStrategyMigrationResult {
-  items: WatchlistItem[];
+  items: WatchlistItemV0[];
   /** Documents à écrire dans la bibliothèque avant de persister `items`. */
   recovered: StrategyDocument[];
   /** `false` si rien n'était à migrer — l'appelant peut alors ne rien réécrire. */
@@ -55,7 +55,7 @@ export interface LegacyStrategyMigrationResult {
 }
 
 export function migrateLegacyWatchlistStrategies(
-  items: readonly WatchlistItem[],
+  items: readonly WatchlistItemV0[],
   now: number = Date.now(),
 ): LegacyStrategyMigrationResult {
   const recovered = new Map<string, StrategyDocument>();
@@ -68,7 +68,7 @@ export function migrateLegacyWatchlistStrategies(
     changed = true;
     const { activeStrategy, ...rest } = legacy;
 
-    if (!activeStrategy?.rules) return rest as WatchlistItem;
+    if (!activeStrategy?.rules) return rest as WatchlistItemV0;
 
     if (!recovered.has(activeStrategy.id)) {
       recovered.set(activeStrategy.id, {
@@ -91,7 +91,7 @@ export function migrateLegacyWatchlistStrategies(
     return {
       ...rest,
       strategyRefs: alreadyReferenced ? rest.strategyRefs : [...(rest.strategyRefs ?? []), ref],
-    } as WatchlistItem;
+    } as WatchlistItemV0;
   });
 
   return {

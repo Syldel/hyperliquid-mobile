@@ -108,7 +108,6 @@ import {
   INTERVAL_LABELS,
   ExpressionRef,
   StrategyRef,
-  WatchlistItem,
 } from '../../models/watchlist-item.model';
 import { StrategyPositionsPaneService } from '../../services/strategy-positions-pane.service';
 import { StrategySignalsOverlayService } from '../../services/strategy-signals-overlay.service';
@@ -163,6 +162,7 @@ import {
   type BotPairBacktestResolution,
 } from '../../utils/bot-pair-backtest.util';
 import { candleSlot } from '../../utils/candle-slot.util';
+import { isNewerThanThisBuild, type WatchlistItemChanges } from '../../utils/watchlist-store.util';
 import {
   isTrailingStop,
   pinToPane,
@@ -256,7 +256,11 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   readonly overlayEl = viewChild<ElementRef<HTMLCanvasElement>>('overlayEl');
 
   // ── UI state ───────────────────────────────────────────────────────────────
-  item = signal<WatchlistItem | null>(null);
+  /**
+   * La paire affichée, dans la watchlist ou non : seule une paire de la watchlist enregistre sa
+   * configuration (`persistLayout`).
+   */
+  readonly coin = signal<string | null>(null);
   loading = signal(true);
   hasError = signal(false);
   currentPrice = signal<string>('—');
@@ -377,6 +381,17 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   readonly botPairVisible = signal(true);
   /** Pourquoi la paire demandée n'est pas backtestée, dit sous la bande — jamais tu. */
   readonly botPairRefusal = signal<string | null>(null);
+
+  /**
+   * Pourquoi la configuration de ce chart ne s'enregistre pas, dit sous la bande, ou `null`.
+   *
+   * Deux causes : la watchlist n'a pas pu être relue (une forme que ce build ne connaît pas), ou ce
+   * chart vient d'un build plus récent (`isNewerThanThisBuild`). Dans le second cas, sa configuration
+   * n'est même pas lue : l'interpréter avec un modèle plus ancien pourrait la mal afficher, et la
+   * réécrire perdrait ce que ce build ignore. On voit les bougies, on peut ajouter des indicateurs le
+   * temps de la visite, et rien n'est écrit.
+   */
+  readonly layoutNotSaved = signal<string | null>(null);
 
   /**
    * La paire, quand l'intervalle affiché n'est pas le sien : elle n'est alors **pas** envoyée. La
@@ -622,17 +637,31 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       ? (rawInterval as CandleInterval)
       : '1h';
 
-    this.item.set({ coin, interval, addedAt: Date.now() });
+    this.coin.set(coin);
     this.selectedInterval.set(interval);
 
-    await this.watchlistService.load();
+    try {
+      await this.watchlistService.load();
+    } catch (error) {
+      // Le chart s'ouvre quand même, sans configuration : les bougies ne dépendent pas d'elle.
+      console.error('[WatchlistDetail] watchlist not read', error);
+      const reason = error instanceof Error ? error.message : 'unknown error';
+      this.layoutNotSaved.set(
+        `the watchlist could not be read (${reason}). Changes to this chart are not saved.`,
+      );
+    }
     const existing = this.watchlistService.getByCoin(coin);
-    if (existing) {
-      this.item.set(existing);
+    if (existing && isNewerThanThisBuild(existing)) {
       this.selectedInterval.set(existing.interval);
-      this.activeIndicators.set(existing.activeIndicators ?? []);
-      this.strategyRefs.set(existing.strategyRefs ?? []);
-      this.expressionRefs.set(existing.expressionRefs ?? []);
+      this.layoutNotSaved.set(
+        'this chart was saved by a newer version of the app. Its indicators and strategies are not ' +
+          'shown, and changes made here are not saved. Update the app.',
+      );
+    } else if (existing) {
+      this.selectedInterval.set(existing.interval);
+      this.activeIndicators.set(existing.activeIndicators);
+      this.strategyRefs.set(existing.strategyRefs);
+      this.expressionRefs.set(existing.expressionRefs);
     }
 
     // Les références ci-dessus ne veulent rien dire tant que la bibliothèque
@@ -728,8 +757,8 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     let forceOnce = force;
 
     return async () => {
-      const item = this.item();
-      if (!item) return;
+      const coin = this.coin();
+      if (!coin) return;
 
       const now = Date.now();
       const fresh =
@@ -770,9 +799,9 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
 
       try {
         if (hasOverlayData) {
-          await this.fetchViaAnalysis(item, startTime, endTime, token, fresh);
+          await this.fetchViaAnalysis(coin, startTime, endTime, token, fresh);
         } else {
-          await this.fetchViaCandles(item, startTime, endTime, token, fresh);
+          await this.fetchViaCandles(coin, startTime, endTime, token, fresh);
         }
       } catch {
         if (token === this.loadToken) this.hasError.set(true);
@@ -785,7 +814,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   }
 
   private async fetchViaAnalysis(
-    item: WatchlistItem,
+    coin: string,
     displayStartTime: number,
     endTime: number,
     token: number,
@@ -825,7 +854,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
      */
     const chartInterval = chartIntervalFor(interval);
     if (chartInterval === null) {
-      await this.fetchViaCandles(item, displayStartTime, endTime, token, fresh);
+      await this.fetchViaCandles(coin, displayStartTime, endTime, token, fresh);
       await this.notifyOverlaysUnavailable(
         `the bot cannot analyse ${INTERVAL_LABELS[interval]} candles.`,
       );
@@ -833,7 +862,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     }
 
     const request: AnalysisRequest = {
-      symbol: item.coin,
+      symbol: coin,
       interval: chartInterval,
       // Début de la fenêtre à AFFICHER, jamais une valeur pré-paddée : le
       // serveur recule lui-même `startTime` du warm-up nécessaire
@@ -909,7 +938,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       // panne du service d'analyse se lisait comme « cet indicateur ne donne
       // rien », ce qui est le pire diagnostic possible sur un outil de trading.
       if (token !== this.loadToken) return;
-      await this.fetchViaCandles(item, displayStartTime, endTime, token, fresh);
+      await this.fetchViaCandles(coin, displayStartTime, endTime, token, fresh);
       await this.notifyOverlaysUnavailable(overlayFailureReason(error));
     }
   }
@@ -1076,7 +1105,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   }
 
   private async fetchViaCandles(
-    item: WatchlistItem,
+    coin: string,
     startTime: number,
     endTime: number,
     token: number,
@@ -1085,7 +1114,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     const { candles, readAt } = await firstValueFrom(
       this.hlCandle.getCandlesWithTime(
         {
-          coin: item.coin,
+          coin,
           interval: this.selectedInterval(),
           startTime,
           endTime,
@@ -1850,12 +1879,14 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   onPresetChange(preset: DatePreset): void {
     this.selectedPreset.set(preset);
     this.selectedInterval.set(preset.interval);
+    this.persistInterval();
     this.hlCache.updateConfig({ fillsLookbackDays: preset.days });
     this.loadData();
   }
 
   onIntervalChange(interval: CandleInterval): void {
     this.selectedInterval.set(interval);
+    this.persistInterval();
     this.hlCache.updateConfig({ fillsLookbackDays: this.selectedPreset().days });
     this.loadData();
   }
@@ -1866,7 +1897,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
 
   navigateToOpenOrders(): void {
     this.router.navigate(['/secure/open-orders'], {
-      queryParams: { coin: this.item()?.coin },
+      queryParams: { coin: this.coin() },
     });
   }
 
@@ -1892,7 +1923,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
         next[idx] = updated;
         return next;
       });
-      this.persistIndicators();
+      this.persistLayout();
       this.loadData();
     }
   }
@@ -1906,14 +1937,14 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       list.map((i) => (i.id === id ? { ...i, visible: !i.visible } : i)),
     );
     this.applyIndicatorVisibility();
-    this.persistIndicators();
+    this.persistLayout();
   }
 
   removeIndicator(id: string): void {
     this.indicatorOverlay.remove(id);
     this.indicatorSeriesCache.delete(id);
     this.activeIndicators.update((list) => list.filter((i) => i.id !== id));
-    this.persistIndicators();
+    this.persistLayout();
   }
 
   indicatorLabel(active: ActiveIndicator): string {
@@ -1940,7 +1971,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
 
   /**
    * Enregistre la configuration du chart — indicateurs, stratégies attachées,
-   * visibilités.
+   * expressions, visibilités.
    *
    * Appelée depuis une dizaine de gestes, sans être attendue : c'est voulu, un
    * basculement de visibilité ne doit pas attendre le stockage. Mais une
@@ -1948,16 +1979,34 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
    * et on rouvrirait l'app devant un chart qu'on croyait configuré. L'échec est
    * donc annoncé, une seule fois (voir `announceLayoutNotSaved`).
    */
-  private persistIndicators(): void {
-    const item = this.item();
-    if (!item || !this.watchlistService.getByCoin(item.coin)) return;
+  private persistLayout(): void {
+    this.save({
+      activeIndicators: this.activeIndicators(),
+      strategyRefs: this.strategyRefs(),
+      expressionRefs: this.expressionRefs(),
+    });
+  }
+
+  /**
+   * Enregistre l'intervalle choisi ici (décidé le 2026-12-15) : rouvrir le chart le retrouve. Jamais
+   * celui qu'impose une paire du bot ouverte par `?botPair=`, qui n'est pas un choix fait sur ce
+   * chart. La période affichée, elle, ne s'enregistre pas (`docs/watchlist/account-sync.md`).
+   */
+  private persistInterval(): void {
+    this.save({ interval: this.selectedInterval() });
+  }
+
+  /**
+   * Une paire hors de la watchlist n'enregistre rien, sans rien en dire : c'est l'usage. Un chart
+   * dont la configuration ne s'enregistre pas (`layoutNotSaved`) le dit déjà sous la bande, une fois
+   * pour toutes, au lieu d'un toast à chaque geste.
+   */
+  private save(changes: WatchlistItemChanges): void {
+    const coin = this.coin();
+    if (!coin || !this.watchlistService.getByCoin(coin) || this.layoutNotSaved()) return;
 
     void this.watchlistService
-      .update(item.coin, {
-        activeIndicators: this.activeIndicators(),
-        strategyRefs: this.strategyRefs(),
-        expressionRefs: this.expressionRefs(),
-      })
+      .update(coin, changes)
       .then(() => {
         this.announcedSaveFailure = false;
       })
@@ -2122,7 +2171,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       data.map((strategyId) => previous.get(strategyId) ?? { strategyId, visible: true }),
     );
 
-    this.persistIndicators();
+    this.persistLayout();
     this.loadData();
   }
 
@@ -2130,7 +2179,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     this.strategyRefs.update((refs) =>
       refs.map((ref) => (ref.strategyId === strategyId ? { ...ref, visible: !ref.visible } : ref)),
     );
-    this.persistIndicators();
+    this.persistLayout();
 
     // Une stratégie rendue visible alors qu'elle n'a pas de résultat en cache
     // n'a jamais été backtestée sur cette fenêtre : là seulement, il faut
@@ -2164,7 +2213,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
 
   detachStrategy(strategyId: string): void {
     this.strategyRefs.update((refs) => refs.filter((ref) => ref.strategyId !== strategyId));
-    this.persistIndicators();
+    this.persistLayout();
     this.applyStrategyVisibility();
   }
 
@@ -2186,7 +2235,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     this.expressionRefs.update((refs) =>
       refs.map((ref) => (ref.id === id ? { ...ref, visible: !ref.visible } : ref)),
     );
-    this.persistIndicators();
+    this.persistLayout();
     this.applyExpressionVisibility();
   }
 
@@ -2223,7 +2272,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     const added = data.some((id) => !previous.has(id));
 
     this.expressionRefs.set(data.map((id) => previous.get(id) ?? { id, visible: true }));
-    this.persistIndicators();
+    this.persistLayout();
 
     // Une expression nouvellement cochée n'a pas de série : elle n'a jamais été
     // demandée au bot sur cette fenêtre. Retirer, en revanche, se règle sur
@@ -2234,7 +2283,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
 
   removeExpression(id: string): void {
     this.expressionRefs.update((refs) => refs.filter((ref) => ref.id !== id));
-    this.persistIndicators();
+    this.persistLayout();
     this.applyExpressionVisibility();
   }
 

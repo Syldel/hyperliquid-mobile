@@ -1,3 +1,4 @@
+import { uniqueId } from '@utils/unique-id.util';
 import {
   HlineStyle,
   HlineZoneStyle,
@@ -13,13 +14,11 @@ export function isHlineIndicatorName(name: string): name is HlineIndicatorName {
   return name === 'rsi' || name === 'stochrsi' || name === 'chop';
 }
 
-let idSeq = 0;
-
-/** Identifiant stable pour une ligne/zone, généré une fois puis persisté avec elle.
- *  Pas de dépendance à crypto.randomUUID pour rester compatible avec tous les webviews. */
+/** Identifiant stable pour une ligne/zone, généré une fois puis persisté avec elle. Unique entre
+ *  appareils depuis le 2026-12-15 (`uniqueId`), avec un repli pour une WebView sans
+ *  `crypto.randomUUID` : avant, l'heure et un compteur repartant de zéro à chaque lancement. */
 export function generateHlineId(): string {
-  idSeq += 1;
-  return `hl_${Date.now().toString(36)}_${idSeq}`;
+  return uniqueId('hl_');
 }
 
 function line(

@@ -3,7 +3,12 @@ import { AuthService } from '@auth/auth.service';
 import { StorageService } from '@storage/storage.service';
 import { BehaviorSubject } from 'rxjs';
 import { StrategyLibraryService } from '../../strategies/services/strategy-library.service';
-import type { WatchlistItem } from '../models/watchlist-item.model';
+import type { ActiveIndicator } from '@shared/components/indicator-picker/models/indicator.model';
+import {
+  WATCHLIST_ITEM_SCHEMA_VERSION,
+  type WatchlistItemV0,
+} from '../models/watchlist-item.model';
+import type { WalletWatchlist } from '../utils/watchlist-store.util';
 import { WatchlistService } from './watchlist.service';
 
 /**
@@ -19,13 +24,19 @@ class StorageStub {
   readonly store = new Map<string, unknown>();
   failOnSet = false;
 
+  /**
+   * Une copie à chaque lecture, comme `StorageService`, qui range du JSON et le relit. Rendre
+   * l'objet rangé lui-même faisait voir à une écriture celle qui la précédait de peu : le test de
+   * deux gestes simultanés passait même sans la file d'écriture (mesuré par mutation le 2026-12-15).
+   */
   async get<T>(key: string): Promise<T | null> {
-    return (this.store.get(key) as T) ?? null;
+    const value = this.store.get(key);
+    return value === undefined ? null : (JSON.parse(JSON.stringify(value)) as T);
   }
 
   async set<T>(key: string, value: T): Promise<void> {
     if (this.failOnSet) throw new Error('storage full');
-    this.store.set(key, value);
+    this.store.set(key, JSON.parse(JSON.stringify(value)));
   }
 }
 
@@ -132,7 +143,7 @@ describe('WatchlistService', () => {
 
     await service.update('ETH', { strategyRefs: [{ strategyId: 'st_1', visible: true }] });
 
-    expect(service.getByCoin('BTC')?.strategyRefs).toBeUndefined();
+    expect(service.getByCoin('BTC')?.strategyRefs).toEqual([]);
     expect(service.getByCoin('ETH')?.strategyRefs).toEqual([{ strategyId: 'st_1', visible: true }]);
   });
 
@@ -157,7 +168,7 @@ describe('WatchlistService — names, removal and legacy charts', () => {
   let storage: StorageStub;
   let order: string[];
 
-  const item = (coin: string, extra: Partial<WatchlistItem> = {}): WatchlistItem => ({
+  const item = (coin: string, extra: Partial<WatchlistItemV0> = {}): WatchlistItemV0 => ({
     coin,
     interval: '1h',
     addedAt: 1,
@@ -232,8 +243,8 @@ describe('WatchlistService — names, removal and legacy charts', () => {
     await service.remove('BTC');
 
     expect(service.items().map((i) => i.coin)).toEqual(['ETH']);
-    const stored = storage.store.get('watchlist_items') as Record<string, WatchlistItem[]>;
-    expect(stored[WALLET_A].map((i) => i.coin)).toEqual(['ETH']);
+    const stored = storage.store.get('watchlist_items') as Record<string, WalletWatchlist>;
+    expect(stored[WALLET_A].entries.map((entry) => entry.document.coin)).toEqual(['ETH']);
   });
 
   it('changes nothing when asked to update a pair that is not there', async () => {
@@ -253,7 +264,7 @@ describe('WatchlistService — names, removal and legacy charts', () => {
         name: 'Old',
         rules: { long: { entry: { type: 'logical', operator: 'AND', conditions: [] } } },
       },
-    } as unknown as WatchlistItem;
+    } as unknown as WatchlistItemV0;
 
     // Une référence ne doit jamais pointer, même brièvement, sur une stratégie
     // absente de la bibliothèque.
@@ -274,5 +285,95 @@ describe('WatchlistService — names, removal and legacy charts', () => {
 
       expect(order).toEqual([]);
     });
+  });
+
+  describe('the list stored before 2026-12-15', () => {
+    it('reads it without rewriting it', async () => {
+      storage.store.set('watchlist_items', { [WALLET_A]: [item('BTC', { interval: '4h' })] });
+
+      const items = await service.load();
+
+      expect(items).toEqual([
+        {
+          coin: 'BTC',
+          interval: '4h',
+          addedAt: 1,
+          updatedAt: 1,
+          schemaVersion: WATCHLIST_ITEM_SCHEMA_VERSION,
+          activeIndicators: [],
+          strategyRefs: [],
+          expressionRefs: [],
+        },
+      ]);
+      expect(order).toEqual([]);
+    });
+
+    it('stores the current format at the next write, the old charts included', async () => {
+      storage.store.set('watchlist_items', { [WALLET_A]: [item('BTC')] });
+      await service.load();
+
+      await service.add('ETH');
+
+      const stored = storage.store.get('watchlist_items') as Record<string, WalletWatchlist>;
+      expect(stored[WALLET_A].format).toBe(2);
+      expect(stored[WALLET_A].entries.map((entry) => entry.document.coin)).toEqual(['BTC', 'ETH']);
+    });
+  });
+
+  // Une liste vide à l'écran se prendrait pour la vraie : la lecture doit échouer, et le stockage
+  // rester tel qu'il était.
+  it('fails to load a watchlist saved by a newer build, and leaves it untouched', async () => {
+    const newer = { format: 3, entries: [] };
+    storage.store.set('watchlist_items', { [WALLET_A]: newer });
+
+    await expect(service.load()).rejects.toThrow(/newer version/);
+    await expect(service.add('BTC')).rejects.toThrow(/newer version/);
+
+    expect(storage.store.get('watchlist_items')).toEqual({ [WALLET_A]: newer });
+    expect(order).toEqual([]);
+  });
+
+  it('refuses to change a chart saved by a newer build, and writes nothing', async () => {
+    const newerChart = {
+      coin: 'BTC',
+      interval: '1h',
+      addedAt: 1,
+      schemaVersion: WATCHLIST_ITEM_SCHEMA_VERSION + 1,
+    };
+    storage.store.set('watchlist_items', {
+      [WALLET_A]: {
+        format: 2,
+        entries: [{ document: newerChart, base: 0, baseDocument: null, pending: 'write' }],
+        account: null,
+        journal: [],
+        journalReadAt: 0,
+      },
+    });
+    await service.load();
+
+    await expect(service.update('BTC', { interval: '4h' })).rejects.toThrow(/newer version/);
+    expect(order).toEqual([]);
+  });
+
+  /**
+   * Le chart enregistre l'intervalle et les indicateurs par deux gestes qu'il n'attend pas. Partis de
+   * la même liste en mémoire, le second écrasait le premier : l'intervalle revenait à l'ancien.
+   */
+  it('keeps both of two changes made without waiting for each other', async () => {
+    const ema = {
+      id: 'ema-1',
+      request: { name: 'ema', period: 21 },
+      visible: true,
+      color: '#FF9800',
+    } as ActiveIndicator;
+    await service.add('BTC');
+
+    await Promise.all([
+      service.update('BTC', { interval: '4h' }),
+      service.update('BTC', { activeIndicators: [ema] }),
+    ]);
+
+    expect(service.getByCoin('BTC')).toMatchObject({ interval: '4h', activeIndicators: [ema] });
+    expect((await service.load())[0]).toMatchObject({ interval: '4h', activeIndicators: [ema] });
   });
 });

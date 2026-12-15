@@ -126,6 +126,10 @@
   } @if (botPairRefusal(); as reason) {
   <p class="strip-note">Bot pair not backtested: {{ reason }}</p>
   }
+  <!-- Un état, pas un événement : dit une fois ici plutôt qu'à chaque geste. Voir `layoutNotSaved`. -->
+  @if (layoutNotSaved(); as reason) {
+  <p class="strip-note">Chart layout not saved: {{ reason }}</p>
+  }
 
   <!-- La dernière bougie n'est pas close : un signal posé dessus peut disparaître
        au rafraîchissement suivant. Voir forming-candle.util.ts. -->

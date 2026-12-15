@@ -23,6 +23,7 @@ import { AddWatchlistModalComponent } from '../../components/add-watchlist-modal
 import { WatchlistCardComponent } from '../../components/watchlist-card/watchlist-card.component';
 import { WatchlistItem } from '../../models/watchlist-item.model';
 import { WatchlistService } from '../../services/watchlist.service';
+import type { WatchlistItemChanges } from '../../utils/watchlist-store.util';
 
 @Component({
   selector: 'app-watchlist',
@@ -96,13 +97,16 @@ export class WatchlistPage {
     if (item) this.showToast(`${item.coin} removed`);
   }
 
-  async onItemUpdated(data: { coin: string } & Partial<WatchlistItem>): Promise<void> {
+  async onItemUpdated(data: { coin: string } & WatchlistItemChanges): Promise<void> {
     const { coin, ...changes } = data;
 
     try {
       await this.watchlistService.update(coin, changes);
-    } catch {
-      await this.showToast('Change not saved — nothing was written.', 'danger');
+    } catch (error) {
+      // La raison compte : un chart venu d'une version plus récente de l'app refuse tout changement,
+      // et le refaire n'y changerait rien.
+      const reason = error instanceof Error ? ` ${error.message}` : '';
+      await this.showToast(`Change not saved — nothing was written.${reason}`, 'danger');
       return;
     }
 

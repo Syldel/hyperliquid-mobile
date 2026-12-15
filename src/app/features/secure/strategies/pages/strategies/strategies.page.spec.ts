@@ -369,9 +369,10 @@ describe('StrategiesPage deleting a strategy', () => {
         {
           provide: WatchlistService,
           useValue: {
+            // Comme le vrai service : un chart sans stratégie a une liste vide, jamais absente.
             load: async () => [
               { coin: 'SOL', strategyRefs: [{ strategyId: 'st_1', visible: true }] },
-              { coin: 'DOGE' },
+              { coin: 'DOGE', strategyRefs: [] },
             ],
           },
         },

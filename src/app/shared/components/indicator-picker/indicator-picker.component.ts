@@ -43,6 +43,7 @@ import {
   NumberIndicatorParameter,
 } from '@syldel/trading-shared-types';
 import { extractErrorMessage } from '@utils/hl-error.utils';
+import { uniqueId } from '@utils/unique-id.util';
 import { addIcons } from 'ionicons';
 import {
   addOutline,
@@ -468,7 +469,8 @@ export class IndicatorPickerComponent {
     const editing = this.editingIndicator();
 
     const active: ActiveIndicator = {
-      id: editing?.id ?? `${meta.name}-${Math.random().toString(36).slice(2, 6)}`,
+      // Unique entre appareils : la synchronisation appariera les indicateurs d'un chart par `id`.
+      id: editing?.id ?? uniqueId(`${meta.name}-`),
       request,
       visible: editing?.visible ?? true,
       color: this.colorControl.value,
