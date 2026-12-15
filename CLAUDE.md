@@ -276,6 +276,9 @@ plus. Si un diff de fins de ligne réapparaît, vérifier `git config core.autoc
 
 - `src/app/core/` — auth, storage, intercepteurs, et les services d'accès aux API
   (`BotService`, `UserService`, `ConfigService`)
+- `src/app/core/sync/` — la synchronisation d'une collection avec le compte, commune à la
+  bibliothèque de stratégies et, à venir, aux charts de la watchlist (voir
+  [docs/watchlist/account-sync.md](docs/watchlist/account-sync.md#un-moteur-de-synchronisation-pour-deux-collections))
 - `src/app/features/secure/strategies/` — le rule-builder : `domain/` (logique pure et
   testée), `models/`, `services/`, `components/`
 - `src/app/features/secure/watchlist/` — le chart et ses surcouches (voir
@@ -284,7 +287,7 @@ plus. Si un diff de fins de ligne réapparaît, vérifier `git config core.autoc
 - `src/app/features/secure/bot-strategies/` — la configuration des paires du bot
 - `src/app/shared/` — composants transverses et outillage de test
 
-Alias de chemins disponibles : `@auth/*`, `@api/*`, `@storage/*`, `@models/*`,
+Alias de chemins disponibles : `@auth/*`, `@api/*`, `@storage/*`, `@sync/*`, `@models/*`,
 `@services/*`, `@pipes/*`, `@utils/*`, `@shared/*`, `@features/*`. Entre deux features,
 l'usage établi reste le chemin relatif (`../../../strategies/...`).
 

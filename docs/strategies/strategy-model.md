@@ -982,7 +982,10 @@ ci-dessus est donc l'adresse du wallet, sans table à tenir.
 #### La synchronisation telle que 5c1 l'a faite
 
 Décidé et fait le 2026-12-01. Le code : `library-state.util.ts` et `library-sync.util.ts` (les règles, en fonctions
-pures), `StrategyLibrarySyncService` (les passages), `StrategyLibraryApiService` (les trois routes).
+pures), `StrategyLibrarySyncService` (les passages), `StrategyLibraryApiService` (les trois routes). Depuis le
+2026-12-15, ce qui n'est pas propre aux stratégies — l'état local, le passage, les refus du compte — vit dans
+`core/sync/`, commun avec les charts à venir ; ces fichiers gardent les mêmes exports, et la copie en conflit, l'origine
+et la jonction ([account-sync.md](../watchlist/account-sync.md#un-moteur-de-synchronisation-pour-deux-collections)).
 
 - **Chaque document garde la version du compte sur laquelle il repose** (`base`, 0 s'il n'a jamais été rangé) et **ce
   qui reste à envoyer** (`pending` : rien, une écriture, une suppression). Le stockage local passe au format 2

@@ -19,6 +19,7 @@
       "@auth/*": ["app/core/auth/*"],
       "@api/*": ["app/core/api/*"],
       "@storage/*": ["app/core/storage/*"],
+      "@sync/*": ["app/core/sync/*"],
       "@models/*": ["app/core/models/*"],
       "@services/*": ["app/core/services/*"],
       "@pipes/*": ["app/core/pipes/*"],

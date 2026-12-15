@@ -1,3 +1,14 @@
+import {
+  liveEntries,
+  readAccountState,
+  readSyncState,
+  withLocalRemoval as removeFromCollection,
+  withLocalWrite as writeToCollection,
+  type AccountLink,
+  type CollectionShape,
+  type SyncedCollection,
+  type SyncedEntry,
+} from '@sync/synced-collection.util';
 import { migrateStrategyDocument, type StrategyDocument } from '../models/strategy-document.model';
 
 /**
@@ -7,95 +18,38 @@ import { migrateStrategyDocument, type StrategyDocument } from '../models/strate
  * Local d'abord (décidé le 2026-11-27) : on construit et on backteste sans
  * jeton, et le jeton ne vit qu'une heure. Chaque document garde donc, à côté de
  * son contenu, **la version du compte sur laquelle il repose** (`base`) et **ce
- * qui reste à envoyer** (`pending`) — exactement ce qu'il faut pour envoyer une
- * écriture avec `expectedVersion` et laisser le compte refuser une écriture
- * périmée.
+ * qui reste à envoyer** (`pending`).
+ *
+ * Ce mécanisme est commun aux collections synchronisées depuis le 2026-12-15
+ * (`core/sync/synced-collection.util.ts`) : ce fichier n'en garde que ce qui
+ * est propre aux stratégies — le format rangé, la lecture des documents, et
+ * l'identité d'une stratégie, son `id`. Les noms d'avant restent exportés d'ici,
+ * pour que rien de ce qui les lit n'ait à changer.
  *
  * Fonctions pures : le service les applique à ce qu'il relit du stockage. Les
  * règles de la synchronisation elle-même sont dans `library-sync.util.ts`.
  * ============================================================================
  */
 
-/**
- * Ce qui reste à envoyer au compte pour un document.
- *
- * - `none` : le contenu local est celui de la version `base` du compte ;
- * - `write` : le contenu local est à écrire, à la version attendue `base` (0 : une création) ;
- * - `delete` : supprimé ici, la suppression est à envoyer. Le document reste rangé, **caché** des
- *   écrans, jusqu'à ce que le compte l'ait prise : l'effacer tout de suite le ferait revenir à la
- *   synchronisation suivante, que le compte range toujours.
- */
-export type PendingChange = 'none' | 'write' | 'delete';
+export {
+  pendingCount,
+  SYNC_JOURNAL_LIMIT,
+  unreadJournal,
+  withJournal,
+  withJournalRead,
+  type PendingChange,
+  type SyncEvent,
+  type SyncEventKind,
+} from '@sync/synced-collection.util';
 
-export interface LibraryEntry {
-  document: StrategyDocument;
-  /** La version du compte sur laquelle repose `document` ; **0** : jamais rangé sur le compte. */
-  base: number;
-  pending: PendingChange;
-}
+export type LibraryEntry = SyncedEntry<StrategyDocument>;
 
-/**
- * Le compte que cette bibliothèque a rejoint.
- *
- * Les `base` n'ont de sens que pour **ce** service de comptes : la même bibliothèque lue contre un
- * autre (passer l'app du service de développement à celui de production) les ferait comparer à des
- * versions sans rapport, et un compte vide ferait retirer ici tout ce qui avait été synchronisé.
- * D'où l'URL, comparée à chaque passage (`resetForAnotherService`).
- */
-export interface LibraryAccountLink {
-  serviceUrl: string;
-  joinedAt: number;
-  /** Le dernier passage qui a tout envoyé et tout relu ; `null` avant le premier. */
-  lastSyncedAt: number | null;
-}
-
-/** Ce qu'une synchronisation a fait d'un document, pour pouvoir le relire après coup. */
-export type SyncEventKind =
-  /** La bibliothèque de cet appareil a rejoint le compte. */
-  | 'joined'
-  /** Un document du compte est arrivé ici. */
-  | 'added-from-account'
-  /** Le compte avait une version plus récente, qui a remplacé celle d'ici. */
-  | 'updated-from-account'
-  /** Supprimé sur un autre appareil : retiré ici. */
-  | 'deleted-on-account'
-  /** La version d'ici a perdu un conflit : elle est gardée sous un nouvel `id`. */
-  | 'kept-as-copy'
-  /** Supprimé ici, mais modifié ailleurs entre-temps : la suppression n'a pas été appliquée. */
-  | 'deletion-not-applied'
-  /** Absent du compte sans trace de suppression, retiré ici après confirmation. */
-  | 'removed-not-on-account'
-  /** Absent du compte sans trace de suppression, renvoyé au compte après confirmation. */
-  | 'sent-back'
-  /** L'URL du service de comptes a changé : la bibliothèque doit rejoindre le nouveau compte. */
-  | 'service-changed';
-
-export interface SyncEvent {
-  at: number;
-  kind: SyncEventKind;
-  /** Le nom du document concerné, ou un résumé pour `joined` et `service-changed`. */
-  name: string;
-  /** Une précision : le nom de la copie, ce qui a changé ailleurs. */
-  detail?: string;
-}
-
-/** Ce que le journal garde : assez pour comprendre les derniers passages, pas une archive. */
-export const SYNC_JOURNAL_LIMIT = 50;
+/** Le compte que cette bibliothèque a rejoint : voir `AccountLink`. */
+export type LibraryAccountLink = AccountLink;
 
 /** La bibliothèque d'un wallet, telle qu'elle est rangée. */
-export interface WalletLibrary {
+export interface WalletLibrary extends SyncedCollection<LibraryEntry> {
   format: typeof WALLET_LIBRARY_FORMAT;
-  entries: LibraryEntry[];
-  /** `null` tant que cet appareil n'a pas rejoint le compte : rien n'est envoyé avant. */
-  account: LibraryAccountLink | null;
-  /** Le plus récent en dernier. */
-  journal: SyncEvent[];
-  /**
-   * Jusqu'où le journal a été lu, en millisecondes. Ce qui vient après reste signalé sur la ligne
-   * d'état, quel que soit le nombre de passages entre-temps : un conflit réglé par une copie ne
-   * doit pas s'effacer de l'écran au passage suivant sans avoir été vu.
-   */
-  journalReadAt: number;
 }
 
 /**
@@ -103,6 +57,12 @@ export interface WalletLibrary {
  * toujours, chaque document devenant une écriture en attente sur un compte pas encore rejoint.
  */
 export const WALLET_LIBRARY_FORMAT = 2;
+
+/** Une stratégie s'identifie par son `id`, et son entrée ne garde rien d'autre que sa `base`. */
+export const LIBRARY_SHAPE: CollectionShape<StrategyDocument, LibraryEntry> = {
+  idOf: (document) => document.id,
+  entry: (document, base, pending) => ({ document, base, pending }),
+};
 
 export function emptyWalletLibrary(): WalletLibrary {
   return {
@@ -150,22 +110,19 @@ export function readWalletLibrary(raw: unknown): WalletLibrary {
   return {
     format: WALLET_LIBRARY_FORMAT,
     entries,
-    account: readAccountLink(raw['account']),
-    journal: Array.isArray(raw['journal']) ? (raw['journal'] as SyncEvent[]) : [],
-    journalReadAt: typeof raw['journalReadAt'] === 'number' ? raw['journalReadAt'] : 0,
+    ...readAccountState(
+      raw,
+      () =>
+        new Error(
+          'The strategy library names its account in a form this build cannot read: the library was left untouched.',
+        ),
+    ),
   };
 }
 
 /** Les documents à montrer : tout sauf les suppressions pas encore prises par le compte. */
 export function liveDocuments(library: WalletLibrary): StrategyDocument[] {
-  return library.entries
-    .filter((entry) => entry.pending !== 'delete')
-    .map((entry) => entry.document);
-}
-
-/** Combien de changements faits ici le compte n'a pas encore pris. */
-export function pendingCount(library: WalletLibrary): number {
-  return library.entries.filter((entry) => entry.pending !== 'none').length;
+  return liveEntries(library).map((entry) => entry.document);
 }
 
 /**
@@ -173,19 +130,7 @@ export function pendingCount(library: WalletLibrary): number {
  * écriture en attente à la même `base`.
  */
 export function withLocalWrite(library: WalletLibrary, document: StrategyDocument): WalletLibrary {
-  const index = library.entries.findIndex((entry) => entry.document.id === document.id);
-  if (index === -1) {
-    return {
-      ...library,
-      entries: [...library.entries, { document, base: 0, pending: 'write' }],
-    };
-  }
-  return {
-    ...library,
-    entries: library.entries.map((entry, i) =>
-      i === index ? { document, base: entry.base, pending: 'write' as const } : entry,
-    ),
-  };
+  return writeToCollection(library, document, LIBRARY_SHAPE);
 }
 
 /**
@@ -193,56 +138,20 @@ export function withLocalWrite(library: WalletLibrary, document: StrategyDocumen
  * lui dire. Sinon il devient une suppression en attente, cachée des écrans — voir `PendingChange`.
  */
 export function withLocalRemoval(library: WalletLibrary, id: string): WalletLibrary {
-  const entry = library.entries.find((candidate) => candidate.document.id === id);
-  if (!entry) return library;
-  if (entry.base === 0) {
-    return {
-      ...library,
-      entries: library.entries.filter((candidate) => candidate !== entry),
-    };
-  }
-  return {
-    ...library,
-    entries: library.entries.map((candidate) =>
-      candidate === entry ? { ...candidate, pending: 'delete' as const } : candidate,
-    ),
-  };
-}
-
-/** Les événements du journal venus depuis sa dernière lecture. */
-export function unreadJournal(library: WalletLibrary): number {
-  return library.journal.filter((event) => event.at > library.journalReadAt).length;
-}
-
-/** Le journal a été ouvert : ce qu'il contient a été vu. */
-export function withJournalRead(library: WalletLibrary, now: number): WalletLibrary {
-  return unreadJournal(library) === 0 ? library : { ...library, journalReadAt: now };
-}
-
-/** Ajoute des événements au journal, en ne gardant que les `SYNC_JOURNAL_LIMIT` derniers. */
-export function withJournal(library: WalletLibrary, events: readonly SyncEvent[]): WalletLibrary {
-  if (events.length === 0) return library;
-  return { ...library, journal: [...library.journal, ...events].slice(-SYNC_JOURNAL_LIMIT) };
+  return removeFromCollection(library, id, LIBRARY_SHAPE);
 }
 
 function readEntry(raw: unknown, index: number): LibraryEntry {
   const entry = isRecord(raw) ? raw : {};
   const document = readDocument(entry['document'], index);
-  const base = entry['base'];
-  const pending = entry['pending'];
-  if (
-    typeof base !== 'number' ||
-    !Number.isSafeInteger(base) ||
-    base < 0 ||
-    (pending !== 'none' && pending !== 'write' && pending !== 'delete') ||
-    (base === 0 && pending !== 'write')
-  ) {
+  const state = readSyncState(entry);
+  if (state === null) {
     throw new Error(
       `Strategy library entry ${index + 1} ("${document.name}") carries an unreadable sync state: ` +
         'the library was left untouched.',
     );
   }
-  return { document, base, pending };
+  return { document, ...state };
 }
 
 function readDocument(raw: unknown, index: number): StrategyDocument {
@@ -254,26 +163,6 @@ function readDocument(raw: unknown, index: number): StrategyDocument {
     `Strategy library entry ${index + 1}${typeof name === 'string' ? ` ("${name}")` : ''} ` +
       'has neither a block nor rules: the library was left untouched.',
   );
-}
-
-/**
- * Un lien illisible fait lever, comme une entrée : le lire comme `null` ferait redemander la
- * jonction sans dire pourquoi, sur des `base` qui ne se rapporteraient plus à rien.
- */
-function readAccountLink(raw: unknown): LibraryAccountLink | null {
-  if (raw === null || raw === undefined) return null;
-  const link = isRecord(raw) ? raw : {};
-  const { serviceUrl, joinedAt, lastSyncedAt } = link;
-  if (typeof serviceUrl !== 'string' || typeof joinedAt !== 'number') {
-    throw new Error(
-      'The strategy library names its account in a form this build cannot read: the library was left untouched.',
-    );
-  }
-  return {
-    serviceUrl,
-    joinedAt,
-    lastSyncedAt: typeof lastSyncedAt === 'number' ? lastSyncedAt : null,
-  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -1,11 +1,16 @@
 import { StoredDataError } from '@storage/stored-data-error';
 import { CANDLE_INTERVALS, type CandleInterval } from '@syldel/hl-shared-types';
-import type {
-  LibraryAccountLink,
-  PendingChange,
-  SyncEvent,
-} from '../../strategies/domain/library-state.util';
-import { canonicalJson } from '../../strategies/domain/library-sync.util';
+import {
+  liveEntries,
+  readAccountState,
+  readSyncState,
+  withLocalRemoval as removeFromCollection,
+  withLocalWrite as writeToCollection,
+  type CollectionShape,
+  type SyncedCollection,
+  type SyncedEntry,
+} from '@sync/synced-collection.util';
+import { canonicalJson } from '@utils/canonical-json.util';
 import type { ActiveIndicator } from '@shared/components/indicator-picker/models/indicator.model';
 import {
   WATCHLIST_ITEM_SCHEMA_VERSION,
@@ -27,10 +32,11 @@ import {
  * (`pending`). Tant qu'aucune synchronisation n'existe, tout est à `base` 0 et
  * en écriture attendue.
  *
- * L'enveloppe est celle de la bibliothèque de stratégies (`WalletLibrary`,
- * `library-state.util.ts`) : `format`, `entries`, `account`, `journal`,
- * `journalReadAt`. Le moteur de synchronisation commun (étape 2) pourra
- * ainsi lire les deux sans que la forme rangée change une seconde fois.
+ * L'enveloppe et les gestes locaux sont ceux de toute collection synchronisée
+ * (`core/sync/synced-collection.util.ts`, extrait de la bibliothèque de
+ * stratégies à l'étape 2) : `format`, `entries`, `account`, `journal`,
+ * `journalReadAt`. Ce fichier n'en garde que ce qui est propre aux charts : la
+ * paire pour identité, le contenu de référence, la lecture des documents.
  *
  * Fonctions pures : `WatchlistService` les applique à ce qu'il relit du
  * stockage. Une donnée illisible fait **lever**, jamais disparaître : l'écarter,
@@ -38,28 +44,29 @@ import {
  * ============================================================================
  */
 
-export interface WatchlistEntry {
-  document: WatchlistItem;
-  /** La version du compte sur laquelle repose `document` ; **0** : jamais rangé sur le compte. */
-  base: number;
+export interface WatchlistEntry extends SyncedEntry<WatchlistItem> {
   /**
    * Le contenu de la version `base`, tel que le compte le range : ce qui permettra de dire quel côté
    * a changé quoi au moment de fusionner. `null` quand `base` vaut 0.
    */
   baseDocument: WatchlistItem | null;
-  pending: PendingChange;
 }
 
 /** La watchlist d'un wallet, telle qu'elle est rangée. */
-export interface WalletWatchlist {
+export interface WalletWatchlist extends SyncedCollection<WatchlistEntry> {
   format: typeof WALLET_WATCHLIST_FORMAT;
-  entries: WatchlistEntry[];
-  /** `null` tant que cet appareil n'a pas rejoint le compte. */
-  account: LibraryAccountLink | null;
-  /** Le plus récent en dernier. */
-  journal: SyncEvent[];
-  journalReadAt: number;
 }
+
+/** Un chart s'identifie par sa paire, et garde le contenu de la version sur laquelle il repose. */
+export const WATCHLIST_SHAPE: CollectionShape<WatchlistItem, WatchlistEntry> = {
+  idOf: (item) => item.coin,
+  entry: (document, base, pending, baseContent) => ({
+    document,
+    base,
+    baseDocument: baseContent,
+    pending,
+  }),
+};
 
 /**
  * 2 depuis le 2026-12-15. Le format 1 était la liste nue des éléments (`WatchlistItemV0`) ; il se lit
@@ -137,20 +144,23 @@ export function readWalletWatchlist(raw: unknown): WalletWatchlist {
     );
   }
 
+  const entries = raw['entries'].map((stored, index) => readEntry(stored, index));
   return withOneChartPerPair({
     format: WALLET_WATCHLIST_FORMAT,
-    entries: raw['entries'].map((stored, index) => readEntry(stored, index)),
-    account: readAccountLink(raw['account']),
-    journal: Array.isArray(raw['journal']) ? (raw['journal'] as SyncEvent[]) : [],
-    journalReadAt: typeof raw['journalReadAt'] === 'number' ? raw['journalReadAt'] : 0,
+    entries,
+    ...readAccountState(
+      raw,
+      () =>
+        new StoredDataError(
+          'The watchlist names its account in a form this build cannot read: it was left untouched.',
+        ),
+    ),
   });
 }
 
 /** Les charts à montrer : tout sauf les suppressions pas encore prises par le compte. */
 export function liveItems(watchlist: WalletWatchlist): WatchlistItem[] {
-  return watchlist.entries
-    .filter((entry) => entry.pending !== 'delete')
-    .map((entry) => entry.document);
+  return liveEntries(watchlist).map((entry) => entry.document);
 }
 
 /**
@@ -210,18 +220,7 @@ export function withLocalChange(
  * dire. Sinon elle devient une suppression en attente, cachée des écrans, comme une stratégie.
  */
 export function withLocalRemoval(watchlist: WalletWatchlist, coin: string): WalletWatchlist {
-  const entry = watchlist.entries.find((candidate) => candidate.document.coin === coin);
-  if (!entry || entry.pending === 'delete') return watchlist;
-
-  if (entry.base === 0) {
-    return { ...watchlist, entries: watchlist.entries.filter((candidate) => candidate !== entry) };
-  }
-  return {
-    ...watchlist,
-    entries: watchlist.entries.map((candidate) =>
-      candidate === entry ? { ...candidate, pending: 'delete' as const } : candidate,
-    ),
-  };
+  return removeFromCollection(watchlist, coin, WATCHLIST_SHAPE);
 }
 
 /**
@@ -234,20 +233,7 @@ export function withLocalRemoval(watchlist: WalletWatchlist, coin: string): Wall
  * éprouvé.
  */
 function withLocalWrite(watchlist: WalletWatchlist, document: WatchlistItem): WalletWatchlist {
-  const index = watchlist.entries.findIndex((entry) => entry.document.coin === document.coin);
-  if (index === -1) {
-    return {
-      ...watchlist,
-      entries: [...watchlist.entries, { document, base: 0, baseDocument: null, pending: 'write' }],
-    };
-  }
-
-  return {
-    ...watchlist,
-    entries: watchlist.entries.map((candidate, i) =>
-      i === index ? { ...candidate, document, pending: 'write' as const } : candidate,
-    ),
-  };
+  return writeToCollection(watchlist, document, WATCHLIST_SHAPE);
 }
 
 /**
@@ -318,26 +304,20 @@ function fromV0(raw: unknown, index: number): WatchlistItem {
 function readEntry(raw: unknown, index: number): WatchlistEntry {
   const entry = isRecord(raw) ? raw : {};
   const document = readDocument(entry['document'], index);
-  const { base, pending } = entry;
+  const state = readSyncState(entry);
   const baseDocument =
     entry['baseDocument'] === null || entry['baseDocument'] === undefined
       ? null
       : readDocument(entry['baseDocument'], index);
 
-  if (
-    typeof base !== 'number' ||
-    !Number.isSafeInteger(base) ||
-    base < 0 ||
-    (pending !== 'none' && pending !== 'write' && pending !== 'delete') ||
-    (base === 0 && (pending !== 'write' || baseDocument !== null)) ||
-    (base > 0 && baseDocument === null)
-  ) {
+  // Le contenu de référence est celui de la version `base` : il n'existe qu'à partir de la 1.
+  if (state === null || (state.base === 0) !== (baseDocument === null)) {
     throw new StoredDataError(
       `Watchlist entry ${index + 1} (${document.coin}) carries an unreadable sync state: ` +
         'the watchlist was left untouched.',
     );
   }
-  return { document, base, baseDocument, pending };
+  return { document, ...state, baseDocument };
 }
 
 /**
@@ -389,26 +369,6 @@ function readList<T>(
   if (value === undefined && optional) return [];
   if (!Array.isArray(value)) throw unreadable(index, `"${field}" is not a list`);
   return value as T[];
-}
-
-/**
- * Un lien illisible fait lever : le lire comme `null` ferait redemander la jonction sans dire
- * pourquoi, sur des `base` qui ne se rapporteraient plus à rien.
- */
-function readAccountLink(raw: unknown): LibraryAccountLink | null {
-  if (raw === null || raw === undefined) return null;
-  const link = isRecord(raw) ? raw : {};
-  const { serviceUrl, joinedAt, lastSyncedAt } = link;
-  if (typeof serviceUrl !== 'string' || typeof joinedAt !== 'number') {
-    throw new StoredDataError(
-      'The watchlist names its account in a form this build cannot read: it was left untouched.',
-    );
-  }
-  return {
-    serviceUrl,
-    joinedAt,
-    lastSyncedAt: typeof lastSyncedAt === 'number' ? lastSyncedAt : null,
-  };
 }
 
 function unreadable(index: number, reason: string): Error {

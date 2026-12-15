@@ -271,11 +271,12 @@ Le développement suit le même chemin, de `strategies-dev` vers `workspace-dev`
 # Un moteur de synchronisation pour deux collections
 
 « Le même mécanisme servira plus tard aux watchlists : il se construit une fois, pour deux
-collections » ([strategy-model.md](../strategies/strategy-model.md)). Il a été construit une fois,
-pour une seule : `library-state.util.ts`, `library-sync.util.ts`, `StrategyLibrarySyncService` et,
-côté compte, `StrategiesService` ne connaissent que des stratégies.
+collections » ([strategy-model.md](../strategies/strategy-model.md)). Il avait été construit une
+fois, pour une seule : `library-state.util.ts`, `library-sync.util.ts`, `StrategyLibrarySyncService`
+et, côté compte, `StrategiesService` ne connaissaient que des stratégies.
 
-Il est **extrait avant** que les charts ne s'y branchent, dans l'app comme dans le compte. Chaque
+Il est **extrait avant** que les charts ne s'y branchent, dans l'app comme dans le compte — fait le
+2026-12-15, voir plus bas. Chaque
 collection fournit ce qui lui est propre : sa règle de conflit (copie pour les stratégies, fusion
 pour les charts), ses moments d'envoi, son contrôle de contrat, ses routes. Ce qui touche à la
 marketplace reste aux stratégies.
@@ -286,6 +287,61 @@ plus rapide ; deux copies de règles aussi délicates divergent.
 
 ⚠️ La synchronisation des stratégies était encore en test chez l'utilisateur le 2026-12-15 :
 l'extraction touche ce qui est éprouvé.
+
+## L'étape 2 telle qu'elle est faite (2026-12-15)
+
+**Dans l'app, `src/app/core/sync/`** (alias `@sync/*`) :
+
+- `synced-collection.util.ts` — ce que l'appareil garde : l'entrée (`document`, `base`, `pending`),
+  le lien au compte, le journal, les gestes locaux, la relecture de l'état rangé. Une collection
+  dit l'identité de ses documents et la forme de ses entrées (`CollectionShape`) : l'`id` d'une
+  stratégie, la paire d'un chart, qui garde en plus son contenu de référence ;
+- `sync-pass.util.ts` — les règles d'un passage, document par document (relire le compte, prendre
+  une écriture ou une suppression, un conflit, les documents disparus, un autre service), et la
+  lecture des refus du compte. Une collection y donne ses règles (`CollectionRules`), dont **sa
+  règle de désaccord** : une copie pour une stratégie (`strategyRules`), la fusion pour un chart, à
+  l'étape 5 ;
+- `collection-sync.ts` — l'enchaînement d'un passage (`CollectionSync`), une classe que le service
+  de chaque collection construit avec ses routes, ses règles, sa jonction et son contrôle de contrat.
+  **Quand** un passage part reste au service.
+
+Restent aux stratégies : la copie en conflit, l'origine d'une copie de la marketplace, la jonction,
+l'enregistrement depuis l'éditeur. `library-state.util.ts` et `library-sync.util.ts` gardent tous
+leurs exports, devenus des appels au mécanisme commun. La watchlist (étape 1) s'y appuie déjà pour
+son état local : sa forme d'entrée en est la première preuve.
+
+**Dans le compte, `src/versioned-documents/versioned-document-store.ts`** : l'écriture unique
+conditionnée sur la version, la création par un `insert`, les traces, la limite, le contrôle du
+propriétaire. `StrategiesService` garde son contrat, les mots de ses refus et `forkedFrom`.
+
+**Une règle ajoutée pour les charts, sans effet sur les stratégies** : un document que la règle de
+désaccord laisse en attente sous la même identité — la fusion d'un chart — est renvoyé une fois dans
+le même passage ; un second conflit le laisse au passage suivant. Une stratégie en conflit laisse sa
+place à la version du compte, sans rien à envoyer, et sa copie part sous un nouvel `id` : elle n'est
+jamais retentée.
+
+**Une différence pour les stratégies, voulue** : supprimer une stratégie déjà en suppression
+attendue ne réécrit plus rien, donc ne relance plus un passage pour rien. Aucune spec n'en dépendait.
+
+**Éprouvé.**
+
+- Les specs des stratégies passent **sans changement**, et toute la suite : 2 649 tests
+  (`npm run verify`), dont 48 nouveaux pour le moteur, sur une collection d'essai qui n'est pas une
+  stratégie et règle un désaccord sous la même identité (`core/sync/testing/note-collection.ts`).
+- **Mesuré avant et après, par mutation.** 42 règles cassées une à une, d'abord sur le code
+  d'avant : aucun test des stratégies tombé avant ne passe après. Six mutations ne faisaient rien
+  tomber avant — une suppression prise alors que le document avait été réécrit (deux), un document
+  disparu réécrit depuis, un `401` pendant un envoi, un passage déclaré synchronisé malgré un refus,
+  un refus du compte tu. Elles sont attrapées par les specs du moteur. Cinq mutations des règles
+  propres au moteur (le renvoi après conflit, le contenu de référence) le sont aussi.
+- Côté compte : les e2e passent sans changement (200), et 16 nouveaux éprouvent le magasin sur une
+  collection d'essai. 14 règles cassées avant et après : aucune perte ; quatre ne faisaient rien
+  tomber avant — la limite, la limite devant une identité déjà rangée, l'ordre de la liste, un jeton
+  sans sujet —, attrapées par la spec du magasin.
+
+⚠️ Non éprouvé contre le vrai service de comptes : la synchronisation d'une stratégie entre deux
+appareils, après l'extraction, ne l'a été que par les specs, contre un double copié du serveur.
+Le serveur de développement sert le nouveau code ; un passage réel demande une session.
 
 ---
 
