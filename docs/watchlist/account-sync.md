@@ -91,23 +91,85 @@ si l'expiration du jeton est dans le futur, et le jeton est retiré quand elle p
 aucun passage ne commence ; une session qui expire pendant un passage prend un `401`, le passage
 s'arrête et rien n'est perdu.
 
-Un passage part :
+### Envoyer et lire sont deux choses
+
+Décidé le 2026-12-15, après l'étape 4b. Le moteur des stratégies commence chaque passage par relire
+la liste entière. Tel quel, ouvrir un chart sans rien y toucher puis revenir aurait fait **deux**
+lectures complètes : l'une à la sortie du chart, l'autre à l'entrée de la page Watchlist, qui se
+suivent. Or **lire n'est pas nécessaire à la sûreté** : chaque écriture est conditionnée sur la
+version, un appareil en retard reçoit `409 STALE_VERSION` avec la version du compte, et la fusion
+se fait à ce moment-là. La lecture ne sert qu'à montrer plus tôt ce qu'un autre appareil a changé,
+ce qui est rare.
+
+**Un envoi** part s'il y a quelque chose à envoyer, et sinon rien ne part :
+
+- **à la sortie d'un chart** : toutes les bascules d'une visite font un seul envoi.
+
+**Une lecture** (`GET /charts`, puis l'envoi de ce qui attend) part :
 
 - **quand une session arrive** : connexion, session restaurée, wallet changé ;
-- **à la sortie d'un chart** : toutes les bascules d'une visite font un seul envoi ;
-- **à l'entrée de la page Watchlist**, et au tirer-pour-rafraîchir ;
+- **au retour de l'app au premier plan**, le moment où l'on passe d'un appareil à l'autre.
+  `AppLifecycleService.foregroundCount` le compte déjà, et l'historique comme le statut de l'agent
+  s'en servent. Dans un navigateur, c'est le retour sur l'onglet : `@capacitor/app` y traduit
+  `visibilitychange` en `appStateChange` (lu dans son code) ;
+- **au tirer-pour-rafraîchir** de la page Watchlist ;
 - **sur « Sync now »**, dans la ligne d'état.
+
+Plus à l'entrée de la page Watchlist : c'est elle qui doublait la sortie d'un chart. Le moteur commun
+gagne donc un envoi sans lecture ; le passage des stratégies, lui, ne change pas, et leurs specs
+doivent passer sans retouche.
 
 Jamais à chaque geste, jamais sur un minuteur. Les stratégies, elles, gardent leur envoi après
 chaque « Save » : un enregistrement de stratégie est rare, une bascule de pastille ne l'est pas.
 
-**Pas au passage de l'app en arrière-plan**, par décision (2026-12-15). Ce serait un envoi au
-mieux — Android peut suspendre l'app avant la réponse —, et rien n'est perdu sans lui : le chart
-part au moment clé suivant. À ajouter si le besoin se fait sentir ; `AppLifecycleService` écoute
-déjà `appStateChange`.
+**Pas d'envoi au passage de l'app en arrière-plan**, par décision (2026-12-15). Ce serait un envoi
+au mieux — Android peut suspendre l'app avant la réponse —, et rien n'est perdu sans lui : le chart
+part au moment clé suivant. À ajouter si le besoin se fait sentir. Le retour au premier plan ne
+contredit pas cette décision : c'est une lecture, qui n'envoie que ce qui attendait déjà.
 
 TradingView envoie ses layouts après un délai de calme réglable (« threshold delay ») ; on va plus
 loin, faute d'avoir besoin d'un affichage en direct entre deux appareils.
+
+### La lecture conditionnelle (ETag)
+
+Une lecture sans changement ne rapporte rien : l'app envoie l'ETag de la dernière liste qu'elle a
+appliquée (`If-None-Match`), et le compte répond `304` sans corps si rien n'a bougé. C'est la
+requête conditionnelle de HTTP.
+
+**Mesuré le 2026-12-15** sur `nest-mongo-user`, par un test e2e jetable, supprimé depuis :
+`GET /charts` rend un ETag faible (`W/"…"`), qu'Express pose par défaut et calcule sur le corps ;
+renvoyé dans `If-None-Match`, la réponse est `304`, corps vide ; après une écriture, `200` et un
+autre ETag. Aucun `Cache-Control` n'est posé. Rien à coder côté compte : un test e2e figera ce
+comportement à l'étape 5, pour qu'une mise à jour d'Express ou un réglage `etag` ne le retire pas
+en silence.
+
+⚠️ Ce qu'il faut tenir :
+
+- **Un ETag ne vaut que pour la liste appliquée.** Il se range dans la même écriture que l'état
+  local que cette liste a produit, et s'oublie quand cet état repart de zéro : autre service, autre
+  wallet, jonction. Sinon un `304` ferait se croire à jour un appareil qui n'a jamais appliqué la
+  liste, en silence.
+- **Une lecture qui laisse une question ouverte ne garde pas son ETag** : un plan de jonction à
+  confirmer, des charts que le compte n'a plus. Ces questions vivent en mémoire, pas dans l'état
+  rangé ; après un `304`, elles ne se reposeraient pas.
+- **Angular traite un `304` comme une erreur** : `HttpXhrBackend` ne tient pour réussi qu'un statut
+  de 200 à 299 (lu dans `@angular/common`). La lecture le reconnaît explicitement ; un `304` reçu
+  sans ETag envoyé est une erreur.
+- ⚠️ **Non vérifié** : que le navigateur et la WebView du téléphone rendent le `304` à l'app quand
+  c'est elle qui envoie `If-None-Match`, au lieu de le résoudre par leur propre cache. À mesurer
+  dans l'onglet Réseau, puis sur le téléphone par `chrome://inspect`.
+- Une écriture de l'appareil change l'ETag : la lecture suivante rend une fois la liste complète.
+  Accepté.
+
+Les stratégies passent par le même moteur et pourraient en profiter : non décidé.
+
+**Écartées :**
+
+- **ne lire que les changements** (`GET /charts?since=…`). Un curseur sur `storedAt` peut sauter
+  une écriture datée avant la lecture et rangée après ; il faudrait une marge ou un compteur par
+  compte, pour un gain faible sur au plus 200 petits documents ;
+- **un serveur qui prévient les appareils** (WebSocket) : disproportionné ;
+- **un minuteur** : déjà écarté.
 
 ## Ce qui se voit
 
@@ -255,8 +317,9 @@ estimé ; **200 charts** par compte, traces comprises. Ce sont des garde-fous co
 écrirait en boucle, pas des choix d'architecture. Ce qu'elles bornent est la **configuration** des
 charts, jamais leurs bougies, qui viennent d'Hyperliquid à l'ouverture du chart comme aujourd'hui.
 Cette configuration existe deux fois : sur l'appareil, où la watchlist entière est une seule valeur
-réécrite à chaque geste, et sur le compte, dont `GET /charts` rend tout à chaque synchronisation —
-à des moments clés, jamais en changeant de page, puisque l'écran lit la copie de l'appareil. Vingt
+réécrite à chaque geste, et sur le compte, dont `GET /charts` rend tout quand quelque chose a changé
+et rien sinon (`304`, voir plus haut) — à des moments clés, jamais en changeant de page, puisque
+l'écran lit la copie de l'appareil. Vingt
 charts courants font environ 45 ko ; 200 charts lourds, environ 1,2 Mo. Une paire n'ayant qu'un
 document, les traces ne dépassent pas le nombre de paires retirées depuis 90 jours, durée reprise
 des stratégies.
@@ -466,14 +529,14 @@ document par compte.
 
 # L'ordre de réalisation
 
-| étape | quoi                                                                                                                                                                                                       | où                     |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| 1     | le chart en document versionné, identifié par sa paire ; l'intervalle rangé ; les marques de l'étage local ; identifiants uniques ; migration de `watchlist_items` ; lecture seule d'un format plus récent | app, sans réseau       |
-| 2     | le moteur de synchronisation extrait, les stratégies inchangées                                                                                                                                            | app, `nest-mongo-user` |
-| 3     | le contrat `chart-layout.ts`, puis un tag                                                                                                                                                                  | `trading-shared-types` |
-| 4a    | la base renommée `workspace`, démarrée vide ; déployée seule et vérifiée                                                                                                                                   | `nest-mongo-user`      |
-| 4b    | la collection `chart_layouts`, les routes, la suppression avec le compte, les tests e2e                                                                                                                    | `nest-mongo-user`      |
-| 5     | la synchronisation des charts : moments clés, fusion, jonction, ligne d'état, journal ; éprouvée à deux appareils (le volet et Chrome) puis sur le téléphone                                               | app                    |
+| étape | quoi                                                                                                                                                                                                       | où                                       |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| 1     | le chart en document versionné, identifié par sa paire ; l'intervalle rangé ; les marques de l'étage local ; identifiants uniques ; migration de `watchlist_items` ; lecture seule d'un format plus récent | app, sans réseau                         |
+| 2     | le moteur de synchronisation extrait, les stratégies inchangées                                                                                                                                            | app, `nest-mongo-user`                   |
+| 3     | le contrat `chart-layout.ts`, puis un tag                                                                                                                                                                  | `trading-shared-types`                   |
+| 4a    | la base renommée `workspace`, démarrée vide ; déployée seule et vérifiée                                                                                                                                   | `nest-mongo-user`                        |
+| 4b    | la collection `chart_layouts`, les routes, la suppression avec le compte, les tests e2e                                                                                                                    | `nest-mongo-user`                        |
+| 5     | la synchronisation des charts : envoi et lecture séparés, lecture conditionnelle (ETag), fusion, jonction, ligne d'état, journal ; éprouvée à deux appareils (le volet et Chrome) puis sur le téléphone    | app ; un test e2e dans `nest-mongo-user` |
 
 L'étape 1 est utile seule : elle rend le stockage local plus sûr avant tout réseau. L'étape 4a ne
 dépend d'aucune autre ; elle est déployée seule pour que, si la production casse, on sache si c'est
