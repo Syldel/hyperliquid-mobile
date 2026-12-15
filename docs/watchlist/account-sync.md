@@ -206,7 +206,62 @@ main, pas une mesure sur des données réelles. Un document par chart tient donc
 **Côté compte** : une collection `chart_layouts`, un document par (`ownerId`, paire) tenu par un
 index unique, les écritures conditionnées sur la version en une seule opération Mongo, les traces
 purgées par un index TTL, et la suppression avec le compte (`removeAllOf`, appelé par
-`internal-users.controller.ts`).
+`internal-users.controller.ts`). Le nom dit qu'on y range la configuration d'un chart, pas ses
+bougies.
+
+## La base `workspace`
+
+Décidé le 2026-12-15 : **`chart_layouts` rejoint `strategies` et `published_strategies` dans la
+même base, renommée `workspace`** (`workspace-dev` en développement, `workspace-test` dans les
+tests e2e). Le module `strategies` garde les stratégies et la marketplace ; un module `charts`
+s'ajoute, sur la même connexion.
+
+- **La même base**, parce que les charts sont du même genre que les stratégies : écrits par
+  l'utilisateur, jamais exécutés par le bot, et ils les désignent. Ils partiraient avec elles si le
+  module devenait un service. Une base à part coûterait une connexion, une variable, un
+  garde-fou et un droit Atlas de plus, pour une séparation dont rien n'a besoin.
+- **Pas la base des comptes**, qui garde les clés d'agent scellées : même raisonnement que pour la
+  marketplace le 2026-12-02.
+- **Renommée**, parce que `strategies` deviendrait un nom faux. `workspace` reste juste pour tout ce
+  qu'elle range et rangera, y compris comme nom d'un service extrait. Écartés : `user-content`
+  (flou, et un « user » de plus à côté de `nest-mongo-user`), `library` (le mot de l'app pour la
+  bibliothèque de stratégies, dont un chart ne fait pas partie), `research` ou `lab` (ni la
+  marketplace ni l'usage manuel du chart), `studio` (ne dit rien de précis).
+
+Ce que le renommage touche, relevé le 2026-12-15 :
+
+- **le code de `nest-mongo-user`** : 55 occurrences dans 14 fichiers, renommées ensemble —
+  `STRATEGIES_DATABASE` → `WORKSPACE_DATABASE`, `STRATEGIES_CONNECTION` (valeur `'strategies'`) →
+  `WORKSPACE_CONNECTION`, `requireStrategiesDatabase` → `requireWorkspaceDatabase` avec son spec, la
+  mise en place des tests e2e (`strategies-test`), le README, `.env.example`, la doc de déploiement.
+  Ni l'app ni le bot ne le voient : ils ne connaissent que les routes. Le `.env` local, sur le PC et
+  sur le Mac, est à mettre à jour ;
+- **Atlas** : en production, `nestuser` a `readWriteAnyDatabase`, rien à faire ; en développement,
+  `mongo-user-dev` n'a de droits que sur ses bases, il lui faut `readWrite` sur `workspace-dev` ;
+- **les données : une copie, obligatoire.** Laisser l'app tout renvoyer ne marcherait pas : chaque
+  appareil repose sur des versions que la nouvelle base n'aurait pas, et chaque stratégie y
+  paraîtrait absente du compte (« la retirer ici ou la renvoyer ») ; `forkedFrom` n'est écrit que
+  par le compte ; les publications n'existent que sur le compte. La copie reprend les documents
+  tels quels, versions et traces comprises.
+
+**La copie** suit la méthode du 2026-12-08 (`nest-mongo-user/docs/deploy-2026-12.md`) : `$out` vers
+l'autre base, puis une **comparaison document par document** — ce jour-là, la connexion avait été
+coupée deux fois alors que tout était arrivé. `$out` ne copie pas les index ; `StrategiesService` et
+`MarketplaceService` créent les leurs au démarrage (`model.init()` dans `onModuleInit`), à vérifier
+dans Atlas après le premier démarrage.
+
+**En production**, dans cet ordre :
+
+1. ne rien modifier pendant la copie — app fermée sur les appareils, ou service arrêté ;
+2. copier `strategies` vers `workspace`, comparer ;
+3. poser `WORKSPACE_DATABASE=workspace` sur Dokku (`config:set --no-restart`), déployer ;
+4. lire `Using MongoDB database "workspace"` dans le journal, puis vérifier depuis l'app : les
+   stratégies affichent « Synced », la marketplace liste ses publications ;
+5. garder `strategies` deux à quatre semaines. Revenir en arrière, c'est redéployer le code
+   précédent, `STRATEGIES_DATABASE` restant posée ; ce qui a été écrit entre-temps reste dans
+   `workspace`. Ensuite, supprimer `strategies` et la variable — **définitif**.
+
+Le développement suit le même chemin, de `strategies-dev` vers `workspace-dev`.
 
 ---
 
@@ -255,15 +310,15 @@ document par compte.
 | 1     | le chart en document versionné, identifié par sa paire ; l'intervalle rangé ; les marques de l'étage local ; identifiants uniques ; migration de `watchlist_items` ; lecture seule d'un format plus récent | app, sans réseau       |
 | 2     | le moteur de synchronisation extrait, les stratégies inchangées                                                                                                                                            | app, `nest-mongo-user` |
 | 3     | le contrat `chart-layout.ts`, puis un tag                                                                                                                                                                  | `trading-shared-types` |
-| 4     | la collection, les routes, la suppression avec le compte, les tests e2e                                                                                                                                    | `nest-mongo-user`      |
+| 4a    | la base renommée `workspace`, données copiées ; déployée seule et vérifiée                                                                                                                                 | `nest-mongo-user`      |
+| 4b    | la collection `chart_layouts`, les routes, la suppression avec le compte, les tests e2e                                                                                                                    | `nest-mongo-user`      |
 | 5     | la synchronisation des charts : moments clés, fusion, jonction, ligne d'état, journal ; éprouvée à deux appareils (le volet et Chrome) puis sur le téléphone                                               | app                    |
 
-L'étape 1 est utile seule : elle rend le stockage local plus sûr avant tout réseau.
+L'étape 1 est utile seule : elle rend le stockage local plus sûr avant tout réseau. L'étape 4a ne
+dépend d'aucune autre ; elle est déployée seule pour que, si la production casse, on sache si c'est
+le renommage ou les charts.
 
 ## ⚠️ Ouvert
 
-- **Où ranger `chart_layouts`** (étape 4) : dans la base du module `strategies`, dont le nom
-  deviendrait alors inexact ; dans une base à part, avec un droit Atlas de plus ; ou en renommant
-  la base, ce qui demande une migration en production.
 - **Les caractères permis dans le nom d'une paire**, à mesurer (étape 3).
 - **Le nombre maximal de charts** par compte, traces comprises (étape 3).
