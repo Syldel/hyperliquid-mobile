@@ -327,10 +327,46 @@ démarré sur un autre port sans webhook vers le bot, a ouvert `workspace-dev` e
 `strategies-dev` et la base des comptes sont intactes. Démarré avec l'ancienne variable posée, il le
 signale.
 
-⚠️ **Non fait** : le service en marche sur le PC (port 3010) n'a pas redémarré, il sert encore
-`strategies-dev` ; le déploiement en production et la suppression des anciennes bases sont à faire
+⚠️ **Non fait** : le service en marche sur le PC (port 3010) a été relancé depuis par
+l'utilisateur, sans qu'il soit vérifié ici qu'il ouvre `workspace-dev` ; le déploiement en production et la suppression des anciennes bases sont à faire
 par l'utilisateur, selon `nest-mongo-user/docs/deploy-2026-12.md`, § 5. Le passage dans l'app (la
 question des stratégies, la re-sélection des paires) n'a pas été vu : il demande une session.
+
+## L'étape 4b telle qu'elle est faite (2026-12-15)
+
+Dans `nest-mongo-user`, `src/charts/` : la collection `chart_layouts` dans `workspace`, un
+document par (compte, paire) tenu par l'index unique `owner_coin`, l'index TTL `trace_purge` à 90
+jours, le tout sur `VersionedDocumentStore` (identité `coin`, borne `MAX_CHART_LAYOUTS`). Les
+routes sont celles du contrat : `GET /charts`, `PUT /charts?coin=<paire>`,
+`DELETE /charts?coin=<paire>&expectedVersion=n`. Le compte contrôle l'enveloppe par
+`checkChartLayoutWrite`, `checkChartLayoutCoin` et `checkChartLayoutExpectedVersion` ; il range
+`layout` sans jamais le lire. Supprimer un compte retire ses charts, traces comprises.
+`versionParamOf`, qui lit la version d'une suppression, a quitté les stratégies pour le magasin
+commun (`src/versioned-documents/version-param.ts`) : les deux collections s'en servent.
+
+**Éprouvé.**
+
+- 33 tests e2e des charts sur un vrai `mongod` en mémoire, et 9 unitaires. En tout, 233 e2e et 337
+  unitaires passent, lint, typecheck et build compris.
+- **La paire dans la requête, côté compte.** `HYPE/USDC` envoyé tel quel, comme Angular l'envoie, puis
+  échappé en `%2F` ; `xyz:BRENTOIL` tel quel, puis en `%3A` : le compte lit la même paire. `kPEPE` et
+  `KPEPE` sont deux charts. Une adresse sans paire, avec deux paires, avec une paire mal formée ou
+  avec une autre que celle du document répond `400`. Une adresse avec la paire dans le chemin ne
+  mène nulle part (`404`).
+- **13 mutations, toutes attrapées.** Cinq ne le sont que par un seul test : le refus d'une
+  suppression sans paire, celui d'une version 0, la borne exacte, la durée du TTL et
+  `minimize: false`. Chacune est une règle écrite à un seul endroit, éprouvée à cet endroit.
+- Démarré sur un autre port, sans webhook vers le bot, le code construit a créé `chart_layouts`
+  vide dans `workspace-dev`, avec `owner_coin` (unique) et `trace_purge` (7 776 000 s) ; `GET /charts`
+  sans jeton répond `401`.
+
+⚠️ **Non fait** :
+
+- le service du port 3010 a démarré avant ce build : il ne sert pas `/charts` tant qu'il n'est pas
+  relancé ;
+- la purge elle-même n'est mesurée que pour la bibliothèque, par le même mécanisme de MongoDB ; pour
+  les charts, ce sont l'index et sa durée qui sont vérifiés ;
+- le déploiement : `nest-mongo-user/docs/deploy-2026-12.md`, § 6, **après** le § 5 vérifié.
 
 ---
 
@@ -511,11 +547,11 @@ c'est la raison du refus bruyant d'un format plus récent à partir d'ici.
   celui de la bibliothèque, sans traduction à l'envoi ni à la lecture. Ce que deviennent les
   watchlists déjà rangées reste à décider : celle du téléphone est sans doute encore au format 1,
   si son APK précède l'étape 1 (non vérifié).
-- **La paire dans la requête n'est éprouvée nulle part encore.** L'étape 4b le fait dans les tests
-  e2e avec `HYPE/USDC` et `xyz:BRENTOIL`. Lu dans Angular 21 (`standardEncoding` de `HttpParams`) :
-  il échappe la valeur, puis y remet `@`, `:`, `/` et quelques autres, que la RFC 3986 permet dans
-  une requête ; `HYPE/USDC` part donc tel quel. Que le serveur le relise à l'identique reste à
-  mesurer.
+- **La paire dans la requête est éprouvée côté compte** (étape 4b), avec `HYPE/USDC` et
+  `xyz:BRENTOIL`, échappées ou non. Lu dans Angular 21 (`standardEncoding` de `HttpParams`) : il
+  échappe la valeur, puis y remet `@`, `:`, `/` et quelques autres, que la RFC 3986 permet dans une
+  requête ; `HYPE/USDC` part donc tel quel. Ce que l'app envoie vraiment reste à voir dans le réseau
+  du navigateur, à l'étape 5.
 - **Un intervalle qu'un build ne connaît pas** : le compte l'accepte, puisqu'il ne contrôle qu'une
   forme. L'app qui le reçoit doit ouvrir le chart sans le réécrire, comme un `schemaVersion` plus
   récent, et non faire échouer toute la watchlist comme le fait aujourd'hui `readEnvelope` (étape 5).
