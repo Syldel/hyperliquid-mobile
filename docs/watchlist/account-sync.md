@@ -57,10 +57,10 @@ Ce que ça entraîne :
 - **retirer une paire laisse une trace** (`deletedAt`), comme une stratégie ; la rajouter écrit sur
   cette trace et la fait revivre. Le chart repart **vierge**, comme aujourd'hui : la trace n'est
   pas restaurée ;
-- ⚠️ **les caractères permis dans le nom** se mesurent avant d'écrire le contrat, sur les marchés
-  réels (standard et dex HIP-3) : le `:` passe dans une URL, un `/` poserait problème derrière le
-  proxy de production. La watchlist ne liste aujourd'hui que des marchés Hyperliquid
-  (`LISTABLE_EXCHANGE`) ;
+- **les caractères permis dans le nom**, mesurés à l'étape 3 sur les marchés réels : lettres,
+  chiffres, le `:` d'un dex HIP-3 et le `/` d'une paire spot. Ce `/` fait voyager la paire dans la
+  requête et non dans le chemin (voir [Le contrat et le compte](#le-contrat-et-le-compte)). La
+  watchlist ne liste aujourd'hui que des marchés Hyperliquid (`LISTABLE_EXCHANGE`) ;
 - un chart ouvert depuis une paire du bot, hors watchlist, ne range toujours rien.
 
 ---
@@ -187,8 +187,10 @@ encore reçue. Une référence orpheline n'est jamais retirée — c'est déjà 
 **Le contrat** va dans `trading-shared-types` (`chart-layout.ts`), écrit comme celui d'un service
 distant, sur le modèle de `strategy-library.ts` :
 
-- `GET /charts`, traces comprises ; `PUT /charts/:coin` avec `expectedVersion` (0 pour une
-  création) ; `DELETE /charts/:coin?expectedVersion=n`, qui laisse une trace ;
+- `GET /charts`, traces comprises ; `PUT /charts?coin=<paire>` avec `expectedVersion` (0 pour une
+  création) ; `DELETE /charts?coin=<paire>&expectedVersion=n`, qui laisse une trace. La paire
+  voyage dans la requête, et non dans le chemin comme l'`id` d'une stratégie : voir l'étape 3,
+  plus bas ;
 - **le compte contrôle l'enveloppe, pas le contenu** : la paire, l'intervalle, les dates,
   `schemaVersion` et la taille. Un champ inconnu de l'enveloppe est refusé. La configuration
   elle-même (`layout`) est rangée sans être lue, comme le `block` d'une stratégie : la
@@ -201,15 +203,71 @@ distant, sur le modèle de `strategy-library.ts` :
   contenu fait donc monter `schemaVersion`.
 
 Taille estimée le 2026-12-15 à environ 1,8 ko pour un chart chargé (six indicateurs dont un RSI à
-niveaux et deux bandes de Bollinger, deux stratégies, deux expressions). ⚠️ Un JSON construit à la
-main, pas une mesure sur des données réelles. Un document par chart tient donc largement sous les
-32 Kio d'un document de stratégie ; une watchlist entière en un seul document ne les tiendrait pas.
+niveaux et deux bandes de Bollinger, deux stratégies, deux expressions), puis à l'étape 3 avec le
+modèle des indicateurs de l'app : 2 172 caractères pour un chart courant, 5 955 pour un chart lourd.
+⚠️ Des JSON construits, pas une mesure sur des données réelles. Un document par chart tient donc
+largement sous les 32 Kio d'un document de stratégie ; une watchlist entière en un seul document ne
+les tiendrait pas.
 
 **Côté compte** : une collection `chart_layouts`, un document par (`ownerId`, paire) tenu par un
 index unique, les écritures conditionnées sur la version en une seule opération Mongo, les traces
 purgées par un index TTL, et la suppression avec le compte (`removeAllOf`, appelé par
 `internal-users.controller.ts`). Le nom dit qu'on y range la configuration d'un chart, pas ses
 bougies.
+
+## L'étape 3 telle qu'elle est faite (2026-12-15)
+
+`trading-shared-types`, `src/charts/chart-layout.ts`. Le document : `coin`, `interval`, `addedAt`,
+`updatedAt`, `schemaVersion` et `layout`, la configuration, que le compte range sans la lire. Son
+type reste dans l'app : `ChartLayoutDocument<L>` prend celui qu'elle lui donne.
+
+**La paire voyage dans la requête** (`?coin=`), et non dans le chemin. Mesuré le 2026-12-15 sur
+l'API publique (`allPerpMetas`, `spotMeta`, deux lectures) :
+
+| marchés                                              | nombre | caractères                                   | le plus long          |
+| ---------------------------------------------------- | ------ | -------------------------------------------- | --------------------- |
+| perps, 11 dex, délistés compris                      | 583    | lettres, chiffres, le `:` du préfixe de dex  | 14 (`vntl:ANTHROPIC`) |
+| spot, sous le nom d'affichage que la watchlist range | 361    | majuscules, chiffres, **un `/` dans chacun** | 11 (`MANLET/USDC`)    |
+
+Le sélecteur de la watchlist propose le spot : une paire comme `HYPE/USDC` peut donc y entrer, et
+`PURR/USDC` garde son `/` même sous son nom de protocole. Dans un chemin, il voyagerait en `%2F`, que
+des proxys décodent ou refusent — l'échec ne se serait vu qu'en production. Freqtrade ne met jamais
+une paire dans un chemin (ses seuls paramètres de chemin sont un identifiant de trade, de verrou ou
+un nom de stratégie), et AIP-122 veut qu'un identifiant d'URL n'emploie aucun caractère à échapper.
+Les deux lus en brut.
+
+**Le compte contrôle des formes, jamais une liste**, parce que les listes appartiennent à
+Hyperliquid :
+
+- la paire, `CHART_COIN_PATTERN` : les deux formes que la watchlist range et rien d'autre — des
+  lettres et des chiffres, puis au plus un `:` (dex) ou un `/` (paire spot) suivi d'autant de
+  lettres et de chiffres, 20 au plus par partie (le double de la plus longue mesurée). Un nom de
+  protocole du spot (`@107`) ou une autre notation (`BTC-USD`) sont refusés : la watchlist n'en
+  produit pas. Un nom qu'Hyperliquid écrirait autrement serait refusé en le nommant, et le motif
+  s'élargirait sur une mesure ;
+- l'intervalle, `CHART_INTERVAL_PATTERN` : un nombre et une unité (`m`, `h`, `d`, `w`, `M`). Les
+  quatorze intervalles d'Hyperliquid y entrent ; les libellés de l'app (`4H`) et les codes de
+  `ChartInterval` (`240`) non. Un intervalle qu'Hyperliquid ajouterait passerait sans redéployer le
+  compte.
+
+**Les bornes** : 32 768 caractères par chart, comme une stratégie, plus de cinq fois le chart lourd
+estimé ; **200 charts** par compte, traces comprises. Ce sont des garde-fous contre un défaut qui
+écrirait en boucle, pas des choix d'architecture. Ce qu'elles bornent est la **configuration** des
+charts, jamais leurs bougies, qui viennent d'Hyperliquid à l'ouverture du chart comme aujourd'hui.
+Cette configuration existe deux fois : sur l'appareil, où la watchlist entière est une seule valeur
+réécrite à chaque geste, et sur le compte, dont `GET /charts` rend tout à chaque synchronisation —
+à des moments clés, jamais en changeant de page, puisque l'écran lit la copie de l'appareil. Vingt
+charts courants font environ 45 ko ; 200 charts lourds, environ 1,2 Mo. Une paire n'ayant qu'un
+document, les traces ne dépassent pas le nombre de paires retirées depuis 90 jours, durée reprise
+des stratégies.
+
+**Deux règles partagées avec la bibliothèque** : un instant en millisecondes et la version attendue
+(0 pour une écriture, 1 pour une suppression) ne sont plus écrits qu'une fois, dans
+`contract-checks.ts`. `strategy-library.ts` s'y appuie, sans que son contrat change.
+
+**Éprouvé.** 905 tests passent (`npm run verify` du paquet : typecheck, lint, tests, build), dont
+ceux du contrat des charts. Vingt-six règles cassées une à une : chacune fait tomber au moins un
+test, et les deux règles partagées en font tomber un des charts **et** un des stratégies.
 
 ## La base `workspace`
 
@@ -439,5 +497,18 @@ c'est la raison du refus bruyant d'un format plus récent à partir d'ici.
 
 ## ⚠️ Ouvert
 
-- **Les caractères permis dans le nom d'une paire**, à mesurer (étape 3).
-- **Le nombre maximal de charts** par compte, traces comprises (étape 3).
+- **Le document de l'app porte ses trois listes à plat** (`activeIndicators`, `strategyRefs`,
+  `expressionRefs`) ; le contrat les veut dans `layout`, et le refuse autrement en les nommant.
+  Décidé le 2026-12-15 : à l'étape 5, le document de l'app **prend la forme du contrat**, comme
+  celui de la bibliothèque, sans traduction à l'envoi ni à la lecture. Ce que deviennent les
+  watchlists déjà rangées reste à décider : celle du téléphone est sans doute encore au format 1,
+  si son APK précède l'étape 1 (non vérifié).
+- **La paire dans la requête n'est éprouvée nulle part encore.** L'étape 4b le fait dans les tests
+  e2e avec `HYPE/USDC` et `xyz:BRENTOIL`. Lu dans Angular 21 (`standardEncoding` de `HttpParams`) :
+  il échappe la valeur, puis y remet `@`, `:`, `/` et quelques autres, que la RFC 3986 permet dans
+  une requête ; `HYPE/USDC` part donc tel quel. Que le serveur le relise à l'identique reste à
+  mesurer.
+- **Un intervalle qu'un build ne connaît pas** : le compte l'accepte, puisqu'il ne contrôle qu'une
+  forme. L'app qui le reçoit doit ouvrir le chart sans le réécrire, comme un `schemaVersion` plus
+  récent, et non faire échouer toute la watchlist comme le fait aujourd'hui `readEnvelope` (étape 5).
+- **La taille d'un chart** reste estimée, pas mesurée sur la watchlist réelle du téléphone.

@@ -317,10 +317,11 @@ La watchlist et la configuration de chaque chart (indicateurs, stratégies et ex
 qui est affiché ou masqué, l'intervalle) rejoindront le compte comme la bibliothèque de stratégies : on
 modifie sans session, rien ne part sans session valide. Un chart par paire, la paire étant l'identité du
 document ; des envois à des moments clés et non à chaque geste ; les conflits réglés par une fusion
-élément par élément. **Les étapes 1 et 2 sont faites** (2026-12-15) : la watchlist est rangée dans
-la forme que la synchronisation demandera, l'intervalle choisi dans le chart s'enregistre, et le
-mécanisme de synchronisation des stratégies est devenu commun, dans l'app comme dans le compte ; rien
-ne part encore vers le compte pour la watchlist. Les décisions, ce qui en est écarté et l'ordre de
+élément par élément. **Les étapes 1 à 3 sont faites** (2026-12-15) : la watchlist est rangée dans
+la forme que la synchronisation demandera, l'intervalle choisi dans le chart s'enregistre, le
+mécanisme de synchronisation des stratégies est devenu commun, dans l'app comme dans le compte, et
+le contrat des charts est écrit dans les types partagés ; rien ne part encore vers le compte pour la
+watchlist. Les décisions, ce qui en est écarté et l'ordre de
 réalisation : [watchlist/account-sync.md](watchlist/account-sync.md).
 
 ## Plus tard : le mode de marge et le levier depuis le mobile
