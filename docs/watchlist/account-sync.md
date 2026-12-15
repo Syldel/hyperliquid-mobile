@@ -288,41 +288,49 @@ s'ajoute, sur la même connexion.
   bibliothèque de stratégies, dont un chart ne fait pas partie), `research` ou `lab` (ni la
   marketplace ni l'usage manuel du chart), `studio` (ne dit rien de précis).
 
-Ce que le renommage touche, relevé le 2026-12-15 :
+**Revue avec l'inventaire complet** (2026-12-15, code de `nest-mongo-user` et base de développement
+lue en lecture seule) : la base des comptes range `users`, `login_throttles`, `pairs`,
+`pair_versions`, `exchange_switches` et `bot_decisions` ; celle des stratégies, `strategies` et
+`published_strategies`, rien d'autre. Le bot n'appelle que `/internal/users` et
+`/internal/bot-decisions`. La séparation se dit donc ainsi : **la base des comptes range ce que le bot
+exécute ou écrit, et les secrets du compte ; `workspace`, ce que l'utilisateur écrit et que le bot ne lit
+jamais.** Les paires y restent : c'est la configuration que le bot trade, surveillée et lue avec le
+compte.
 
-- **le code de `nest-mongo-user`** : 55 occurrences dans 14 fichiers, renommées ensemble —
-  `STRATEGIES_DATABASE` → `WORKSPACE_DATABASE`, `STRATEGIES_CONNECTION` (valeur `'strategies'`) →
-  `WORKSPACE_CONNECTION`, `requireStrategiesDatabase` → `requireWorkspaceDatabase` avec son spec, la
-  mise en place des tests e2e (`strategies-test`), le README, `.env.example`, la doc de déploiement.
-  Ni l'app ni le bot ne le voient : ils ne connaissent que les routes. Le `.env` local, sur le PC et
-  sur le Mac, est à mettre à jour ;
-- **Atlas** : en production, `nestuser` a `readWriteAnyDatabase`, rien à faire ; en développement,
-  `mongo-user-dev` n'a de droits que sur ses bases : `readWrite` sur `workspace-dev` a été posé par
-  l'utilisateur le 2026-12-15 ;
-- **les données : une copie, obligatoire.** Laisser l'app tout renvoyer ne marcherait pas : chaque
-  appareil repose sur des versions que la nouvelle base n'aurait pas, et chaque stratégie y
-  paraîtrait absente du compte (« la retirer ici ou la renvoyer ») ; `forkedFrom` n'est écrit que
-  par le compte ; les publications n'existent que sur le compte. La copie reprend les documents
-  tels quels, versions et traces comprises.
+**Démarrée vide** — décidé par l'utilisateur le 2026-12-15, à un stade où il accepte de perdre
+stratégies, publications et même paires, tout sauf les comptes. Une copie (`$out`, puis une
+comparaison document par document) avait été prévue ; elle n'a plus d'objet. Ce que ça entraîne, lu
+dans l'app :
 
-**La copie** suit la méthode du 2026-12-08 (`nest-mongo-user/docs/deploy-2026-12.md`) : `$out` vers
-l'autre base, puis une **comparaison document par document** — ce jour-là, la connexion avait été
-coupée deux fois alors que tout était arrivé. `$out` ne copie pas les index ; `StrategiesService` et
-`MarketplaceService` créent les leurs au démarrage (`model.init()` dans `onModuleInit`), à vérifier
-dans Atlas après le premier démarrage.
+- à la synchronisation suivante, chaque stratégie paraît absente du compte, et l'app demande de la
+  **retirer ici** ou de la **renvoyer**. Renvoyée, elle garde son `id` et repart en version 1 ; une
+  copie de la marketplace perd son origine (`forkedFrom`), et le journal le dit. Une stratégie qui
+  avait un changement en attente devient une copie « (conflict …) » ;
+- les publications de la marketplace sont perdues ;
+- ⚠️ une paire dont la stratégie vient de la bibliothèque (« From "X" vN ») compare vN à la version 1,
+  et dit à tort « library not synced » jusqu'à ce qu'on re-sélectionne sa stratégie. Affichage
+  seulement : le bot ne lit pas la provenance. Les paires sont gardées, la base des comptes n'est pas
+  touchée par cette étape.
 
-**En production**, dans cet ordre :
+## L'étape 4a telle qu'elle est faite (2026-12-15)
 
-1. ne rien modifier pendant la copie — app fermée sur les appareils, ou service arrêté ;
-2. copier `strategies` vers `workspace`, comparer ;
-3. poser `WORKSPACE_DATABASE=workspace` sur Dokku (`config:set --no-restart`), déployer ;
-4. lire `Using MongoDB database "workspace"` dans le journal, puis vérifier depuis l'app : les
-   stratégies affichent « Synced », la marketplace liste ses publications ;
-5. garder `strategies` deux à quatre semaines. Revenir en arrière, c'est redéployer le code
-   précédent, `STRATEGIES_DATABASE` restant posée ; ce qui a été écrit entre-temps reste dans
-   `workspace`. Ensuite, supprimer `strategies` et la variable — **définitif**.
+Dans `nest-mongo-user` : `WORKSPACE_DATABASE` remplace `STRATEGIES_DATABASE`, la connexion
+`WORKSPACE_CONNECTION` (`src/database/workspace-connection.ts`) sort du module des stratégies pour
+que les charts la partagent, `requireWorkspaceDatabase` garde les mêmes refus, et les tests e2e
+rangent dans `workspace-test`. Une ancienne variable encore posée n'est plus lue et le journal le
+dit ; une variable nouvelle absente fait refuser le démarrage en nommant celle qu'elle remplace. Le
+`.env` du PC est à jour ; celui du MacBook est à faire.
 
-Le développement suit le même chemin, de `strategies-dev` vers `workspace-dev`.
+**Éprouvé.** 328 tests unitaires et 200 e2e passent, typecheck et lint compris. Le code construit,
+démarré sur un autre port sans webhook vers le bot, a ouvert `workspace-dev` et y a créé
+`strategies` et `published_strategies` vides avec leurs index ; une route répond `401` sans jeton ;
+`strategies-dev` et la base des comptes sont intactes. Démarré avec l'ancienne variable posée, il le
+signale.
+
+⚠️ **Non fait** : le service en marche sur le PC (port 3010) n'a pas redémarré, il sert encore
+`strategies-dev` ; le déploiement en production et la suppression des anciennes bases sont à faire
+par l'utilisateur, selon `nest-mongo-user/docs/deploy-2026-12.md`, § 5. Le passage dans l'app (la
+question des stratégies, la re-sélection des paires) n'a pas été vu : il demande une session.
 
 ---
 
@@ -427,7 +435,7 @@ document par compte.
 | 1     | le chart en document versionné, identifié par sa paire ; l'intervalle rangé ; les marques de l'étage local ; identifiants uniques ; migration de `watchlist_items` ; lecture seule d'un format plus récent | app, sans réseau       |
 | 2     | le moteur de synchronisation extrait, les stratégies inchangées                                                                                                                                            | app, `nest-mongo-user` |
 | 3     | le contrat `chart-layout.ts`, puis un tag                                                                                                                                                                  | `trading-shared-types` |
-| 4a    | la base renommée `workspace`, données copiées ; déployée seule et vérifiée                                                                                                                                 | `nest-mongo-user`      |
+| 4a    | la base renommée `workspace`, démarrée vide ; déployée seule et vérifiée                                                                                                                                   | `nest-mongo-user`      |
 | 4b    | la collection `chart_layouts`, les routes, la suppression avec le compte, les tests e2e                                                                                                                    | `nest-mongo-user`      |
 | 5     | la synchronisation des charts : moments clés, fusion, jonction, ligne d'état, journal ; éprouvée à deux appareils (le volet et Chrome) puis sur le téléphone                                               | app                    |
 
