@@ -139,9 +139,9 @@ requête conditionnelle de HTTP.
 **Mesuré le 2026-12-15** sur `nest-mongo-user`, par un test e2e jetable, supprimé depuis :
 `GET /charts` rend un ETag faible (`W/"…"`), qu'Express pose par défaut et calcule sur le corps ;
 renvoyé dans `If-None-Match`, la réponse est `304`, corps vide ; après une écriture, `200` et un
-autre ETag. Aucun `Cache-Control` n'est posé. Rien à coder côté compte : un test e2e figera ce
-comportement à l'étape 5, pour qu'une mise à jour d'Express ou un réglage `etag` ne le retire pas
-en silence.
+autre ETag. Aucun `Cache-Control` n'est posé. Côté compte, une seule chose manquait, trouvée à l'étape 5c :
+exposer l'ETag par CORS (plus bas). Le test e2e de l'étape 5c fige l'ETag, le `304` et cette
+exposition, pour qu'une mise à jour d'Express ou un réglage ne les retire pas en silence.
 
 ⚠️ Ce qu'il faut tenir :
 
@@ -155,9 +155,16 @@ en silence.
 - **Angular traite un `304` comme une erreur** : `HttpXhrBackend` ne tient pour réussi qu'un statut
   de 200 à 299 (lu dans `@angular/common`). La lecture le reconnaît explicitement ; un `304` reçu
   sans ETag envoyé est une erreur.
-- ⚠️ **Non vérifié** : que le navigateur et la WebView du téléphone rendent le `304` à l'app quand
-  c'est elle qui envoie `If-None-Match`, au lieu de le résoudre par leur propre cache. À mesurer
-  dans l'onglet Réseau, puis sur le téléphone par `chrome://inspect`.
+- **L'ETag doit être exposé par CORS.** L'app lit le compte d'une autre origine — le serveur de
+  développement, la WebView du téléphone (`https://localhost`, sans `CapacitorHttp`) —, et un en-tête
+  de réponse hors des quelques-uns que CORS laisse lire d'office n'arrive pas au code de la page :
+  `ETag` n'en est pas (Fetch, « CORS-safelisted response-header name », lu en brut le 2026-12-17).
+  `nest-mongo-user` ne l'exposait pas ; il le fait depuis l'étape 5c (`src/cors-options.ts`).
+  `If-None-Match`, lui, passe la requête préliminaire sans réglage. Un compte qui ne donnerait pas
+  d'ETag ne casse rien — chaque lecture rend tout —, et le moteur le dit dans la console ;
+- **le navigateur ne résout pas ce `304` lui-même** : une requête qui porte `If-None-Match` passe en
+  mode de cache `no-store` (Fetch, « cache mode », lu le même jour). Le `304` arrive donc à l'app.
+  ⚠️ À voir quand même dans l'onglet Réseau, puis sur le téléphone par `chrome://inspect` (5f).
 - Une écriture de l'appareil change l'ETag : la lecture suivante rend une fois la liste complète.
   Accepté.
 
@@ -785,6 +792,55 @@ garde a été retirée plutôt que gardée sans preuve.
 - les noms des stratégies dans le journal d'une fusion viendront du service (5d) ; d'ici là, une
   stratégie y est nommée par son identifiant ;
 - rien ne touche encore le réseau.
+
+## L'étape 5c telle qu'elle est faite (2026-12-17)
+
+Le moteur commun (`core/sync/collection-sync.ts`) gagne quatre choses, que les stratégies n'utilisent
+pas — leurs specs passent sans retouche :
+
+- **`send()`, un envoi sans lecture** : il envoie ce qui attend, sans `GET`. Rien à envoyer, rien ne
+  part, pas même une requête, et la ligne d'état ne passe pas par « Syncing… ». Avant la jonction,
+  ou contre un autre service que celui rejoint, rien ne part non plus : c'est une lecture qui en
+  décide. Un conflit s'y règle comme dans une lecture. Il finit sur une phase à part, `sent` : ce qui
+  est ici est sur le compte, mais rien n'a été relu, et `lastSyncedAt` ne bouge pas ;
+- **la file des passages** : un passage demandé pendant un autre est fait juste après, une seule
+  fois, et c'est une lecture si l'une des demandes en était une — elle envoie aussi ;
+- **la lecture conditionnelle**, quand les routes de la collection la permettent
+  (`CollectionApi.listIfChanged`) : l'ETag de la dernière liste appliquée part dans `If-None-Match`,
+  et un `304` ne fait rien appliquer. L'ETag se range avec le lien du compte
+  (`AccountLink.listEtag`), dans l'écriture même de l'état que la liste a produit ; une lecture qui
+  laisse des documents disparus ne le garde pas ; une jonction n'en garde pas ; un autre service
+  l'oublie avec le lien. Le perdre ne coûtant qu'une lecture complète, il ne change aucun format
+  rangé : un build plus ancien l'ignore. `conditionalList` (`core/sync/conditional-list.util.ts`)
+  lit la réponse telle qu'Angular la rend, `304` compris — un `304` sans ETag envoyé lève ;
+- **les choix de la jonction** vont jusqu'à elle : `confirmJoin(choices)`, puis
+  `CollectionJoin.apply(…, choices)`. `applyChartJoin` prend désormais `now` avant `choices`,
+  facultatifs, pour s'y brancher tel quel.
+
+Côté compte (`nest-mongo-user`) : **l'ETag exposé par CORS**, et le test e2e qui fige l'ETag faible,
+le `304` sans corps, un ETag d'un autre compte qui ne vaut rien, l'exposition sur la liste comme sur
+le `304`, `If-None-Match` permis par la requête préliminaire, et aucune autre origine. Le CORS de
+`main.ts` est sorti dans `src/cors-options.ts`, pour que l'e2e éprouve celui de la production.
+
+**Éprouvé.** Le faux compte des specs du moteur répond sous condition comme Express — un ETag calculé
+sur le corps, un `304` sans corps —, et son `304` passe par `conditionalList` sous la forme
+qu'Angular lui donne (`HttpErrorResponse`, corps `null`, lu dans `@angular/common` 21.2).
+`npm run verify` passe : 2 773 tests, lint, format et build. Côté compte : 340 tests, 240 e2e, lint, typecheck, build. Mutations, dans la copie
+pour l'app et en place pour le compte, où aucun serveur ne tournait en mode watch :
+19 pour l'app et 3 pour le compte, toutes
+attrapées. Une ne compilait pas d'abord — la condition mutée ne restreignait plus le type — et a été
+réécrite pour compiler.
+
+Un premier lancement des e2e du compte est resté bloqué douze minutes avant même de démarrer
+`mongod`, sans rien écrire ; arrêté, puis relancé à l'identique, il a passé en deux secondes. Cause
+non trouvée : à reconnaître si ça se reproduit.
+
+⚠️ **Non fait** :
+
+- rien n'appelle encore le moteur des charts : l'API de `/charts` et le service de synchronisation,
+  avec ses moments, sont l'étape 5d ;
+- l'ETag et le `304` dans un vrai navigateur et sur le téléphone : 5f ;
+- la ligne d'état des charts dira la phase `sent` (5e).
 
 ## ⚠️ Ouvert
 

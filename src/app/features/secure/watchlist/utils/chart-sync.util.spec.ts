@@ -571,7 +571,7 @@ describe('the first join', () => {
       local: [{ coin: 'ETH', outcome: 'send' }],
       fromAccount: ['BTC'],
     });
-    expect(applyChartJoin(stray, records, SERVICE, new Map(), NOW).entries).toEqual([
+    expect(applyChartJoin(stray, records, SERVICE, NOW).entries).toEqual([
       entry(eth, 0, 'write'),
       entry(chart('BTC'), 2, 'none'),
     ]);
@@ -611,13 +611,13 @@ describe('the first join', () => {
     ];
 
     it('keeps the account’s configuration of a pair that differs, unless this device is chosen', () => {
-      const byDefault = applyChartJoin(local(), records(), SERVICE, new Map(), NOW);
+      const byDefault = applyChartJoin(local(), records(), SERVICE, NOW);
       const deviceChosen = applyChartJoin(
         local(),
         records(),
         SERVICE,
-        new Map([['BTC', 'device']]),
         NOW,
+        new Map([['BTC', 'device']]),
       );
 
       expect(byDefault.entries[0]).toEqual(entry(chart('BTC', { interval: '1d' }), 3, 'none'));
@@ -627,7 +627,7 @@ describe('the first join', () => {
     });
 
     it('takes the account’s chart of a pair already there, sends the others, brings the rest', () => {
-      const joined = applyChartJoin(local(), records(), SERVICE, new Map(), NOW);
+      const joined = applyChartJoin(local(), records(), SERVICE, NOW);
 
       expect(joined.entries.slice(1)).toEqual([
         entry(chart('ETH', { updatedAt: 999 }), 1, 'none'),
@@ -644,7 +644,7 @@ describe('the first join', () => {
         '2026-12-15T11:00:00.000Z',
       );
 
-      const joined = applyChartJoin(local(), [trace], SERVICE, new Map(), NOW);
+      const joined = applyChartJoin(local(), [trace], SERVICE, NOW);
 
       expect(joined.entries[1]).toEqual(
         entry(eth, 4, 'write', chart('ETH', { activeIndicators: [ema] })),
@@ -652,7 +652,7 @@ describe('the first join', () => {
     });
 
     it('says in the journal what joining did', () => {
-      const joined = applyChartJoin(local(), records(), SERVICE, new Map([['BTC', 'device']]), NOW);
+      const joined = applyChartJoin(local(), records(), SERVICE, NOW, new Map([['BTC', 'device']]));
 
       expect(joined.journal).toEqual([
         {
@@ -666,7 +666,7 @@ describe('the first join', () => {
     });
 
     it('names the pairs whose account configuration was chosen', () => {
-      const joined = applyChartJoin(local(), records(), SERVICE, new Map(), NOW);
+      const joined = applyChartJoin(local(), records(), SERVICE, NOW);
 
       expect(joined.journal[0].detail).toBe('1 to send, 1 already there, 1 taken from the account');
       expect(joined.journal[1]).toEqual({
@@ -684,8 +684,8 @@ describe('the first join', () => {
         local(),
         [record(newer, 3)],
         SERVICE,
-        new Map([['BTC', 'device']]),
         NOW,
+        new Map([['BTC', 'device']]),
       );
 
       expect(joined.entries[0]).toEqual(entry(newer, 3, 'none'));

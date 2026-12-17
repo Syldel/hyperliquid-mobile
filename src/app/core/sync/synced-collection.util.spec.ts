@@ -8,6 +8,7 @@ import {
   unreadJournal,
   withJournal,
   withJournalRead,
+  withListEtag,
   withLocalRemoval,
   withLocalWrite,
   withSyncedAt,
@@ -121,6 +122,40 @@ describe('synced collection', () => {
 
     expect(withSyncedAt(alone, 5)).toBe(alone);
     expect(withSyncedAt(joined, 5).account?.lastSyncedAt).toBe(5);
+  });
+
+  describe('the ETag of the list applied', () => {
+    const link = { serviceUrl: 'http://u', joinedAt: 1, lastSyncedAt: 2 };
+
+    it('is kept with the account link, and forgotten when there is none to keep', () => {
+      const joined = notes([], { account: link });
+
+      const tagged = withListEtag(joined, 'W/"2-a"');
+
+      expect(tagged.account).toEqual({ ...link, listEtag: 'W/"2-a"' });
+      expect(withListEtag(tagged, null).account).toStrictEqual(link);
+    });
+
+    it('rewrites nothing when it does not change, or before joining', () => {
+      const tagged = notes([], { account: { ...link, listEtag: 'W/"2-a"' } });
+      const alone = notes([]);
+
+      expect(withListEtag(tagged, 'W/"2-a"')).toBe(tagged);
+      expect(withListEtag(notes([], { account: link }), null).account).toStrictEqual(link);
+      expect(withListEtag(alone, 'W/"2-a"')).toBe(alone);
+    });
+
+    // Le perdre ne coûte qu'une lecture complète : illisible, il est oublié, sans lever.
+    it('is read back, or forgotten when it cannot be read', () => {
+      const read = (listEtag: unknown) =>
+        readAccountState({ account: { ...link, listEtag } }, () => new Error('unreadable link'))
+          .account;
+
+      expect(read('W/"2-a"')).toEqual({ ...link, listEtag: 'W/"2-a"' });
+      expect(read(42)).toStrictEqual(link);
+      expect(read('')).toStrictEqual(link);
+      expect(read(undefined)).toStrictEqual(link);
+    });
   });
 
   describe('reading what is stored', () => {

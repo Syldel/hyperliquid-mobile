@@ -101,6 +101,11 @@ export type SyncPhase<P> =
   | { kind: 'syncing' }
   /** Le dernier passage a relu le compte et envoyé ce qu'il pouvait. */
   | { kind: 'synced'; at: number }
+  /**
+   * Le dernier passage a envoyé ce qu'il pouvait, sans relire le compte (`CollectionSync.send`) :
+   * ce qui est ici est sur le compte, ce qu'un autre appareil a changé n'est pas encore ici.
+   */
+  | { kind: 'sent'; at: number }
   /** Cet appareil n'a pas encore rejoint le compte, et la jonction enverrait quelque chose. */
   | { kind: 'join-needed'; plan: P }
   /** Le compte a refusé le jeton (`401`) : il faut se reconnecter. */

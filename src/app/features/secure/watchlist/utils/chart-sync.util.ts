@@ -328,8 +328,8 @@ export function applyChartJoin(
   watchlist: WalletWatchlist,
   records: readonly ChartRecord[],
   serviceUrl: string,
-  choices: ReadonlyMap<string, ChartSide>,
   now: number,
+  choices: ReadonlyMap<string, ChartSide> = new Map(),
 ): WalletWatchlist {
   const byCoin = new Map(records.map((record) => [record.coin, record]));
   const entryOf = WATCHLIST_SHAPE.entry;
