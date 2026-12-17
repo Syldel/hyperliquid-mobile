@@ -185,6 +185,16 @@ export function describeSyncEvent(event: SyncEvent): string {
       return `${name}: ${event.detail ?? 'kept as a copy'}.`;
     case 'deletion-not-applied':
       return `${name} was not deleted: it was ${event.detail ?? 'changed elsewhere'}.`;
+    // Les règles des charts, jamais produites par la bibliothèque : une stratégie en conflit est
+    // gardée en copie. Décrites quand même, le journal étant commun.
+    case 'merged':
+      return `${name} was changed here and on another device, and merged${event.detail ? `: ${event.detail}` : ''}.`;
+    case 'conflict':
+      return `${name} was changed here and on another device: choose which to keep${event.detail ? ` (${event.detail})` : ''}.`;
+    case 'conflict-resolved':
+      return `${name}: conflict settled${event.detail ? `, ${event.detail}` : ''}.`;
+    case 'kept-after-deletion':
+      return `${name} was deleted on another device, but changed here: kept, and sent back.`;
     case 'removed-not-on-account':
       return `${name} was no longer on the account, and was removed here.`;
     case 'sent-back':

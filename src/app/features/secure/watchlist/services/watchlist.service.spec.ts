@@ -339,6 +339,7 @@ describe('WatchlistService — names, removal and legacy charts', () => {
           base: 0,
           baseDocument: null,
           pending: 'write',
+          conflict: null,
         },
       ],
       account: null,
@@ -395,7 +396,9 @@ describe('WatchlistService — names, removal and legacy charts', () => {
     storage.store.set('watchlist_items', {
       [WALLET_A]: {
         format: WALLET_WATCHLIST_FORMAT,
-        entries: [{ document: newerChart, base: 0, baseDocument: null, pending: 'write' }],
+        entries: [
+          { document: newerChart, base: 0, baseDocument: null, pending: 'write', conflict: null },
+        ],
         account: null,
         journal: [],
         journalReadAt: 0,

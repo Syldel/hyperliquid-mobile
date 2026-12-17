@@ -192,4 +192,45 @@ describe('describeSyncEvent', () => {
       "“HMA”: changed on another device (version 3): this device's version is kept as “HMA (conflict 12-01 14:03)”.",
     );
   });
+
+  // Les événements des charts : le journal est commun, chacun doit pouvoir s'y lire.
+  it('tells a merge, with what it kept, and a chart kept after a deletion elsewhere', () => {
+    expect(
+      describeSyncEvent({
+        at: 1,
+        kind: 'merged',
+        name: 'BTC',
+        detail: 'EMA 21 removed on another device but changed here: kept',
+      }),
+    ).toBe(
+      '“BTC” was changed here and on another device, and merged: EMA 21 removed on another device but changed here: kept.',
+    );
+    expect(describeSyncEvent({ at: 1, kind: 'merged', name: 'BTC' })).toBe(
+      '“BTC” was changed here and on another device, and merged.',
+    );
+    expect(describeSyncEvent({ at: 1, kind: 'kept-after-deletion', name: 'BTC' })).toBe(
+      '“BTC” was deleted on another device, but changed here: kept, and sent back.',
+    );
+  });
+
+  it('tells a conflict waiting for a choice, and the choice made', () => {
+    expect(
+      describeSyncEvent({
+        at: 1,
+        kind: 'conflict',
+        name: 'BTC',
+        detail: 'interval: 4H here, 1D on the account',
+      }),
+    ).toBe(
+      '“BTC” was changed here and on another device: choose which to keep (interval: 4H here, 1D on the account).',
+    );
+    expect(
+      describeSyncEvent({
+        at: 1,
+        kind: 'conflict-resolved',
+        name: 'BTC',
+        detail: 'the account’s values kept',
+      }),
+    ).toBe('“BTC”: conflict settled, the account’s values kept.');
+  });
 });

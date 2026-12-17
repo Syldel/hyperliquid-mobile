@@ -178,16 +178,20 @@ Aucun échec ne passe en silence, comme pour les stratégies :
 - une **ligne d'état** en haut de la page Watchlist : « 2 charts not on your account yet ·
   Sign in », « Synced at 14:03 », « Sync failed: … · Retry » ;
 - une marque sur une carte non synchronisée ;
-- le **journal des passages**, qui dit en particulier ce qu'une fusion a remplacé.
+- une marque sur une carte **dont un conflit attend un choix**, et sur son chart un bandeau qui nomme
+  chaque conflit avec ses deux valeurs : « Interval: 4H here, 1D on the account · Keep this device ·
+  Keep the account » ;
+- le **journal des passages**, qui dit en particulier ce qu'une fusion a gardé, chaque conflit et le
+  choix fait.
 
 ---
 
 # Les conflits : fusion élément par élément
 
-Décidé le 2026-12-15. Le cas réel, fréquent avec un jeton d'une heure : le téléphone reste deux
-jours sans session et l'on y modifie BTC, pendant que le PC, connecté, envoie une autre
-modification de BTC. À la connexion suivante du téléphone, le compte refuse son écriture
-(`409 STALE_VERSION`) et rend sa version.
+Décidé le 2026-12-15, revu le 2026-12-17 pour le conflit sur un même champ (voir plus bas). Le cas
+réel, fréquent avec un jeton d'une heure : le téléphone reste deux jours sans session et l'on y
+modifie BTC, pendant que le PC, connecté, envoie une autre modification de BTC. À la connexion
+suivante du téléphone, le compte refuse son écriture (`409 STALE_VERSION`) et rend sa version.
 
 L'app **fusionne** alors trois contenus : celui de référence (la dernière version commune), celui
 d'ici et celui du compte. Les éléments sont l'intervalle, chaque indicateur (par son `id`), chaque
@@ -199,7 +203,7 @@ et passé à 21 sur le PC garde les deux changements.
 | ---------------------------------------------- | ----------------------------------------------------------------------------- |
 | d'un seul côté                                 | ce côté                                                                       |
 | des deux côtés, à l'identique                  | ce contenu                                                                    |
-| le même champ des deux côtés, différemment     | **le compte**, et le journal le dit : avant, après, « changé ailleurs »       |
+| le même champ des deux côtés, différemment     | **rien n'est choisi** : la valeur d'ici, non envoyée, jusqu'au choix          |
 | un élément ajouté de chaque côté               | les deux (deux EMA 21 ajoutées de part et d'autre font deux indicateurs)      |
 | retiré d'un côté, modifié de l'autre           | l'élément, modifié ; annoncé                                                  |
 | retiré d'un côté, intact de l'autre            | rien : il est retiré                                                          |
@@ -208,15 +212,74 @@ et passé à 21 sur le PC garde les deux changements.
 L'ordre des indicateurs est celui du compte ; ce qui n'existe qu'ici s'ajoute à la fin, dans
 l'ordre d'ici. La fusion est une **fonction pure**, testée sur chacune de ces lignes.
 
-Le résultat repart en écriture, à la version du compte. Un second `409` dans le même passage —
-un troisième appareil — laisse ce chart en attente jusqu'au passage suivant : jamais de boucle.
+Sans conflit, le résultat repart en écriture, à la version du compte. Un second `409` dans le même
+passage — un troisième appareil — laisse ce chart en attente jusqu'au passage suivant : jamais de
+boucle.
+
+## Un vrai conflit attend l'utilisateur
+
+Décidé le 2026-12-17, à la question de l'utilisateur : la version modifiée sur son téléphone n'est-
+elle pas presque toujours prioritaire ? Pas toujours, et c'est ce qui décide.
+
+**Un conflit n'existe que si un appareil a modifié une version périmée.** Un appareil qui avait lu
+le compte avant de modifier envoie sans conflit. Or dans ce cas-là, la bonne réponse change selon
+l'ordre des gestes :
+
+- **ici a raison** : un onglet du PC resté ouvert n'a pas relu le compte, et le téléphone a mis BTC
+  en 4H. On passe BTC en 1H sur le PC, puis on quitte le chart. Si le compte gagnait, le chart
+  repasserait en 4H sous les yeux de celui qui vient de choisir 1H ;
+- **le compte a raison** : lundi, sur le téléphone sans session, BTC en 4H ; mardi, sur le PC, en
+  1D ; mercredi, le téléphone retrouve une session. Si ici gagnait, le choix de lundi écraserait
+  celui de mardi.
+
+Aucune règle fixe n'a raison dans les deux cas, et rien ne permet de les distinguer : `updatedAt`
+date le chart entier, pas chaque champ. D'où la règle de git : **fusionner seul ce qui ne se
+chevauche pas, et demander pour ce qui se chevauche.**
+
+Ce que font les outils établis, lus en brut le 2026-12-17 :
+
+- **git** fusionne ce qui ne se chevauche pas et s'arrête sur un conflit. Même `-X ours` ne tranche
+  que les morceaux en conflit : sa page (`git-merge`) précise que les changements de l'autre côté
+  qui n'en sont pas restent dans la fusion ;
+- **Figma** fait gagner l'appareil qui revient : hors ligne, au retour, les modifications sont
+  réappliquées sur la dernière version, et sur un même champ c'est la dernière valeur arrivée au
+  serveur qui reste (« How Figma's multiplayer technology works ») ;
+- **TradingView** garde la dernière écriture du layout entier (plus bas).
+
+Aucun ne fait « le premier arrivé gagne », la règle retenue le 2026-12-15.
+
+**Ce qui se passe.** Sur un conflit, la fusion ne choisit pas :
+
+- le chart **montre ce qui a été fait ici**, avec les changements de l'autre appareil qui n'entrent
+  en conflit avec rien. C'est ce que l'utilisateur regarde, et rien ne dit que l'autre côté est
+  plus récent ;
+- il **n'est pas envoyé** tant que l'utilisateur n'a pas choisi ; le reste de la watchlist continue
+  de se synchroniser. Le passage ne s'inscrit pas comme complet (`lastSyncedAt`) tant qu'il attend :
+  il est resté ici. La ligne d'état le dira avant « Synced », comme un chart refusé ;
+- **un choix par chart**, qui ne porte que sur les champs en conflit, comme `-X ours` : « Keep this
+  device » ou « Keep the account ». Les mêmes mots que la jonction, qui choisit déjà entre l'appareil
+  et le compte. Pas « mine » et « theirs » : avec un seul utilisateur, « theirs » c'est aussi lui, et
+  git lui-même inverse les deux pendant un `rebase` (sa page le dit : « the sides are swapped ») ;
+- un geste qui donne au champ la valeur du compte a déjà choisi : le conflit disparaît. Retirer le
+  chart le tranche aussi : c'est la suppression qui part ;
+- si le compte a encore changé avant le choix, l'envoi est refusé et la fusion recommence : un
+  nouveau conflit redemande un choix.
+
+Restent automatiques, parce que rien n'y est perdu : deux éléments ajoutés de chaque côté (gardés
+tous les deux), et un élément retiré d'un côté, modifié de l'autre (gardé, et annoncé). git
+demanderait pour ce dernier cas ; ici, le retirer de nouveau tient en un geste. Un chart que le compte
+range d'un build plus récent est gardé du compte, sans choix : garder celui d'ici écraserait un
+format plus récent par un plus ancien.
 
 **Écartées :** la copie « (conflict …) » des stratégies, impossible avec un chart par paire ; « la
 dernière écriture gagne », ce que fait TradingView avec un layout ouvert dans plusieurs onglets
 (« only the latest changes will be saved »), parce que la modification de l'autre appareil
-disparaîtrait sans un mot ; une question à chaque conflit, qui bloque le chart tant qu'on n'a pas
-répondu ; le chart entier au compte avec restauration depuis le journal, plus simple, mais qui
-perd jusqu'à restauration des changements qui n'entraient en conflit avec rien.
+disparaîtrait sans un mot ; **le compte qui gagne un même champ**, retenu le 2026-12-15 et abandonné
+le 2026-12-17, faux dès que la décision d'ici est la plus récente ; **l'appareil qui gagne**, comme
+Figma, faux dans l'autre sens ; le chart entier au compte avec restauration depuis le journal, plus
+simple, mais qui perd jusqu'à restauration des changements qui n'entraient en conflit avec rien. La
+question avait été écartée le 2026-12-15 parce qu'elle « bloque le chart » : elle ne bloque que
+l'envoi de ce chart, qui reste utilisable.
 
 **Les identifiants des éléments doivent être uniques entre appareils**, puisque la fusion les
 apparie. Ils ne le sont pas tout à fait : un indicateur reçoit `${name}-` et quatre caractères
@@ -537,10 +600,10 @@ document par compte.
 | 4a    | la base renommée `workspace`, démarrée vide ; déployée seule et vérifiée                                                                                                                                   | `nest-mongo-user`       |
 | 4b    | la collection `chart_layouts`, les routes, la suppression avec le compte, les tests e2e                                                                                                                    | `nest-mongo-user`       |
 | 5a    | le document de l'app prend la forme du contrat (`layout`) ; les formats 1 et 2 convertis à la lecture ; un intervalle inconnu gardé entier                                                                 | app, sans réseau        |
-| 5b    | les règles des charts pour le moteur : fusion à trois, jonction ; fonctions pures                                                                                                                          | app, sans réseau        |
+| 5b    | les règles des charts pour le moteur : fusion à trois, conflit qui attend un choix, jonction                                                                                                               | app, sans réseau        |
 | 5c    | le moteur : envoi sans lecture, lecture conditionnelle (ETag) ; le test e2e qui fige l'ETag                                                                                                                | app ; `nest-mongo-user` |
 | 5d    | l'API des charts et le service de synchronisation, avec ses moments                                                                                                                                        | app                     |
-| 5e    | les écrans : ligne d'état, marque des cartes, journal, jonction                                                                                                                                            | app                     |
+| 5e    | les écrans : ligne d'état, marque des cartes, bandeau d'un conflit, journal, jonction                                                                                                                      | app                     |
 | 5f    | l'épreuve à deux appareils (le volet et Chrome), puis sur le téléphone                                                                                                                                     | app                     |
 
 L'étape 1 est utile seule : elle rend le stockage local plus sûr avant tout réseau. L'étape 4a ne
@@ -646,6 +709,82 @@ prouvait donc rien des tests : réécrite, elle en fait tomber trois.
 - rien n'a été vu dans le navigateur : le volet n'a pas de session, et ce profil n'a pas de
   watchlist rangée. À faire avec une session, avant l'étape 5e au plus tard : une watchlist au
   format 2 relue, un geste qui la range au format 3, un chart rouvert avec ses indicateurs.
+
+## L'étape 5b telle qu'elle est faite (2026-12-17)
+
+Deux fichiers de fonctions pures, dans `watchlist/utils/`, et deux retouches communes :
+
+- `chart-merge.util.ts` — **la fusion à trois** (`mergeChart`) : l'intervalle, puis chaque élément
+  des trois listes, champ par champ. Un indicateur en a deux, ses réglages et son état affiché ou
+  masqué ; une stratégie et une expression attachées, un seul, leur état. Sur un même champ changé
+  différemment des deux côtés, elle prend le côté qu'on lui dit de préférer (`prefer`) et nomme le
+  conflit avec ses deux valeurs (`MergeNote`), en quelques mots par note (`describeMergeNote`) ;
+- `chart-sync.util.ts` — **les règles d'un chart pour le passage commun** (`chartRules`), la règle
+  d'un désaccord (`settleChartDisagreement`, qui appelle la fusion), **le conflit qui attend**
+  (`chartConflictsOf`, `resolveChartConflict`) et **la première jonction** (`planChartJoin`,
+  `chartJoinSendsNothing`, `applyChartJoin`) ;
+- **le moteur commun** ne fait pas partir ce que la collection retient (`CollectionRules.held`), et
+  ne dit pas le passage complet tant que quelque chose attend ; les stratégies ne retiennent jamais
+  rien ;
+- **l'entrée rangée d'un chart** garde son conflit (`WatchlistEntry.conflict`) : la dernière version
+  commune d'avant le conflit. Avec le chart d'ici et celui du compte, déjà rangés, la fusion se
+  refait à tout moment : c'est elle qui nomme les conflits encore ouverts, y compris après un geste
+  qui en a réglé un. Le **format passe à 4** : un build qui ne connaît pas ce champ le perdrait en
+  relisant, et enverrait alors la version d'ici sans que personne l'ait choisie. Il refuse donc, en
+  demandant la mise à jour ; le format 3 se lit toujours, sans conflit.
+
+Ce que le tableau des conflits ne disait pas, et qui a été tranché en écrivant :
+
+- **Le conflit qui attend** : voir « Un vrai conflit attend l'utilisateur », plus haut. Écrit
+  d'abord avec le compte pour gagnant, puis repris le même jour à la question de l'utilisateur.
+- **Sans version commune** — deux appareils ont ajouté la même paire avant de se voir (`base` 0) —,
+  tout est « ajouté de chaque côté » : deux indicateurs différents sont gardés tous les deux, un même
+  champ qui diffère est un conflit. Une version commune écrite par un build plus récent compte comme
+  absente : ce build ne sait pas ce qu'elle a de commun.
+- **Ce que ce build ne sait pas lire ne se fusionne pas.** Un chart du compte écrit par un build plus
+  récent est gardé tel quel, et les changements d'ici sont perdus — le journal le dit. C'est la
+  seule perte d'une modification d'ici dans tout le mécanisme, et elle demande deux versions de
+  l'app en même temps.
+- **Un chart du compte se relit comme un chart rangé ici** (`documentOfRecord`), le compte ne lisant
+  pas `layout`. Illisible, il fait lever en nommant sa paire (« The xyz:BRENTOIL chart on the
+  account cannot be read … ») : le passage s'arrête, rien n'est écrit ici. L'écarter en silence le
+  ferait réécrire plus tard.
+- **Rajouter une paire** dont le compte garde la trace la fait revivre sans rien annoncer. Un chart
+  synchronisé, modifié ici puis retiré ailleurs, est gardé et annoncé (`kept-after-deletion`).
+- **La date de la fusion** est la plus récente des deux : une fusion n'est pas une modification de
+  l'utilisateur. Le reste de l'enveloppe — paire, date d'ajout — est celui du compte.
+- **La jonction** : une paire qui diffère demande un choix même si le défaut, le compte, n'enverrait
+  rien. Une paire que le compte range d'un build plus récent est gardée du compte, sans choix :
+  choisir cet appareil remplacerait un format plus récent par un plus ancien. Le choix de la
+  jonction et celui d'un conflit ont le même type (`ChartSide`) et les mêmes mots.
+- **Quatre événements** rejoignent le journal commun : `merged`, `conflict`, `conflict-resolved` et
+  `kept-after-deletion`. Celui des stratégies sait les dire, sans jamais les produire.
+- `readCurrentDocument` lit un chart rangé ici comme un chart rendu par le compte ; un refus nomme
+  sa source.
+
+**Éprouvé.** Les tests de la fusion vérifient, sur chaque cas sans conflit, que le côté préféré n'y
+change rien. Ceux des règles passent aussi par les fonctions du passage commun (`applyPull`,
+`applyConflict`) : une fusion sans conflit reste en attente sous la même paire, ce dont dépend la
+seconde tentative du passage, et un conflit y est retenu. Le moteur commun est éprouvé sur sa
+collection d'essai : rien de retenu ne part, le reste part, et le passage ne se dit complet qu'une
+fois le choix fait. `npm run verify` passe : 2 743 tests, lint, format et build. 47 mutations,
+dans la copie hors du dossier de `ng serve` : 46 attrapées. Préférer toujours le compte, ou toujours
+cet appareil, fait tomber cinq tests chacun ; retenir un conflit sans le nommer, douze. La 47e
+retirait la garde qui ignore un conflit sur une suppression en attente : inatteignable, puisque
+retirer un chart efface son conflit et que la relecture refuse un conflit hors d'une écriture. La
+garde a été retirée plutôt que gardée sans preuve.
+
+⚠️ **Non fait** :
+
+- le choix d'un conflit et celui de la jonction n'ont pas d'écran (5e). Le choix de la jonction n'a
+  pas non plus de chemin jusqu'au moteur : `confirmJoin` ne prend pas d'argument (5c) ; celui d'un
+  conflit n'en a pas besoin, `resolveChartConflict` s'applique au stockage comme un geste ;
+- la ligne d'état n'existe pas encore pour les charts (5e). Celle des stratégies, qu'elle reprendra,
+  dit « Synced » après tout passage sans refus, et compte tout ce qui attend parmi « à envoyer »
+  (`pendingCount`) : un conflit doit y passer avant les deux ;
+- les noms des stratégies dans le journal d'une fusion viendront du service (5d) ; d'ici là, une
+  stratégie y est nommée par son identifiant ;
+- rien ne touche encore le réseau.
 
 ## ⚠️ Ouvert
 

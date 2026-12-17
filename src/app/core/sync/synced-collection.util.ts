@@ -68,6 +68,20 @@ export type SyncEventKind =
   | 'kept-as-copy'
   /** Supprimé ici, mais modifié ailleurs entre-temps : la suppression n'a pas été appliquée. */
   | 'deletion-not-applied'
+  /**
+   * Modifié ici et ailleurs, sur des éléments différents : les deux versions ont été fusionnées (un
+   * chart, qui n'a pas de copie possible). `detail` dit ce qui a été gardé malgré un retrait.
+   */
+  | 'merged'
+  /**
+   * Modifié ici et ailleurs, et le même champ des deux côtés, différemment : le chart attend le
+   * choix de l'utilisateur, et n'est pas envoyé d'ici là. `detail` nomme chaque conflit.
+   */
+  | 'conflict'
+  /** L'utilisateur a tranché un conflit : `detail` dit quel côté il a gardé. */
+  | 'conflict-resolved'
+  /** Supprimé ailleurs, mais modifié ici entre-temps : gardé, et renvoyé au compte (un chart). */
+  | 'kept-after-deletion'
   /** Absent du compte sans trace de suppression, retiré ici après confirmation. */
   | 'removed-not-on-account'
   /** Absent du compte sans trace de suppression, renvoyé au compte après confirmation. */

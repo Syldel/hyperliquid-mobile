@@ -226,8 +226,12 @@ export class CollectionSync<
         return;
       }
 
+      // « Synchronisé à 14:03 » ne couvre ni un document refusé ni un conflit qui attend un choix :
+      // l'un comme l'autre est resté ici.
       await store.update(address, (collection) =>
-        problems.size === 0 ? withSyncedAt(collection, Date.now()) : collection,
+        problems.size === 0 && !collection.entries.some((entry) => rules.held?.(entry) === true)
+          ? withSyncedAt(collection, Date.now())
+          : collection,
       );
       this.patch(address, { phase: { kind: 'synced', at: Date.now() }, problems, missing });
     } catch (error) {
@@ -257,6 +261,9 @@ export class CollectionSync<
    * troisième appareil) le laisse au passage suivant : jamais de boucle. Une stratégie en conflit,
    * elle, laisse sa place à la version du compte, sans rien à envoyer, et sa copie part sous un
    * nouvel `id` : elle n'est jamais retentée.
+   *
+   * Ce que l'utilisateur doit trancher (`CollectionRules.held`) n'est pas envoyé : un chart en
+   * conflit attend son choix.
    */
   private async push(address: string, problems: Map<string, string>): Promise<SyncPhase<P> | null> {
     const { store, api, rules } = this.setup;
@@ -267,7 +274,10 @@ export class CollectionSync<
     for (;;) {
       const collection = await store.read(address);
       const entry = collection.entries.find(
-        (candidate) => candidate.pending !== 'none' && mayTry(rules.idOf(candidate.document)),
+        (candidate) =>
+          candidate.pending !== 'none' &&
+          rules.held?.(candidate) !== true &&
+          mayTry(rules.idOf(candidate.document)),
       );
       if (!entry) return null;
       const id = rules.idOf(entry.document);

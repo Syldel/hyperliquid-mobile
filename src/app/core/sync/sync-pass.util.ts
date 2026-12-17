@@ -76,6 +76,12 @@ export interface CollectionRules<
    * stratégie part sans son origine, que le compte refuserait.
    */
   asCreation(document: D): { document: D; detail?: string };
+  /**
+   * Un changement en attente que l'utilisateur doit trancher avant qu'il parte : le conflit d'un
+   * chart, que la fusion ne choisit pas (étape 5b). Il n'est **pas envoyé**, et le passage ne se
+   * dit pas complet tant qu'il attend. Une collection qui ne demande jamais rien l'omet.
+   */
+  held?(entry: E): boolean;
 }
 
 /** Le même document, dates comprises : ce qui a été envoyé est-il encore ce qui est rangé ici ? */

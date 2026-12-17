@@ -65,6 +65,7 @@ function flatWatchlist(...documents: Record<string, unknown>[]): Record<string, 
       base: 0,
       baseDocument: null,
       pending: 'write',
+      conflict: null,
     })),
     account: null,
     journal: [],
@@ -76,7 +77,7 @@ function flatWatchlist(...documents: Record<string, unknown>[]): Record<string, 
 function syncedBtc(document: WatchlistItem = chart('BTC')): WalletWatchlist {
   return {
     ...emptyWalletWatchlist(),
-    entries: [{ document, base: 3, baseDocument: document, pending: 'none' }],
+    entries: [{ document, base: 3, baseDocument: document, pending: 'none', conflict: null }],
   };
 }
 
@@ -97,6 +98,7 @@ describe('readWalletWatchlist', () => {
           base: 0,
           baseDocument: null,
           pending: 'write',
+          conflict: null,
         },
       ]);
     });
@@ -185,6 +187,7 @@ describe('readWalletWatchlist', () => {
           base: 0,
           baseDocument: null,
           pending: 'write',
+          conflict: null,
         },
       ]);
     });
@@ -200,7 +203,7 @@ describe('readWalletWatchlist', () => {
       const btc = flatChart('BTC');
       const stored = {
         ...flatWatchlist(),
-        entries: [{ document: btc, base: 2, baseDocument: btc, pending: 'none' }],
+        entries: [{ document: btc, base: 2, baseDocument: btc, pending: 'none', conflict: null }],
         account: { serviceUrl: 'http://localhost:3010', joinedAt: 1, lastSyncedAt: 2 },
         journal: [{ at: 3, kind: 'joined', name: '1 chart' }],
         journalReadAt: 3,
@@ -209,7 +212,13 @@ describe('readWalletWatchlist', () => {
       const read = readWalletWatchlist(stored);
 
       expect(read.entries).toEqual([
-        { document: chart('BTC'), base: 2, baseDocument: chart('BTC'), pending: 'none' },
+        {
+          document: chart('BTC'),
+          base: 2,
+          baseDocument: chart('BTC'),
+          pending: 'none',
+          conflict: null,
+        },
       ]);
       expect(read.account).toEqual(stored.account);
       expect(read.journal).toEqual(stored.journal);
@@ -236,6 +245,26 @@ describe('readWalletWatchlist', () => {
       expect(() =>
         readWalletWatchlist(flatWatchlist(flatChart('BTC', { interval: '2w' }))),
       ).toThrow(/"2w" is not a candle interval/);
+    });
+  });
+
+  // Le format de l'étape 5a : la forme actuelle, quand aucun conflit ne pouvait attendre.
+  describe('the format written by step 5a', () => {
+    it('reads it as it is, without a conflict', () => {
+      const btc = chart('BTC', { activeIndicators: [ema] });
+      const stored = {
+        format: 3,
+        entries: [{ document: btc, base: 2, baseDocument: btc, pending: 'none' }],
+        account: { serviceUrl: 'http://localhost:3010', joinedAt: 1, lastSyncedAt: 2 },
+        journal: [],
+        journalReadAt: 0,
+      };
+
+      expect(readWalletWatchlist(stored)).toEqual({
+        ...stored,
+        format: WALLET_WATCHLIST_FORMAT,
+        entries: [{ document: btc, base: 2, baseDocument: btc, pending: 'none', conflict: null }],
+      });
     });
   });
 
@@ -280,7 +309,9 @@ describe('readWalletWatchlist', () => {
     it('refuses a document never sent that is not waiting to be sent', () => {
       const stored = {
         ...emptyWalletWatchlist(),
-        entries: [{ document: chart('BTC'), base: 0, baseDocument: null, pending: 'none' }],
+        entries: [
+          { document: chart('BTC'), base: 0, baseDocument: null, pending: 'none', conflict: null },
+        ],
       };
 
       expect(() => readWalletWatchlist(stored)).toThrow(/unreadable sync state/);
@@ -290,7 +321,91 @@ describe('readWalletWatchlist', () => {
     it('refuses a document stored on the account without the content it rests on', () => {
       const stored = {
         ...emptyWalletWatchlist(),
-        entries: [{ document: chart('BTC'), base: 2, baseDocument: null, pending: 'write' }],
+        entries: [
+          { document: chart('BTC'), base: 2, baseDocument: null, pending: 'write', conflict: null },
+        ],
+      };
+
+      expect(() => readWalletWatchlist(stored)).toThrow(/unreadable sync state/);
+    });
+
+    // Un conflit qui attend un choix doit survivre à la relecture : le perdre ferait envoyer la
+    // version d'ici sans que personne l'ait choisie.
+    it('reads back a conflict waiting for a choice', () => {
+      const theirs = chart('BTC', { interval: '1d' });
+      const waiting: WalletWatchlist = {
+        ...emptyWalletWatchlist(),
+        entries: [
+          {
+            document: chart('BTC', { interval: '4h' }),
+            base: 4,
+            baseDocument: theirs,
+            pending: 'write',
+            conflict: { reference: chart('BTC') },
+          },
+          {
+            document: chart('ETH', { interval: '4h' }),
+            base: 2,
+            baseDocument: chart('ETH', { interval: '1d' }),
+            pending: 'write',
+            conflict: { reference: null },
+          },
+        ],
+      };
+
+      expect(readWalletWatchlist(JSON.parse(JSON.stringify(waiting)))).toEqual(waiting);
+    });
+
+    it.each([
+      ['not an object', 'yes'],
+      ['without its common version', {}],
+    ])('refuses a conflict it cannot read (%s)', (_case, conflict) => {
+      const stored = {
+        ...emptyWalletWatchlist(),
+        entries: [
+          {
+            document: chart('BTC'),
+            base: 4,
+            baseDocument: chart('BTC'),
+            pending: 'write',
+            conflict,
+          },
+        ],
+      };
+
+      expect(() => readWalletWatchlist(stored)).toThrow(
+        /Watchlist entry 1 \(BTC\) carries an unreadable sync state/,
+      );
+    });
+
+    it('refuses a conflict whose common version cannot be read, naming the entry', () => {
+      const stored = {
+        ...emptyWalletWatchlist(),
+        entries: [
+          {
+            document: chart('BTC'),
+            base: 4,
+            baseDocument: chart('BTC'),
+            pending: 'write',
+            conflict: { reference: { coin: 'BTC' } },
+          },
+        ],
+      };
+
+      expect(() => readWalletWatchlist(stored)).toThrow(/Watchlist entry 1 cannot be read/);
+    });
+
+    // Un conflit n'attend que sur une écriture qui repose sur une version du compte.
+    it.each([
+      ['nothing to send', 4, chart('BTC'), 'none'],
+      ['a removal', 4, chart('BTC'), 'delete'],
+      ['a chart never stored on the account', 0, null, 'write'],
+    ])('refuses a conflict on %s', (_case, base, baseDocument, pending) => {
+      const stored = {
+        ...emptyWalletWatchlist(),
+        entries: [
+          { document: chart('BTC'), base, baseDocument, pending, conflict: { reference: null } },
+        ],
       };
 
       expect(() => readWalletWatchlist(stored)).toThrow(/unreadable sync state/);
@@ -306,6 +421,7 @@ describe('readWalletWatchlist', () => {
             base: 0,
             baseDocument: null,
             pending: 'write',
+            conflict: null,
           },
         ],
       };
@@ -317,7 +433,15 @@ describe('readWalletWatchlist', () => {
     it('refuses a current document without layout', () => {
       const stored = {
         ...emptyWalletWatchlist(),
-        entries: [{ document: flatChart('BTC'), base: 0, baseDocument: null, pending: 'write' }],
+        entries: [
+          {
+            document: flatChart('BTC'),
+            base: 0,
+            baseDocument: null,
+            pending: 'write',
+            conflict: null,
+          },
+        ],
       };
 
       expect(() => readWalletWatchlist(stored)).toThrow(/"layout" is not an object/);
@@ -328,7 +452,9 @@ describe('readWalletWatchlist', () => {
       const later = { ...chart('BTC'), interval: '2w', layout: { panes: [] } };
       const stored = {
         ...emptyWalletWatchlist(),
-        entries: [{ document: later, base: 0, baseDocument: null, pending: 'write' }],
+        entries: [
+          { document: later, base: 0, baseDocument: null, pending: 'write', conflict: null },
+        ],
       };
 
       const [entry] = readWalletWatchlist(stored).entries;
@@ -346,6 +472,7 @@ describe('readWalletWatchlist', () => {
             base: 0,
             baseDocument: null,
             pending: 'write',
+            conflict: null,
           },
         ],
       };
@@ -364,7 +491,9 @@ describe('readWalletWatchlist', () => {
       };
       const stored = {
         ...emptyWalletWatchlist(),
-        entries: [{ document: newer, base: 0, baseDocument: null, pending: 'write' }],
+        entries: [
+          { document: newer, base: 0, baseDocument: null, pending: 'write', conflict: null },
+        ],
       };
 
       const [entry] = readWalletWatchlist(stored).entries;
@@ -407,7 +536,7 @@ describe('withLocalAdd', () => {
     const revived = withLocalAdd(removed, 'BTC', '4h', 20);
 
     expect(revived.entries).toHaveLength(1);
-    expect(revived.entries[0]).toMatchObject({ base: 3, pending: 'write' });
+    expect(revived.entries[0]).toMatchObject({ base: 3, pending: 'write', conflict: null });
     expect(revived.entries[0].document).toEqual(
       chart('BTC', { interval: '4h', addedAt: 20, updatedAt: 20 }),
     );
@@ -418,7 +547,7 @@ describe('withLocalChange', () => {
   it('writes the change, dates it and marks the chart to be sent at the same base', () => {
     const changed = withLocalChange(syncedBtc(), 'BTC', { interval: '4h' }, 99);
 
-    expect(changed.entries[0]).toMatchObject({ base: 3, pending: 'write' });
+    expect(changed.entries[0]).toMatchObject({ base: 3, pending: 'write', conflict: null });
     expect(changed.entries[0].document).toEqual(chart('BTC', { interval: '4h', updatedAt: 99 }));
     // La version de référence ne bouge pas : c'est elle que la fusion comparera.
     expect(changed.entries[0].baseDocument).toEqual(chart('BTC'));
@@ -509,7 +638,7 @@ describe('withLocalRemoval', () => {
     const removed = withLocalRemoval(syncedBtc(), 'BTC');
 
     expect(liveItems(removed)).toEqual([]);
-    expect(removed.entries[0]).toMatchObject({ base: 3, pending: 'delete' });
+    expect(removed.entries[0]).toMatchObject({ base: 3, pending: 'delete', conflict: null });
     expect(removed.entries[0].document).toEqual(chart('BTC'));
   });
 

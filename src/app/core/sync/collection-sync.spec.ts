@@ -113,6 +113,61 @@ describe('CollectionSync', () => {
     });
   });
 
+  // Le conflit d'un chart attend le choix de l'utilisateur : rien ne doit partir avant.
+  describe('a change the user must settle first', () => {
+    const held = (one: NoteEntry) => one.document.text.startsWith('?');
+
+    beforeEach(() => {
+      sync = new CollectionSync({
+        logPrefix: '[NoteSync]',
+        store,
+        api: account,
+        rules: { ...NOTE_RULES, held },
+        join,
+        check: () => [],
+        failureOf: (error) => syncFailureOf(error, NOTE_REFUSALS),
+        currentAddress: () => WALLET,
+        isLoggedIn: () => loggedIn(),
+        serviceUrl: () => SERVICE,
+      });
+      seed(
+        notes([entry(note('a', '?'), 0, 'write'), entry(note('b'), 0, 'write')], {
+          account: JOINED,
+        }),
+      );
+    });
+
+    it('is not sent, and the others are', async () => {
+      await sync.sync();
+
+      expect(account.writes.map((one) => one.key)).toEqual(['b']);
+      expect(stored().entries[0]).toMatchObject({ pending: 'write', base: 0 });
+      expect(sync.phase()).toMatchObject({ kind: 'synced' });
+    });
+
+    // « Synchronisé à 14:03 » ne doit pas couvrir un changement resté ici.
+    it('keeps the collection from being stamped synced while it waits', async () => {
+      await sync.sync();
+
+      expect(stored().account?.lastSyncedAt).toBeNull();
+    });
+
+    it('is sent at the next pass once settled', async () => {
+      await sync.sync();
+      seed({
+        ...stored(),
+        entries: stored().entries.map((one) =>
+          one.document.key === 'a' ? { ...one, document: note('a', 'settled') } : one,
+        ),
+      });
+
+      await sync.sync();
+
+      expect(account.records.get('a')).toMatchObject({ text: 'settled' });
+      expect(stored().account?.lastSyncedAt).not.toBeNull();
+    });
+  });
+
   describe('what the account refuses', () => {
     beforeEach(() => {
       seed(
