@@ -370,8 +370,8 @@ Vérifié à l'écran sur cette paire, à 360 px et dans les deux thèmes (contr
 ## En cours : l'historique et l'explication des trades du bot
 
 Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Les étapes 1,
-2 et 3 sont codées** (2026-12-10), **la 4a aussi** (2026-12-11), essayée en réel les 12 et 15 décembre, et **la 5a**
-(2026-12-17) ; 4b, 5b et 5c restent à faire. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
+2 et 3 sont codées** (2026-12-10), **la 4a aussi** (2026-12-11), essayée en réel les 12 et 15 décembre, et **la 5a et
+la 5b1** (2026-12-17) ; 4b, 5b2 et 5c restent à faire. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
 
 1. quelle stratégie tournait, dans quelle version, de quand à quand ;
 2. pourquoi le bot est entré ou sorti — avec des `OR`, quelle branche était vraie, et avec quelles valeurs ;
@@ -391,7 +391,7 @@ seule, et on peut s'arrêter après n'importe laquelle.
 | 2 — le journal des paires              | `nest-mongo-user`, petit contrat   | **codée** le 2026-12-10                  |
 | 3 — les raisons dans le backtest       | moteur du bot, types partagés, app | **codée** le 2026-12-10                  |
 | 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`             | **4a codée** le 2026-12-11, 4b plus tard |
-| 5 — la revue réelle face au backtest   | `nest-mongo-user`, bot, app        | **5a codée** le 2026-12-17               |
+| 5 — la revue réelle face au backtest   | `nest-mongo-user`, bot, app        | **5a et 5b1 codées** le 2026-12-17       |
 
 ⚠️ **Les étapes 2 et 4 ne se rattrapent pas** : une paire modifiée avant l'étape 2 ne laisse que son dernier état, et une
 décision prise avant l'étape 4 n'a pas de raison enregistrée. C'est sans perte tant qu'aucune paire n'est activée.
@@ -633,11 +633,13 @@ d'historique ; elle aligne désormais le réel sur le backtest, ce qui sert d'ab
   exchange et les décisions. Trop de décisions, ou une paire inconnue, sont refusées plutôt que tronquées ou rendues vides.
   Le contrat, et ce qu'il ne dit pas : `trading-shared-types`, `pair-history.ts` ;
 - **5b, la revue, dans le bot** : le backtest de la version qui tournait, sur les mêmes bougies, aligné sur les décisions
-  réelles. Chaque ligne a un verdict : concordant, manqué par le bot, en trop, valeurs différentes. Une décision exécutée
-  y ajoute sa taille remplie, son prix moyen face à la clôture de la bougie, et le rôle maker ou taker, lus dans les
-  exécutions d'Hyperliquid (un appel). Une décision au résultat inconnu (`filledBase: null`) se rattache à ses exécutions
-  **sans `oid`** : même marché, même sens, après `sentAt`, et qu'aucune autre décision ne réclame. Un doute s'affiche, il
-  ne se tranche pas ;
+  réelles. Chaque ligne a un verdict (`match`, `missed`, `extra`, `not-journaled`, `inactive`, `no-backtest`), la trace
+  rangée comparée à la règle retracée, et, pour une décision exécutée, sa taille remplie, son prix moyen face à la
+  clôture de la bougie, la part prise en taker, les frais et le délai, lus dans les exécutions d'Hyperliquid (un appel).
+  Une décision au résultat inconnu (`filledBase: null`) se rattache à ses exécutions **sans `oid`** : même marché, même
+  sens, après `sentAt`, avant la décision suivante, et qu'aucune autre décision ne réclame. Un doute s'affiche, il ne se
+  tranche pas. **5b1, codée le 2026-12-17** : le contrat `PairReview` (types partagés 0.58.0) et la comparaison en
+  fonctions pures (`nest-trading-bot`, `domain/pair-review.ts`). **5b2** : les lectures, le service et la route ;
 - **5c, l'écran** : la revue dans le mobile, et « Why this trade » sur une ligne, avec la trace rangée.
 
 ⚠️ À traiter dans 5b, et non à découvrir : le backtest part à plat quand le bot tient déjà une position (le faire partir
