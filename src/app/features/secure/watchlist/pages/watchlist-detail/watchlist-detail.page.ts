@@ -652,16 +652,19 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     }
     const existing = this.watchlistService.getByCoin(coin);
     if (existing && isNewerThanThisBuild(existing)) {
-      this.selectedInterval.set(existing.interval);
+      // Un intervalle que ce build ne connaît pas ne se trace pas : le chart garde celui de l'adresse.
+      if (CANDLE_INTERVALS.includes(existing.interval)) {
+        this.selectedInterval.set(existing.interval);
+      }
       this.layoutNotSaved.set(
         'this chart was saved by a newer version of the app. Its indicators and strategies are not ' +
           'shown, and changes made here are not saved. Update the app.',
       );
     } else if (existing) {
       this.selectedInterval.set(existing.interval);
-      this.activeIndicators.set(existing.activeIndicators);
-      this.strategyRefs.set(existing.strategyRefs);
-      this.expressionRefs.set(existing.expressionRefs);
+      this.activeIndicators.set(existing.layout.activeIndicators);
+      this.strategyRefs.set(existing.layout.strategyRefs);
+      this.expressionRefs.set(existing.layout.expressionRefs);
     }
 
     // Les références ci-dessus ne veulent rien dire tant que la bibliothèque

@@ -8,7 +8,7 @@ import {
   WATCHLIST_ITEM_SCHEMA_VERSION,
   type WatchlistItemV0,
 } from '../models/watchlist-item.model';
-import type { WalletWatchlist } from '../utils/watchlist-store.util';
+import { WALLET_WATCHLIST_FORMAT, type WalletWatchlist } from '../utils/watchlist-store.util';
 import { WatchlistService } from './watchlist.service';
 
 /**
@@ -143,8 +143,10 @@ describe('WatchlistService', () => {
 
     await service.update('ETH', { strategyRefs: [{ strategyId: 'st_1', visible: true }] });
 
-    expect(service.getByCoin('BTC')?.strategyRefs).toEqual([]);
-    expect(service.getByCoin('ETH')?.strategyRefs).toEqual([{ strategyId: 'st_1', visible: true }]);
+    expect(service.getByCoin('BTC')?.layout.strategyRefs).toEqual([]);
+    expect(service.getByCoin('ETH')?.layout.strategyRefs).toEqual([
+      { strategyId: 'st_1', visible: true },
+    ]);
   });
 
   it('leaves other wallets untouched when persisting', async () => {
@@ -274,7 +276,7 @@ describe('WatchlistService — names, removal and legacy charts', () => {
       const items = await service.load();
 
       expect(order).toEqual(['library.importMissing(s1)', 'storage.set']);
-      expect(items[0].strategyRefs).toEqual([{ strategyId: 's1', visible: true }]);
+      expect(items[0].layout.strategyRefs).toEqual([{ strategyId: 's1', visible: true }]);
       expect('activeStrategy' in items[0]).toBe(false);
     });
 
@@ -300,9 +302,7 @@ describe('WatchlistService — names, removal and legacy charts', () => {
           addedAt: 1,
           updatedAt: 1,
           schemaVersion: WATCHLIST_ITEM_SCHEMA_VERSION,
-          activeIndicators: [],
-          strategyRefs: [],
-          expressionRefs: [],
+          layout: { activeIndicators: [], strategyRefs: [], expressionRefs: [] },
         },
       ]);
       expect(order).toEqual([]);
@@ -315,15 +315,67 @@ describe('WatchlistService — names, removal and legacy charts', () => {
       await service.add('ETH');
 
       const stored = storage.store.get('watchlist_items') as Record<string, WalletWatchlist>;
-      expect(stored[WALLET_A].format).toBe(2);
+      expect(stored[WALLET_A].format).toBe(WALLET_WATCHLIST_FORMAT);
       expect(stored[WALLET_A].entries.map((entry) => entry.document.coin)).toEqual(['BTC', 'ETH']);
+    });
+  });
+
+  // Le format de l'étape 1, aux listes à plat : celui que le navigateur du PC range peut-être.
+  describe('the format stored from step 1 to step 5a', () => {
+    const flat = {
+      format: 2,
+      entries: [
+        {
+          document: {
+            coin: 'BTC',
+            interval: '4h',
+            addedAt: 1,
+            updatedAt: 2,
+            schemaVersion: 1,
+            activeIndicators: [],
+            strategyRefs: [{ strategyId: 'st_1', visible: true }],
+            expressionRefs: [],
+          },
+          base: 0,
+          baseDocument: null,
+          pending: 'write',
+        },
+      ],
+      account: null,
+      journal: [],
+      journalReadAt: 0,
+    };
+
+    it('reads it without rewriting it', async () => {
+      storage.store.set('watchlist_items', { [WALLET_A]: flat });
+
+      const [btc] = await service.load();
+
+      expect(btc.layout.strategyRefs).toEqual([{ strategyId: 'st_1', visible: true }]);
+      expect(storage.store.get('watchlist_items')).toEqual({ [WALLET_A]: flat });
+      expect(order).toEqual([]);
+    });
+
+    it('stores the current format at the next write, the configuration in layout', async () => {
+      storage.store.set('watchlist_items', { [WALLET_A]: flat });
+      await service.load();
+
+      await service.update('BTC', { interval: '1d' });
+
+      const stored = storage.store.get('watchlist_items') as Record<string, WalletWatchlist>;
+      expect(stored[WALLET_A].format).toBe(WALLET_WATCHLIST_FORMAT);
+      expect(stored[WALLET_A].entries[0].document).toMatchObject({
+        interval: '1d',
+        layout: { strategyRefs: [{ strategyId: 'st_1', visible: true }] },
+      });
+      expect(stored[WALLET_A].entries[0].document).not.toHaveProperty('strategyRefs');
     });
   });
 
   // Une liste vide à l'écran se prendrait pour la vraie : la lecture doit échouer, et le stockage
   // rester tel qu'il était.
   it('fails to load a watchlist saved by a newer build, and leaves it untouched', async () => {
-    const newer = { format: 3, entries: [] };
+    const newer = { format: WALLET_WATCHLIST_FORMAT + 1, entries: [] };
     storage.store.set('watchlist_items', { [WALLET_A]: newer });
 
     await expect(service.load()).rejects.toThrow(/newer version/);
@@ -342,7 +394,7 @@ describe('WatchlistService — names, removal and legacy charts', () => {
     };
     storage.store.set('watchlist_items', {
       [WALLET_A]: {
-        format: 2,
+        format: WALLET_WATCHLIST_FORMAT,
         entries: [{ document: newerChart, base: 0, baseDocument: null, pending: 'write' }],
         account: null,
         journal: [],
@@ -373,7 +425,8 @@ describe('WatchlistService — names, removal and legacy charts', () => {
       service.update('BTC', { activeIndicators: [ema] }),
     ]);
 
-    expect(service.getByCoin('BTC')).toMatchObject({ interval: '4h', activeIndicators: [ema] });
-    expect((await service.load())[0]).toMatchObject({ interval: '4h', activeIndicators: [ema] });
+    const expected = { interval: '4h', layout: { activeIndicators: [ema] } };
+    expect(service.getByCoin('BTC')).toMatchObject(expected);
+    expect((await service.load())[0]).toMatchObject(expected);
   });
 });

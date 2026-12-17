@@ -39,6 +39,7 @@ import {
 } from 'ionicons/icons';
 import { firstValueFrom, from, timeout } from 'rxjs';
 import { WatchlistService } from '../../../watchlist/services/watchlist.service';
+import { isNewerThanThisBuild } from '../../../watchlist/utils/watchlist-store.util';
 import { MarketplaceTabComponent } from '../../components/marketplace-tab/marketplace-tab.component';
 import { LibrarySyncLogModalComponent } from '../../components/library-sync-log-modal/library-sync-log-modal.component';
 import {
@@ -444,8 +445,11 @@ export class StrategiesPage {
   private async chartsShowing(id: string): Promise<string[] | null> {
     try {
       const items = await this.watchlist.load();
+      // Un chart venu d'un build plus récent n'est pas lu : il peut montrer cette stratégie, ce
+      // build ne sait pas le dire. « On ne sait pas » plutôt qu'une liste qui l'oublierait.
+      if (items.some(isNewerThanThisBuild)) return null;
       return items
-        .filter((item) => item.strategyRefs.some((ref) => ref.strategyId === id))
+        .filter((item) => item.layout.strategyRefs.some((ref) => ref.strategyId === id))
         .map((item) => item.coin);
     } catch {
       return null;

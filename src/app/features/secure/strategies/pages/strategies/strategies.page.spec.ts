@@ -9,6 +9,19 @@ import {
 } from '@ionic/angular/standalone';
 import { NEVER, of, throwError, type Observable } from 'rxjs';
 import { WatchlistService } from '../../../watchlist/services/watchlist.service';
+import type { StrategyRef, WatchlistItem } from '../../../watchlist/models/watchlist-item.model';
+
+/** Un chart de la watchlist tel que `WatchlistService.load` le rend. */
+function watchlistChart(coin: string, strategyRefs: StrategyRef[]): WatchlistItem {
+  return {
+    coin,
+    interval: '1h',
+    addedAt: 1,
+    updatedAt: 1,
+    schemaVersion: 1,
+    layout: { activeIndicators: [], strategyRefs, expressionRefs: [] },
+  };
+}
 import type { StrategyDocument } from '../../models/strategy-document.model';
 import { StrategyLibrarySyncService } from '../../services/strategy-library-sync.service';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
@@ -334,9 +347,16 @@ describe('StrategiesPage deleting a strategy', () => {
   let answer: string;
   let loggedIn: boolean;
   let pairs: () => Observable<unknown>;
+  let charts: WatchlistItem[];
   let toastCtrl: { messages: string[] };
 
   beforeEach(() => {
+    // Comme le vrai service : des documents entiers, la configuration dans `layout`, et un chart
+    // sans stratégie a une liste vide, jamais absente.
+    charts = [
+      watchlistChart('SOL', [{ strategyId: 'st_1', visible: true }]),
+      watchlistChart('DOGE', []),
+    ];
     removed = [];
     removeAnswers = true;
     alerts = [];
@@ -368,13 +388,7 @@ describe('StrategiesPage deleting a strategy', () => {
         { provide: PairsApiService, useValue: { list: () => pairs() } },
         {
           provide: WatchlistService,
-          useValue: {
-            // Comme le vrai service : un chart sans stratégie a une liste vide, jamais absente.
-            load: async () => [
-              { coin: 'SOL', strategyRefs: [{ strategyId: 'st_1', visible: true }] },
-              { coin: 'DOGE', strategyRefs: [] },
-            ],
-          },
+          useValue: { load: async () => charts },
         },
         {
           provide: ActionSheetController,
@@ -418,6 +432,15 @@ describe('StrategiesPage deleting a strategy', () => {
       'Charts that lose it: SOL.',
     ]);
     expect(removed).toEqual([document]);
+  });
+
+  // Un chart venu d'un build plus récent n'est pas lu : il peut montrer la stratégie.
+  it('does not name the charts when one of them comes from a newer build', async () => {
+    charts = [...charts, { ...watchlistChart('ETH', []), schemaVersion: 2 }];
+
+    await page.openActions(document, new Event('click'));
+
+    expect(alerts[0].message.split('\n').at(-1)).toBe('Charts that show it lose it.');
   });
 
   it.each(['cancel', 'backdrop'])('deletes nothing on %s', async (role) => {

@@ -1,7 +1,12 @@
 import type { ActiveIndicator } from '@shared/components/indicator-picker/models/indicator.model';
 import { StoredDataError } from '@storage/stored-data-error';
-import { WATCHLIST_ITEM_SCHEMA_VERSION, type WatchlistItem } from '../models/watchlist-item.model';
 import {
+  WATCHLIST_ITEM_SCHEMA_VERSION,
+  type WatchlistItem,
+  type WatchlistLayout,
+} from '../models/watchlist-item.model';
+import {
+  WALLET_WATCHLIST_FORMAT,
   emptyWalletWatchlist,
   isNewerThanThisBuild,
   liveItems,
@@ -19,17 +24,51 @@ const ema: ActiveIndicator = {
   color: '#FF9800',
 };
 
-function chart(coin: string, extra: Partial<WatchlistItem> = {}): WatchlistItem {
+/** Un chart dans la forme courante ; ses listes se donnent à plat, et vont dans `layout`. */
+function chart(
+  coin: string,
+  extra: Partial<Omit<WatchlistItem, 'layout'> & WatchlistLayout> = {},
+): WatchlistItem {
+  const { activeIndicators = [], strategyRefs = [], expressionRefs = [], ...envelope } = extra;
   return {
     coin,
     interval: '1h',
     addedAt: 10,
     updatedAt: 10,
     schemaVersion: WATCHLIST_ITEM_SCHEMA_VERSION,
+    ...envelope,
+    layout: { activeIndicators, strategyRefs, expressionRefs },
+  };
+}
+
+/** Un chart tel que le format 2 le rangeait, ses listes à plat. */
+function flatChart(coin: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    coin,
+    interval: '1h',
+    addedAt: 10,
+    updatedAt: 10,
+    schemaVersion: 1,
     activeIndicators: [],
     strategyRefs: [],
     expressionRefs: [],
     ...extra,
+  };
+}
+
+/** Une watchlist rangée au format 2, une entrée par document donné. */
+function flatWatchlist(...documents: Record<string, unknown>[]): Record<string, unknown> {
+  return {
+    format: 2,
+    entries: documents.map((document) => ({
+      document,
+      base: 0,
+      baseDocument: null,
+      pending: 'write',
+    })),
+    account: null,
+    journal: [],
+    journalReadAt: 0,
   };
 }
 
@@ -83,9 +122,11 @@ describe('readWalletWatchlist', () => {
       const [entry] = readWalletWatchlist([stored]).entries;
 
       expect(entry.document.coin).toBe('xyz:BRENTOIL');
-      expect(entry.document.activeIndicators).toEqual([ema]);
-      expect(entry.document.strategyRefs).toEqual([{ strategyId: 'st_1', visible: false }]);
-      expect(entry.document.expressionRefs).toEqual([{ id: 'exp_1', visible: true }]);
+      expect(entry.document.layout).toEqual({
+        activeIndicators: [ema],
+        strategyRefs: [{ strategyId: 'st_1', visible: false }],
+        expressionRefs: [{ id: 'exp_1', visible: true }],
+      });
     });
 
     // Le convertir ici, c'était perdre la copie : elle doit d'abord rejoindre la bibliothèque.
@@ -117,6 +158,87 @@ describe('readWalletWatchlist', () => {
     });
   });
 
+  describe('the format of step 1, its lists flat', () => {
+    it('puts the three lists of each chart in layout, and nothing else changes', () => {
+      const stored = flatWatchlist(
+        flatChart('BTC', {
+          interval: '4h',
+          updatedAt: 12,
+          activeIndicators: [ema],
+          strategyRefs: [{ strategyId: 'st_1', visible: false }],
+          expressionRefs: [{ id: 'exp_1', visible: true }],
+        }),
+      );
+
+      const read = readWalletWatchlist(stored);
+
+      expect(read.format).toBe(WALLET_WATCHLIST_FORMAT);
+      expect(read.entries).toEqual([
+        {
+          document: chart('BTC', {
+            interval: '4h',
+            updatedAt: 12,
+            activeIndicators: [ema],
+            strategyRefs: [{ strategyId: 'st_1', visible: false }],
+            expressionRefs: [{ id: 'exp_1', visible: true }],
+          }),
+          base: 0,
+          baseDocument: null,
+          pending: 'write',
+        },
+      ]);
+    });
+
+    // La conversion se refait à chaque lecture tant que rien n'est écrit.
+    it('converts the same way on every read', () => {
+      const stored = flatWatchlist(flatChart('BTC'));
+
+      expect(readWalletWatchlist(stored)).toEqual(readWalletWatchlist(stored));
+    });
+
+    it('keeps the sync state, the account and the journal as they were', () => {
+      const btc = flatChart('BTC');
+      const stored = {
+        ...flatWatchlist(),
+        entries: [{ document: btc, base: 2, baseDocument: btc, pending: 'none' }],
+        account: { serviceUrl: 'http://localhost:3010', joinedAt: 1, lastSyncedAt: 2 },
+        journal: [{ at: 3, kind: 'joined', name: '1 chart' }],
+        journalReadAt: 3,
+      };
+
+      const read = readWalletWatchlist(stored);
+
+      expect(read.entries).toEqual([
+        { document: chart('BTC'), base: 2, baseDocument: chart('BTC'), pending: 'none' },
+      ]);
+      expect(read.account).toEqual(stored.account);
+      expect(read.journal).toEqual(stored.journal);
+      expect(read.journalReadAt).toBe(3);
+    });
+
+    // Ce format n'a existé que sous la version 1 : une autre ne vient d'aucun build.
+    it('refuses a document of another version than 1, naming the format', () => {
+      expect(() =>
+        readWalletWatchlist(flatWatchlist(flatChart('BTC', { schemaVersion: 2 }))),
+      ).toThrow(/format 2 only ever held version 1 documents/);
+    });
+
+    it('refuses a document whose lists are missing', () => {
+      const { strategyRefs: _dropped, ...withoutStrategies } = flatChart('BTC');
+
+      expect(() => readWalletWatchlist(flatWatchlist(withoutStrategies))).toThrow(
+        /"strategyRefs" is not a list/,
+      );
+    });
+
+    // Aucun build n'a écrit ce format avec un intervalle qu'il ne connaissait pas.
+    it('refuses an interval this build does not know', () => {
+      expect(() =>
+        readWalletWatchlist(flatWatchlist(flatChart('BTC', { interval: '2w' }))),
+      ).toThrow(/"2w" is not a candle interval/);
+    });
+  });
+
   describe('the current format', () => {
     it('reads back what it wrote', () => {
       const written = withLocalChange(
@@ -129,10 +251,26 @@ describe('readWalletWatchlist', () => {
       expect(readWalletWatchlist(JSON.parse(JSON.stringify(written)))).toEqual(written);
     });
 
+    it('writes the configuration in layout, never flat', () => {
+      const written = withLocalAdd(emptyWalletWatchlist(), 'BTC', '1h', 5);
+
+      expect(written.format).toBe(WALLET_WATCHLIST_FORMAT);
+      expect(Object.keys(written.entries[0].document).sort()).toEqual([
+        'addedAt',
+        'coin',
+        'interval',
+        'layout',
+        'schemaVersion',
+        'updatedAt',
+      ]);
+    });
+
     // Une `StoredDataError` : l'écran montre son message tel quel (`loadFailureReason`).
     it('refuses a format written by a newer build, and says so to the user', () => {
-      expect(() => readWalletWatchlist({ format: 3, entries: [] })).toThrow(StoredDataError);
-      expect(() => readWalletWatchlist({ format: 3, entries: [] })).toThrow(/Update the app/);
+      const newer = { format: WALLET_WATCHLIST_FORMAT + 1, entries: [] };
+
+      expect(() => readWalletWatchlist(newer)).toThrow(StoredDataError);
+      expect(() => readWalletWatchlist(newer)).toThrow(/Update the app/);
     });
 
     it('refuses a shape it does not know', () => {
@@ -159,13 +297,60 @@ describe('readWalletWatchlist', () => {
     });
 
     it('refuses a current document whose lists are missing', () => {
-      const { activeIndicators: _dropped, ...withoutIndicators } = chart('BTC');
+      const { activeIndicators: _dropped, ...otherLists } = chart('BTC').layout;
       const stored = {
         ...emptyWalletWatchlist(),
-        entries: [{ document: withoutIndicators, base: 0, baseDocument: null, pending: 'write' }],
+        entries: [
+          {
+            document: { ...chart('BTC'), layout: otherLists },
+            base: 0,
+            baseDocument: null,
+            pending: 'write',
+          },
+        ],
       };
 
       expect(() => readWalletWatchlist(stored)).toThrow(/"activeIndicators" is not a list/);
+    });
+
+    // Les listes à plat dans le format courant : une donnée abîmée, pas une forme à deviner.
+    it('refuses a current document without layout', () => {
+      const stored = {
+        ...emptyWalletWatchlist(),
+        entries: [{ document: flatChart('BTC'), base: 0, baseDocument: null, pending: 'write' }],
+      };
+
+      expect(() => readWalletWatchlist(stored)).toThrow(/"layout" is not an object/);
+    });
+
+    // Le contrat admet tout intervalle bien formé : un build plus récent peut en connaître d'autres.
+    it('keeps whole a chart whose interval this build does not know, as a newer one', () => {
+      const later = { ...chart('BTC'), interval: '2w', layout: { panes: [] } };
+      const stored = {
+        ...emptyWalletWatchlist(),
+        entries: [{ document: later, base: 0, baseDocument: null, pending: 'write' }],
+      };
+
+      const [entry] = readWalletWatchlist(stored).entries;
+
+      expect(entry.document).toEqual(later);
+      expect(isNewerThanThisBuild(entry.document)).toBe(true);
+    });
+
+    it('refuses an interval the contract would refuse too', () => {
+      const stored = {
+        ...emptyWalletWatchlist(),
+        entries: [
+          {
+            document: { ...chart('BTC'), interval: '4H' },
+            base: 0,
+            baseDocument: null,
+            pending: 'write',
+          },
+        ],
+      };
+
+      expect(() => readWalletWatchlist(stored)).toThrow(/"4H" is not a candle interval/);
     });
 
     // Un document plus récent garde ce que ce build ne connaît pas : le lire, c'est le garder entier.
@@ -250,7 +435,24 @@ describe('withLocalChange', () => {
     const changed = withLocalChange(watchlist, 'ETH', { activeIndicators: [ema] }, 3);
 
     expect(liveItems(changed)[0]).toEqual(liveItems(watchlist)[0]);
-    expect(liveItems(changed)[1].activeIndicators).toEqual([ema]);
+    expect(liveItems(changed)[1].layout.activeIndicators).toEqual([ema]);
+  });
+
+  // Les listes vont dans `layout`, l'intervalle reste dans l'enveloppe : jamais l'inverse.
+  it('puts each list in layout and the interval in the envelope, keeping the other lists', () => {
+    const refs = [{ strategyId: 'st_1', visible: true }];
+    const watchlist = syncedBtc(chart('BTC', { activeIndicators: [ema] }));
+
+    const changed = withLocalChange(watchlist, 'BTC', { interval: '1d', strategyRefs: refs }, 99);
+
+    expect(changed.entries[0].document).toEqual(
+      chart('BTC', {
+        interval: '1d',
+        updatedAt: 99,
+        activeIndicators: [ema],
+        strategyRefs: refs,
+      }),
+    );
   });
 
   // Un geste sans effet ne doit pas faire partir un envoi vers le compte.
@@ -280,6 +482,15 @@ describe('withLocalChange', () => {
     const newer = chart('BTC', { schemaVersion: WATCHLIST_ITEM_SCHEMA_VERSION + 1 });
 
     expect(() => withLocalChange(syncedBtc(newer), 'BTC', { interval: '4h' }, 1)).toThrow(
+      /newer version of the app/,
+    );
+  });
+
+  // L'enregistrer sur un autre intervalle remplacerait celui qu'un build plus récent a choisi.
+  it('refuses to rewrite a chart whose interval this build does not know', () => {
+    const later = { ...chart('BTC'), interval: '2w' } as unknown as WatchlistItem;
+
+    expect(() => withLocalChange(syncedBtc(later), 'BTC', { activeIndicators: [ema] }, 1)).toThrow(
       /newer version of the app/,
     );
   });

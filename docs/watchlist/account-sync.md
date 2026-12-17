@@ -529,18 +529,26 @@ document par compte.
 
 # L'ordre de réalisation
 
-| étape | quoi                                                                                                                                                                                                       | où                                       |
-| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| 1     | le chart en document versionné, identifié par sa paire ; l'intervalle rangé ; les marques de l'étage local ; identifiants uniques ; migration de `watchlist_items` ; lecture seule d'un format plus récent | app, sans réseau                         |
-| 2     | le moteur de synchronisation extrait, les stratégies inchangées                                                                                                                                            | app, `nest-mongo-user`                   |
-| 3     | le contrat `chart-layout.ts`, puis un tag                                                                                                                                                                  | `trading-shared-types`                   |
-| 4a    | la base renommée `workspace`, démarrée vide ; déployée seule et vérifiée                                                                                                                                   | `nest-mongo-user`                        |
-| 4b    | la collection `chart_layouts`, les routes, la suppression avec le compte, les tests e2e                                                                                                                    | `nest-mongo-user`                        |
-| 5     | la synchronisation des charts : envoi et lecture séparés, lecture conditionnelle (ETag), fusion, jonction, ligne d'état, journal ; éprouvée à deux appareils (le volet et Chrome) puis sur le téléphone    | app ; un test e2e dans `nest-mongo-user` |
+| étape | quoi                                                                                                                                                                                                       | où                      |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| 1     | le chart en document versionné, identifié par sa paire ; l'intervalle rangé ; les marques de l'étage local ; identifiants uniques ; migration de `watchlist_items` ; lecture seule d'un format plus récent | app, sans réseau        |
+| 2     | le moteur de synchronisation extrait, les stratégies inchangées                                                                                                                                            | app, `nest-mongo-user`  |
+| 3     | le contrat `chart-layout.ts`, puis un tag                                                                                                                                                                  | `trading-shared-types`  |
+| 4a    | la base renommée `workspace`, démarrée vide ; déployée seule et vérifiée                                                                                                                                   | `nest-mongo-user`       |
+| 4b    | la collection `chart_layouts`, les routes, la suppression avec le compte, les tests e2e                                                                                                                    | `nest-mongo-user`       |
+| 5a    | le document de l'app prend la forme du contrat (`layout`) ; les formats 1 et 2 convertis à la lecture ; un intervalle inconnu gardé entier                                                                 | app, sans réseau        |
+| 5b    | les règles des charts pour le moteur : fusion à trois, jonction ; fonctions pures                                                                                                                          | app, sans réseau        |
+| 5c    | le moteur : envoi sans lecture, lecture conditionnelle (ETag) ; le test e2e qui fige l'ETag                                                                                                                | app ; `nest-mongo-user` |
+| 5d    | l'API des charts et le service de synchronisation, avec ses moments                                                                                                                                        | app                     |
+| 5e    | les écrans : ligne d'état, marque des cartes, journal, jonction                                                                                                                                            | app                     |
+| 5f    | l'épreuve à deux appareils (le volet et Chrome), puis sur le téléphone                                                                                                                                     | app                     |
 
 L'étape 1 est utile seule : elle rend le stockage local plus sûr avant tout réseau. L'étape 4a ne
 dépend d'aucune autre ; elle est déployée seule pour que, si la production casse, on sache si c'est
 le renommage ou les charts.
+
+L'étape 5 est découpée le 2026-12-15, trop large pour un seul commit : chaque morceau se vérifie
+seul, et 5a et 5b ne touchent pas au réseau.
 
 ## L'étape 1 telle qu'elle est faite (2026-12-15)
 
@@ -602,20 +610,48 @@ navigateur a été rendu tel qu'il était.
 une app qui a déjà écrit le format 2, ne saurait pas le lire : ce n'est pas un chemin prévu, et
 c'est la raison du refus bruyant d'un format plus récent à partir d'ici.
 
+## L'étape 5a telle qu'elle est faite (2026-12-15)
+
+- **Le document de l'app est celui du contrat** : `WatchlistItem` étend
+  `ChartLayoutDocument<WatchlistLayout>`, ses trois listes dans `layout`, sans traduction à l'envoi
+  ni à la lecture. Le compilateur relie désormais les deux : un champ du contrat qui change casse le
+  build de l'app. `interval` reste resserré en `CandleInterval`.
+- **Le format 3** de la watchlist rangée. Les formats 1 (la liste nue) et 2 (les listes à plat) se
+  lisent toujours, convertis sans rien écrire pendant la lecture ; la forme courante n'atteint le
+  stockage qu'au premier geste. Le format 2 garde sa version du compte, ce qui reste à envoyer, le
+  lien au compte et le journal. Convertir plutôt que refuser, par choix : rien de ces deux formats
+  n'a quitté l'appareil, et la conversion garde les charts configurés du PC et du téléphone.
+- **La version du document reste 1.** C'est l'enveloppe locale qui a changé de numéro ; le format 2
+  n'a jamais rangé que des documents en version 1, et en refuse une autre au lieu de la deviner. Le
+  premier document que le compte range est donc en version 1.
+- **Un intervalle inconnu de ce build**, mais bien formé selon le contrat, est gardé entier dans le
+  format 3, comme un document plus récent (`isNewerThanThisBuild`) : le chart s'ouvre sans sa
+  configuration, sur l'intervalle de l'adresse, et rien ne s'y enregistre. Dans les formats 1 et 2,
+  qu'aucun build plus récent n'a écrits, il reste refusé. Un intervalle que le contrat refuserait
+  (`4H`) est refusé partout.
+- La page Strategies, qui nomme les charts montrant une stratégie qu'on supprime, ne les nomme plus
+  quand l'un d'eux vient d'un build plus récent, qu'elle ne sait pas lire : « Charts that show it
+  lose it. » Elle en arrivait déjà là, mais par accident, en échouant sur ce chart.
+
+**Éprouvé.** `npm run verify` passe : 2 664 tests, lint, format et build. 12 mutations, faites
+dans une copie du dépôt hors du dossier que surveille `ng serve` — chaque écriture y aurait
+rechargé la page ouverte, et ses appels à Hyperliquid. Onze sont attrapées, chacune par le test qui
+nomme la règle. La première forme de l'une était refusée par le compilateur (TS2783) et ne
+prouvait donc rien des tests : réécrite, elle en fait tomber trois.
+
+⚠️ **Non fait** :
+
+- le chart qui garde un intervalle inconnu ouvre celui de l'adresse : aucune spec ne le couvre, la
+  page du chart n'en a pas, et retirer cette garde ne fait rien tomber ;
+- rien n'a été vu dans le navigateur : le volet n'a pas de session, et ce profil n'a pas de
+  watchlist rangée. À faire avec une session, avant l'étape 5e au plus tard : une watchlist au
+  format 2 relue, un geste qui la range au format 3, un chart rouvert avec ses indicateurs.
+
 ## ⚠️ Ouvert
 
-- **Le document de l'app porte ses trois listes à plat** (`activeIndicators`, `strategyRefs`,
-  `expressionRefs`) ; le contrat les veut dans `layout`, et le refuse autrement en les nommant.
-  Décidé le 2026-12-15 : à l'étape 5, le document de l'app **prend la forme du contrat**, comme
-  celui de la bibliothèque, sans traduction à l'envoi ni à la lecture. Ce que deviennent les
-  watchlists déjà rangées reste à décider : celle du téléphone est sans doute encore au format 1,
-  si son APK précède l'étape 1 (non vérifié).
 - **La paire dans la requête est éprouvée côté compte** (étape 4b), avec `HYPE/USDC` et
   `xyz:BRENTOIL`, échappées ou non. Lu dans Angular 21 (`standardEncoding` de `HttpParams`) : il
   échappe la valeur, puis y remet `@`, `:`, `/` et quelques autres, que la RFC 3986 permet dans une
   requête ; `HYPE/USDC` part donc tel quel. Ce que l'app envoie vraiment reste à voir dans le réseau
   du navigateur, à l'étape 5.
-- **Un intervalle qu'un build ne connaît pas** : le compte l'accepte, puisqu'il ne contrôle qu'une
-  forme. L'app qui le reçoit doit ouvrir le chart sans le réécrire, comme un `schemaVersion` plus
-  récent, et non faire échouer toute la watchlist comme le fait aujourd'hui `readEnvelope` (étape 5).
 - **La taille d'un chart** reste estimée, pas mesurée sur la watchlist réelle du téléphone.

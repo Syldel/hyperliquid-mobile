@@ -1,5 +1,6 @@
 import { ActiveIndicator } from '@shared/components/indicator-picker/models/indicator.model';
 import { CandleInterval } from '@syldel/hl-shared-types';
+import type { ChartLayoutDocument } from '@syldel/trading-shared-types';
 
 /**
  * Stratégie attachée à un chart, par **référence** à la bibliothèque
@@ -34,32 +35,62 @@ export interface ExpressionRef {
 }
 
 /**
- * Un chart de la watchlist : sa paire et sa configuration. C'est le document que le compte rangera
- * (`chart_layouts`, voir `docs/watchlist/account-sync.md`).
+ * La configuration d'un chart : ce que le compte range sans le lire (`layout` du contrat). Son
+ * type n'appartient qu'à l'app, la seule à le lire — le bot ne le lit jamais.
+ */
+export interface WatchlistLayout {
+  activeIndicators: ActiveIndicator[];
+  strategyRefs: StrategyRef[];
+  expressionRefs: ExpressionRef[];
+}
+
+/**
+ * Un chart de la watchlist : sa paire et sa configuration. C'est **le document du contrat**
+ * (`ChartLayoutDocument`, `chart-layout.ts` des types partagés), tel quel : le compte le range
+ * (`chart_layouts`), l'app l'envoie et le relit sans traduction, comme une stratégie de la
+ * bibliothèque. Décidé le 2026-12-15, fait à l'étape 5a de `docs/watchlist/account-sync.md`.
  *
  * **La paire est l'identité** : un seul chart par paire, et deux appareils qui ajoutent la même
  * paire écrivent le même document au lieu d'en créer deux.
  *
+ * `interval` est resserré en `CandleInterval`, ce que ce build sait afficher. Le contrat en admet
+ * d'autres ; un chart qui en porte un vient d'un build plus récent, et se garde entier sans être
+ * interprété (`isNewerThanThisBuild`) — son type ment alors, comme celui d'un `schemaVersion` plus
+ * récent.
+ *
  * `schemaVersion` est la version de **forme** du document. Un document plus récent que ce build
- * (`isNewerThanThisBuild`) n'est ni interprété ni réécrit : le réécrire perdrait les champs que ce
- * build ignore, ce qui est arrivé à `forkedFrom` le 2026-12-02. Tout changement de forme fait donc
- * monter `WATCHLIST_ITEM_SCHEMA_VERSION`.
+ * n'est ni interprété ni réécrit : le réécrire perdrait les champs que ce build ignore, ce qui est
+ * arrivé à `forkedFrom` le 2026-12-02. Tout changement de forme fait donc monter
+ * `WATCHLIST_ITEM_SCHEMA_VERSION`.
  */
-export interface WatchlistItem {
+export interface WatchlistItem extends ChartLayoutDocument<WatchlistLayout> {
+  interval: CandleInterval;
+}
+
+/**
+ * 1 : la forme ci-dessus, la configuration dans `layout` (étape 5a, 2026-12-15).
+ *
+ * Le format 2 de la watchlist rangeait ces trois listes **à plat** sous la même version 1 : une
+ * forme locale, jamais envoyée au compte, que `readWalletWatchlist` convertit. C'est l'enveloppe
+ * locale qui a changé de numéro (format 3), pas la version du document : le premier document que le
+ * compte range est donc en version 1.
+ */
+export const WATCHLIST_ITEM_SCHEMA_VERSION = 1;
+
+/**
+ * Un document tel que le format 2 de la watchlist le rangeait (du 2026-12-15, étape 1, à l'étape
+ * 5a) : les listes à plat. Lu par `readWalletWatchlist`, jamais plus écrit.
+ */
+export interface WatchlistItemFlat {
   coin: string;
   interval: CandleInterval;
-  /** L'ajout à la watchlist, en millisecondes. */
   addedAt: number;
-  /** La dernière modification faite par l'utilisateur, en millisecondes, horloge de l'appareil. */
   updatedAt: number;
   schemaVersion: number;
   activeIndicators: ActiveIndicator[];
   strategyRefs: StrategyRef[];
   expressionRefs: ExpressionRef[];
 }
-
-/** 1 depuis le 2026-12-15 : la forme ci-dessus. Les éléments d'avant n'en portaient pas. */
-export const WATCHLIST_ITEM_SCHEMA_VERSION = 1;
 
 /**
  * Un élément tel que l'app l'écrivait avant le 2026-12-15, dans une liste nue par wallet : ni date de

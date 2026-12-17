@@ -1,5 +1,6 @@
 import { StoredDataError } from '@storage/stored-data-error';
 import { CANDLE_INTERVALS, type CandleInterval } from '@syldel/hl-shared-types';
+import { CHART_INTERVAL_PATTERN } from '@syldel/trading-shared-types';
 import {
   liveEntries,
   readAccountState,
@@ -17,7 +18,9 @@ import {
   type ExpressionRef,
   type StrategyRef,
   type WatchlistItem,
+  type WatchlistItemFlat,
   type WatchlistItemV0,
+  type WatchlistLayout,
 } from '../models/watchlist-item.model';
 
 /**
@@ -69,15 +72,22 @@ export const WATCHLIST_SHAPE: CollectionShape<WatchlistItem, WatchlistEntry> = {
 };
 
 /**
- * 2 depuis le 2026-12-15. Le format 1 était la liste nue des éléments (`WatchlistItemV0`) ; il se lit
- * toujours, chaque élément devenant une écriture en attente sur un compte pas encore rejoint.
+ * 3 depuis l'étape 5a (2026-12-15) : les documents ont la forme du contrat, la configuration dans
+ * `layout`. Les deux formats d'avant se lisent toujours, sans rien écrire pendant la lecture :
+ *
+ * - **1**, avant le 2026-12-15 : la liste nue des éléments (`WatchlistItemV0`) ;
+ * - **2**, de l'étape 1 à l'étape 5a : l'enveloppe actuelle, avec des documents aux listes à plat
+ *   (`WatchlistItemFlat`).
+ *
+ * Aucun des deux n'a jamais rien envoyé au compte : leur conversion ne touche qu'à l'appareil.
  */
-export const WALLET_WATCHLIST_FORMAT = 2;
+export const WALLET_WATCHLIST_FORMAT = 3;
 
-/** Ce qu'un geste sur un chart peut changer. La paire et la date d'ajout, jamais. */
-export type WatchlistItemChanges = Partial<
-  Pick<WatchlistItem, 'interval' | 'activeIndicators' | 'strategyRefs' | 'expressionRefs'>
->;
+/**
+ * Ce qu'un geste sur un chart peut changer : l'intervalle, et chacune des trois listes de sa
+ * configuration. La paire et la date d'ajout, jamais.
+ */
+export type WatchlistItemChanges = Partial<Pick<WatchlistItem, 'interval'> & WatchlistLayout>;
 
 export function emptyWalletWatchlist(): WalletWatchlist {
   return {
@@ -89,9 +99,18 @@ export function emptyWalletWatchlist(): WalletWatchlist {
   };
 }
 
-/** `true` si ce document vient d'un build plus récent : il ne s'interprète ni ne se réécrit ici. */
+/**
+ * `true` si ce document vient d'un build plus récent : il ne s'interprète ni ne se réécrit ici.
+ *
+ * Deux signes : une version de forme supérieure, ou un intervalle que ce build ne sait pas
+ * afficher. Le contrat admet tout intervalle bien formé (`CHART_INTERVAL_PATTERN`) ; celui-ci ne
+ * peut venir que d'un build qui en connaît plus. L'ouvrir sur un autre intervalle puis l'enregistrer
+ * l'aurait remplacé sans que personne l'ait choisi.
+ */
 export function isNewerThanThisBuild(item: WatchlistItem): boolean {
-  return item.schemaVersion > WATCHLIST_ITEM_SCHEMA_VERSION;
+  return (
+    item.schemaVersion > WATCHLIST_ITEM_SCHEMA_VERSION || !CANDLE_INTERVALS.includes(item.interval)
+  );
 }
 
 /**
@@ -101,10 +120,13 @@ export function isNewerThanThisBuild(item: WatchlistItem): boolean {
  * - **une liste** (le format 1, avant le 2026-12-15) : chaque élément devient un document
  *   `WATCHLIST_ITEM_SCHEMA_VERSION`, en écriture attendue sur un compte pas encore rejoint. La
  *   conversion est déterministe (`updatedAt` prend `addedAt`, la seule date connue) : rien n'est
- *   écrit pendant la lecture, la forme 2 n'atteint le stockage qu'à la prochaine écriture. Un élément
- *   qui porte encore une copie de sa stratégie (`activeStrategy`) fait lever : il se reprend d'abord
- *   par `migrateLegacyWatchlistStrategies`, qui range la copie dans la bibliothèque ;
- * - **le format 2** : relu tel quel ;
+ *   écrit pendant la lecture, la forme courante n'atteint le stockage qu'à la prochaine écriture. Un
+ *   élément qui porte encore une copie de sa stratégie (`activeStrategy`) fait lever : il se reprend
+ *   d'abord par `migrateLegacyWatchlistStrategies`, qui range la copie dans la bibliothèque ;
+ * - **le format 2** : chaque document range ses trois listes dans `layout`, rien d'autre ne change
+ *   — ni la version du compte, ni ce qui reste à envoyer. Même règle : rien n'est écrit pendant la
+ *   lecture ;
+ * - **le format 3** : relu tel quel ;
  * - **un format plus récent** : lève, sans rien réécrire. Le lire à moitié puis l'écrire perdrait
  *   ce que ce build ne connaît pas.
  */
@@ -134,17 +156,19 @@ export function readWalletWatchlist(raw: unknown): WalletWatchlist {
     );
   }
 
-  if (
-    !isRecord(raw) ||
-    raw['format'] !== WALLET_WATCHLIST_FORMAT ||
-    !Array.isArray(raw['entries'])
-  ) {
+  const readDocumentOf =
+    isRecord(raw) && raw['format'] === WALLET_WATCHLIST_FORMAT
+      ? readDocument
+      : isRecord(raw) && raw['format'] === FLAT_FORMAT
+        ? fromFlat
+        : null;
+  if (readDocumentOf === null || !isRecord(raw) || !Array.isArray(raw['entries'])) {
     throw new StoredDataError(
       'The watchlist is stored in a format this build cannot read: it was left untouched.',
     );
   }
 
-  const entries = raw['entries'].map((stored, index) => readEntry(stored, index));
+  const entries = raw['entries'].map((stored, index) => readEntry(stored, index, readDocumentOf));
   return withOneChartPerPair({
     format: WALLET_WATCHLIST_FORMAT,
     entries,
@@ -182,9 +206,7 @@ export function withLocalAdd(
     addedAt: now,
     updatedAt: now,
     schemaVersion: WATCHLIST_ITEM_SCHEMA_VERSION,
-    activeIndicators: [],
-    strategyRefs: [],
-    expressionRefs: [],
+    layout: { activeIndicators: [], strategyRefs: [], expressionRefs: [] },
   });
 }
 
@@ -206,10 +228,14 @@ export function withLocalChange(
   refuseNewer(current);
 
   // Un champ passé `undefined` ne vide rien : il n'est simplement pas changé.
-  const defined = Object.fromEntries(
+  const { interval, ...lists } = Object.fromEntries(
     Object.entries(changes).filter(([, value]) => value !== undefined),
   ) as WatchlistItemChanges;
-  const next: WatchlistItem = { ...current, ...defined };
+  const next: WatchlistItem = {
+    ...current,
+    ...(interval !== undefined ? { interval } : {}),
+    layout: { ...current.layout, ...lists },
+  };
   if (canonicalJson(next) === canonicalJson(current)) return watchlist;
 
   return withLocalWrite(watchlist, { ...next, updatedAt: now });
@@ -262,6 +288,9 @@ function refuseNewer(item: WatchlistItem): void {
   }
 }
 
+/** Le format 2 : l'enveloppe actuelle, des documents aux listes à plat. Lu, jamais plus écrit. */
+const FLAT_FORMAT = 2;
+
 const V0_FIELDS: ReadonlySet<string> = new Set([
   'coin',
   'interval',
@@ -287,7 +316,7 @@ function fromV0(raw: unknown, index: number): WatchlistItem {
   const unknown = Object.keys(raw).filter((field) => !V0_FIELDS.has(field));
   if (unknown.length > 0) throw unreadable(index, `unknown field "${unknown.join('", "')}"`);
 
-  readEnvelope(raw, index);
+  readEnvelope(raw, index, 'known');
   const item = raw as unknown as WatchlistItemV0;
   return {
     coin: item.coin,
@@ -295,20 +324,26 @@ function fromV0(raw: unknown, index: number): WatchlistItem {
     addedAt: item.addedAt,
     updatedAt: item.addedAt,
     schemaVersion: WATCHLIST_ITEM_SCHEMA_VERSION,
-    activeIndicators: readList<ActiveIndicator>(raw, 'activeIndicators', index, true),
-    strategyRefs: readList<StrategyRef>(raw, 'strategyRefs', index, true),
-    expressionRefs: readList<ExpressionRef>(raw, 'expressionRefs', index, true),
+    layout: {
+      activeIndicators: readList<ActiveIndicator>(raw, 'activeIndicators', index, true),
+      strategyRefs: readList<StrategyRef>(raw, 'strategyRefs', index, true),
+      expressionRefs: readList<ExpressionRef>(raw, 'expressionRefs', index, true),
+    },
   };
 }
 
-function readEntry(raw: unknown, index: number): WatchlistEntry {
+function readEntry(
+  raw: unknown,
+  index: number,
+  readDocumentOf: (raw: unknown, index: number) => WatchlistItem,
+): WatchlistEntry {
   const entry = isRecord(raw) ? raw : {};
-  const document = readDocument(entry['document'], index);
+  const document = readDocumentOf(entry['document'], index);
   const state = readSyncState(entry);
   const baseDocument =
     entry['baseDocument'] === null || entry['baseDocument'] === undefined
       ? null
-      : readDocument(entry['baseDocument'], index);
+      : readDocumentOf(entry['baseDocument'], index);
 
   // Le contenu de référence est celui de la version `base` : il n'existe qu'à partir de la 1.
   if (state === null || (state.base === 0) !== (baseDocument === null)) {
@@ -321,15 +356,82 @@ function readEntry(raw: unknown, index: number): WatchlistEntry {
 }
 
 /**
- * Un document du format 2. L'enveloppe — paire, intervalle, date d'ajout, version de forme — se lit
+ * Un document du format 3. L'enveloppe — paire, intervalle, date d'ajout, version de forme — se lit
  * toujours : c'est elle qui fait afficher la carte. Le contenu ne se lit que si ce build en connaît
- * la forme ; un document plus récent est gardé tel quel, sans être interprété.
+ * la forme et l'intervalle ; un document plus récent est gardé tel quel, sans être interprété.
  */
 function readDocument(raw: unknown, index: number): WatchlistItem {
   if (!isRecord(raw)) throw unreadable(index, 'it is not an object');
-  readEnvelope(raw, index);
+  readEnvelope(raw, index, 'well-formed');
+  readSchemaVersion(raw, index);
+  if (isNewerThanThisBuild(raw as unknown as WatchlistItem)) {
+    return raw as unknown as WatchlistItem;
+  }
 
-  const { schemaVersion, updatedAt } = raw;
+  readUpdatedAt(raw, index);
+  const layout = raw['layout'];
+  if (!isRecord(layout)) throw unreadable(index, '"layout" is not an object');
+  readList(layout, 'activeIndicators', index, false);
+  readList(layout, 'strategyRefs', index, false);
+  readList(layout, 'expressionRefs', index, false);
+  return raw as unknown as WatchlistItem;
+}
+
+/**
+ * Un document du format 2, ses trois listes rangées à plat, mis dans la forme courante. Ce format
+ * n'a existé que sous la version 1 : une autre version n'a pu être écrite par aucun build, et se
+ * refuse au lieu d'être devinée.
+ */
+function fromFlat(raw: unknown, index: number): WatchlistItem {
+  if (!isRecord(raw)) throw unreadable(index, 'it is not an object');
+  readEnvelope(raw, index, 'known');
+  if (readSchemaVersion(raw, index) !== WATCHLIST_ITEM_SCHEMA_VERSION) {
+    throw unreadable(index, 'format 2 only ever held version 1 documents');
+  }
+  readUpdatedAt(raw, index);
+  const flat = raw as unknown as WatchlistItemFlat;
+  return {
+    coin: flat.coin,
+    interval: flat.interval,
+    addedAt: flat.addedAt,
+    updatedAt: flat.updatedAt,
+    schemaVersion: flat.schemaVersion,
+    layout: {
+      activeIndicators: readList<ActiveIndicator>(raw, 'activeIndicators', index, false),
+      strategyRefs: readList<StrategyRef>(raw, 'strategyRefs', index, false),
+      expressionRefs: readList<ExpressionRef>(raw, 'expressionRefs', index, false),
+    },
+  };
+}
+
+/**
+ * La paire, l'intervalle et la date d'ajout. Les formats 1 et 2 n'ont été écrits que par des builds
+ * qui ne connaissaient que les intervalles d'aujourd'hui (`known`) : un autre y est une donnée
+ * abîmée. Le format 3 peut garder un chart venu du compte, écrit par un build plus récent : un
+ * intervalle bien formé selon le contrat y est gardé, même inconnu ici (`well-formed`).
+ */
+function readEnvelope(
+  raw: Record<string, unknown>,
+  index: number,
+  intervals: 'known' | 'well-formed',
+): void {
+  const { coin, interval, addedAt } = raw;
+  if (typeof coin !== 'string' || coin.trim() === '') throw unreadable(index, 'it names no pair');
+  const accepted =
+    CANDLE_INTERVALS.includes(interval as CandleInterval) ||
+    (intervals === 'well-formed' &&
+      typeof interval === 'string' &&
+      CHART_INTERVAL_PATTERN.test(interval));
+  if (!accepted) {
+    throw unreadable(index, `"${String(interval)}" is not a candle interval`);
+  }
+  if (typeof addedAt !== 'number' || !Number.isFinite(addedAt)) {
+    throw unreadable(index, 'it has no valid addedAt');
+  }
+}
+
+function readSchemaVersion(raw: Record<string, unknown>, index: number): number {
+  const { schemaVersion } = raw;
   if (
     typeof schemaVersion !== 'number' ||
     !Number.isSafeInteger(schemaVersion) ||
@@ -337,25 +439,13 @@ function readDocument(raw: unknown, index: number): WatchlistItem {
   ) {
     throw unreadable(index, 'it has no valid schemaVersion');
   }
-  if (schemaVersion > WATCHLIST_ITEM_SCHEMA_VERSION) return raw as unknown as WatchlistItem;
-
-  if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) {
-    throw unreadable(index, 'it has no valid updatedAt');
-  }
-  readList(raw, 'activeIndicators', index, false);
-  readList(raw, 'strategyRefs', index, false);
-  readList(raw, 'expressionRefs', index, false);
-  return raw as unknown as WatchlistItem;
+  return schemaVersion;
 }
 
-function readEnvelope(raw: Record<string, unknown>, index: number): void {
-  const { coin, interval, addedAt } = raw;
-  if (typeof coin !== 'string' || coin.trim() === '') throw unreadable(index, 'it names no pair');
-  if (!CANDLE_INTERVALS.includes(interval as CandleInterval)) {
-    throw unreadable(index, `"${String(interval)}" is not a candle interval`);
-  }
-  if (typeof addedAt !== 'number' || !Number.isFinite(addedAt)) {
-    throw unreadable(index, 'it has no valid addedAt');
+function readUpdatedAt(raw: Record<string, unknown>, index: number): void {
+  const { updatedAt } = raw;
+  if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) {
+    throw unreadable(index, 'it has no valid updatedAt');
   }
 }
 
