@@ -370,25 +370,28 @@ Vérifié à l'écran sur cette paire, à 360 px et dans les deux thèmes (contr
 ## En cours : l'historique et l'explication des trades du bot
 
 Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Les étapes 1,
-2 et 3 sont codées** (2026-12-10), **la 4a aussi** (2026-12-11), essayée en réel les 12 et 15 décembre ; 4b et 5 restent à
-faire. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
+2 et 3 sont codées** (2026-12-10), **la 4a aussi** (2026-12-11), essayée en réel les 12 et 15 décembre, et **la 5a**
+(2026-12-17) ; 4b, 5b et 5c restent à faire. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
 
 1. quelle stratégie tournait, dans quelle version, de quand à quand ;
 2. pourquoi le bot est entré ou sorti — avec des `OR`, quelle branche était vraie, et avec quelles valeurs ;
-3. ce que ça a donné, net de frais.
+3. ce que ça a donné : taille remplie, prix obtenu face au backtest, frais.
 
-Deux usages : comprendre un trade, et améliorer les stratégies.
+**L'usage premier est la fiabilité** (doctrine du 2026-12-17, `nest-trading-bot/CLAUDE.md`, « Le réel vérifie le bot et
+le backtest ») : vérifier que le bot a décidé ce que le backtest décide, et mesurer ce que le backtest ne rejoue pas, pour
+corriger l'un ou l'autre. Comprendre un trade, pour le développeur comme pour un agent, vient ensuite. Le bilan d'une
+période d'activation est remis à plus tard.
 
 **Le principe** : enregistrer tôt ce que nous seuls savons ; ce qu'Hyperliquid garde peut attendre. Chaque étape est utile
 seule, et on peut s'arrêter après n'importe laquelle.
 
-| étape                                  | où                                   | quand                                    |
-| -------------------------------------- | ------------------------------------ | ---------------------------------------- |
-| 1 — relire les paires avant un passage | bot                                  | **fait** le 2026-12-10                   |
-| 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | **codée** le 2026-12-10                  |
-| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | **codée** le 2026-12-10                  |
-| 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | **4a codée** le 2026-12-11, 4b plus tard |
-| 5 — les exécutions et l'écran          | `nest-mongo-user`, gateway, bot, app | plus tard                                |
+| étape                                  | où                                 | quand                                    |
+| -------------------------------------- | ---------------------------------- | ---------------------------------------- |
+| 1 — relire les paires avant un passage | bot                                | **fait** le 2026-12-10                   |
+| 2 — le journal des paires              | `nest-mongo-user`, petit contrat   | **codée** le 2026-12-10                  |
+| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app | **codée** le 2026-12-10                  |
+| 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`             | **4a codée** le 2026-12-11, 4b plus tard |
+| 5 — la revue réelle face au backtest   | `nest-mongo-user`, bot, app        | **5a codée** le 2026-12-17               |
 
 ⚠️ **Les étapes 2 et 4 ne se rattrapent pas** : une paire modifiée avant l'étape 2 ne laisse que son dernier état, et une
 décision prise avant l'étape 4 n'a pas de raison enregistrée. C'est sans perte tant qu'aucune paire n'est activée.
@@ -620,24 +623,42 @@ avait donné : c'est ce qui a fait ajouter les lignes `[attempt]`, `[opened]` et
 
 Le balayage d'un reste sous 10 $ n'enregistre aucune décision : il se lira « raison inconnue » tant que 4b n'est pas faite.
 
-### Étape 5 — Les exécutions et l'écran d'historique
+### Étape 5 — La revue réelle face au backtest
 
-- une fois par jour, copier en base les nouvelles exécutions (et le funding) de chaque compte, par le gateway. Une copie
-  manquée est rattrapée le lendemain, sans doublon ;
-- ranger les faits, pas seulement un résultat : les chiffres se recalculent, et se voient même paire active ;
-- rattacher une décision au résultat inconnu (`filledBase: null`) à ses exécutions **sans `oid`** : même marché, même
-  sens, après `sentAt`, et qu'aucune autre décision ne réclame. Un doute s'affiche, il ne se tranche pas ;
-- `position-cycle.ts`, dans le bot, reconstitue déjà le cycle d'une position depuis les exécutions.
+Réorientée le 2026-12-17, après la doctrine. Elle prévoyait de copier chaque jour les exécutions en base pour un écran
+d'historique ; elle aligne désormais le réel sur le backtest, ce qui sert d'abord la fiabilité.
+
+- **5a, codée le 2026-12-17** : `GET /internal/pair-history` (`nest-mongo-user`, scope `history:read`, types partagés
+  0.57.0) rend au bot, pour une paire et une fenêtre de 31 jours au plus, les versions de la paire, l'interrupteur de son
+  exchange et les décisions. Trop de décisions, ou une paire inconnue, sont refusées plutôt que tronquées ou rendues vides.
+  Le contrat, et ce qu'il ne dit pas : `trading-shared-types`, `pair-history.ts` ;
+- **5b, la revue, dans le bot** : le backtest de la version qui tournait, sur les mêmes bougies, aligné sur les décisions
+  réelles. Chaque ligne a un verdict : concordant, manqué par le bot, en trop, valeurs différentes. Une décision exécutée
+  y ajoute sa taille remplie, son prix moyen face à la clôture de la bougie, et le rôle maker ou taker, lus dans les
+  exécutions d'Hyperliquid (un appel). Une décision au résultat inconnu (`filledBase: null`) se rattache à ses exécutions
+  **sans `oid`** : même marché, même sens, après `sentAt`, et qu'aucune autre décision ne réclame. Un doute s'affiche, il
+  ne se tranche pas ;
+- **5c, l'écran** : la revue dans le mobile, et « Why this trade » sur une ligne, avec la trace rangée.
+
+⚠️ À traiter dans 5b, et non à découvrir : le backtest part à plat quand le bot tient déjà une position (le faire partir
+plus tôt) ; une paire modifiée pendant la fenêtre se revoit version par version ; pour une décision manquée, la version
+se retrouve par l'heure du passage, après la clôture de la bougie ; que le bot tournait n'est écrit nulle part, et une
+nuit où le PC était éteint se lira « aucune décision ».
+
+**Abandonné le 2026-12-17** : copier en base les exécutions et le funding. Hyperliquid les garde, et un historique ancien
+qu'il ne rend plus est perdu, ce qui est accepté. **Remis à plus tard** : le bilan d'une période (rendement réel, taux de
+réussite, bilan par branche), qui demande de regrouper entrées et sorties en cycles et de compter funding et remplissages
+partiels — un chiffre faux ferait prendre une mauvaise décision ; et les raisons dans Trade History, si la revue ne
+suffit pas. `position-cycle.ts`, dans le bot, reconstitue déjà le cycle d'une position depuis les exécutions.
 
 ### L'affichage visé
 
 Textes en anglais, 360 px, deux thèmes, un nom long comme `xyz:BRENTOIL`.
 
-1. Dans la liste des trades, une ligne courte : « Breakout → Stop-loss ».
-2. En touchant un trade : l'arbre de la stratégie telle qu'elle était, avec ✓ / ✗ et les valeurs par condition, et le
+1. Dans la revue d'une paire, une ligne par bougie où le bot ou le backtest a agi, avec son verdict et une ligne courte :
+   « Breakout → Stop-loss ».
+2. En touchant une ligne : l'arbre de la stratégie telle qu'elle était, avec ✓ / ✗ et les valeurs par condition, et le
    chart centré sur la bougie.
-3. Un bilan par branche : nombre de trades, taux de réussite, résultat net, et un avertissement quand il y a trop peu de
-   trades.
 
 ### Les choix faits, et pourquoi
 
