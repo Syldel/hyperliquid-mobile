@@ -370,7 +370,8 @@ Vérifié à l'écran sur cette paire, à 360 px et dans les deux thèmes (contr
 ## En cours : l'historique et l'explication des trades du bot
 
 Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Les étapes 1,
-2 et 3 sont codées** (2026-12-10) ; rien d'autre. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
+2 et 3 sont codées** (2026-12-10), **la 4a aussi** (2026-12-11), essayée en réel les 12 et 15 décembre ; 4b et 5 restent à
+faire. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
 
 1. quelle stratégie tournait, dans quelle version, de quand à quand ;
 2. pourquoi le bot est entré ou sorti — avec des `OR`, quelle branche était vraie, et avec quelles valeurs ;
@@ -381,13 +382,13 @@ Deux usages : comprendre un trade, et améliorer les stratégies.
 **Le principe** : enregistrer tôt ce que nous seuls savons ; ce qu'Hyperliquid garde peut attendre. Chaque étape est utile
 seule, et on peut s'arrêter après n'importe laquelle.
 
-| étape                                  | où                                   | quand                        |
-| -------------------------------------- | ------------------------------------ | ---------------------------- |
-| 1 — relire les paires avant un passage | bot                                  | **fait** le 2026-12-10       |
-| 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | **codée** le 2026-12-10      |
-| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | **codée** le 2026-12-10      |
-| 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | avant l'argent réel, après 2 |
-| 5 — les exécutions et l'écran          | `nest-mongo-user`, gateway, bot, app | plus tard                    |
+| étape                                  | où                                   | quand                                    |
+| -------------------------------------- | ------------------------------------ | ---------------------------------------- |
+| 1 — relire les paires avant un passage | bot                                  | **fait** le 2026-12-10                   |
+| 2 — le journal des paires              | `nest-mongo-user`, petit contrat     | **codée** le 2026-12-10                  |
+| 3 — les raisons dans le backtest       | moteur du bot, types partagés, app   | **codée** le 2026-12-10                  |
+| 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`               | **4a codée** le 2026-12-11, 4b plus tard |
+| 5 — les exécutions et l'écran          | `nest-mongo-user`, gateway, bot, app | plus tard                                |
 
 ⚠️ **Les étapes 2 et 4 ne se rattrapent pas** : une paire modifiée avant l'étape 2 ne laisse que son dernier état, et une
 décision prise avant l'étape 4 n'a pas de raison enregistrée. C'est sans perte tant qu'aucune paire n'est activée.
@@ -604,9 +605,20 @@ l'étape 4a ». L'essai a trouvé deux défauts du gateway, corrigés le même j
   retournement manqué ;
 - un ordre annulé pouvait être relu avec une quantité remplie en retard : le bot aurait renvoyé une entrée trop grande.
 
-⚠️ Non vérifié : le contenu des documents dans Atlas (cinq attendus dans `bot_decisions`, leurs `oid` présents dans
-`userFills`), et une décision au résultat inconnu. Le balayage d'un reste sous 10 $ n'enregistre aucune décision : il se
-lira « raison inconnue » tant que 4b n'est pas faite.
+**Essayée de nouveau le 2026-12-15**, avec les deux correctifs : une entrée, puis un retournement dont la sortie en ALO est
+restée 48 s au carnet sans rien remplir avant de finir en IOC. Trois décisions envoyées et dites rangées. La relecture
+après annulation a servi en réel, et une relance avec le short ouvert a retrouvé sa date d'ouverture dans les exécutions.
+Déroulé : `live-check.md`, « La suite du test de l'étape 4a ». Le journal du bot ne disait pas ce que chaque tentative
+avait donné : c'est ce qui a fait ajouter les lignes `[attempt]`, `[opened]` et `[closed]` le 2026-12-17.
+
+⚠️ Non vérifié :
+
+- **le contenu** des documents de `bot_decisions`, et leurs `oid` dans `userFills`. Seul leur **nombre** a été compté dans
+  Atlas : 5 le 12 décembre, puis 6 et 8 le 15, autant que de décisions dites rangées ;
+- **une décision au résultat inconnu** ;
+- **le reste d'une sortie sous 10 $**, qui n'arrivera que sur une sortie remplie en partie.
+
+Le balayage d'un reste sous 10 $ n'enregistre aucune décision : il se lira « raison inconnue » tant que 4b n'est pas faite.
 
 ### Étape 5 — Les exécutions et l'écran d'historique
 
