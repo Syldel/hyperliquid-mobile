@@ -371,7 +371,8 @@ Vérifié à l'écran sur cette paire, à 360 px et dans les deux thèmes (contr
 
 Demandé le 2026-12-01 (« quelle stratégie, quand, pour quel résultat »), élargi et analysé le 2026-12-08. **Les étapes 1,
 2 et 3 sont codées** (2026-12-10), **la 4a aussi** (2026-12-11), essayée en réel les 12 et 15 décembre, et **la 5a et
-la 5b1** (2026-12-17), **la 5b2** (2026-12-20) ; 4b et 5c restent à faire. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
+la 5b1** (2026-12-17), **la 5b2** (2026-12-21, en script plutôt qu'en route). L'écran 5c est abandonné pour l'instant, 4b
+remise à plus tard. Pour chaque trade du bot, pouvoir répondre après coup à trois questions :
 
 1. quelle stratégie tournait, dans quelle version, de quand à quand ;
 2. pourquoi le bot est entré ou sorti — avec des `OR`, quelle branche était vraie, et avec quelles valeurs ;
@@ -391,7 +392,7 @@ seule, et on peut s'arrêter après n'importe laquelle.
 | 2 — le journal des paires              | `nest-mongo-user`, petit contrat   | **codée** le 2026-12-10                  |
 | 3 — les raisons dans le backtest       | moteur du bot, types partagés, app | **codée** le 2026-12-10                  |
 | 4 — enregistrer les décisions réelles  | bot, `nest-mongo-user`             | **4a codée** le 2026-12-11, 4b plus tard |
-| 5 — la revue réelle face au backtest   | `nest-mongo-user`, bot, app        | **5a, 5b1 et 5b2 codées** (12-17, 12-20) |
+| 5 — la revue réelle face au backtest   | `nest-mongo-user`, bot             | **5a, 5b1 et 5b2 codées** (12-17, 12-21) |
 
 ⚠️ **Les étapes 2 et 4 ne se rattrapent pas** : une paire modifiée avant l'étape 2 ne laisse que son dernier état, et une
 décision prise avant l'étape 4 n'a pas de raison enregistrée. C'est sans perte tant qu'aucune paire n'est activée.
@@ -639,16 +640,20 @@ d'historique ; elle aligne désormais le réel sur le backtest, ce qui sert d'ab
   Une décision au résultat inconnu (`filledBase: null`) se rattache à ses exécutions **sans `oid`** : même marché, même
   sens, après `sentAt`, avant la décision suivante, et qu'aucune autre décision ne réclame. Un doute s'affiche, il ne se
   tranche pas. **5b1, codée le 2026-12-17** : le contrat `PairReview` (types partagés 0.58.0) et la comparaison en
-  fonctions pures (`nest-trading-bot`, `domain/pair-review.ts`). **5b2, codée le 2026-12-20** : la route
-  `GET /pairs/:pairId/review` (types partagés 0.59.0), gardée par le jeton de l'utilisateur, trois lectures (environ 100
-  de poids), une revue à la fois, des refus typés, des lignes `[review]` dans le journal du bot. ⚠️ Pas encore essayée
-  en réel : elle demande la 0.59.0 installée et le bot relancé ;
-- **5c, l'écran** : la revue dans le mobile, et « Why this trade » sur une ligne, avec la trace rangée.
+  fonctions pures (`nest-trading-bot`, `domain/pair-review.ts`). **5b2, codée le 2026-12-21** : un script
+  en lecture seule, `nest-trading-bot/scripts/live-check/pair-review.ts`, qu'un agent lance à côté du bot. Une route du bot
+  l'avait précédé d'un jour (types partagés 0.59.0) ; elle est retirée, n'ayant de sens que pour un écran. Son contrat
+  reste dans les types (`PAIR_REVIEW_ROUTE`, `pairReviewPath`, `REVIEW_IN_PROGRESS`), à retirer à leur prochaine version.
+  **Essayée en réel deux fois le 2026-12-21** : 9 décisions sur 9 concordent, à valeurs identiques. Le détail, et ce que la revue ne
+  peut pas dire : `nest-trading-bot/docs/hyperliquid/live-check.md`, « Le réel face au backtest » ;
+- **5c, l'écran** : abandonné pour l'instant (décidé le 2026-12-21). Ces données sont un bonus, pour vérifier le bot et le
+  backtest : un agent les lit sans écran.
 
-⚠️ À traiter dans 5b, et non à découvrir : le backtest part à plat quand le bot tient déjà une position (le faire partir
-plus tôt) ; une paire modifiée pendant la fenêtre se revoit version par version ; pour une décision manquée, la version
-se retrouve par l'heure du passage, après la clôture de la bougie ; que le bot tournait n'est écrit nulle part, et une
-nuit où le PC était éteint se lira « aucune décision ».
+Les quatre pièges repérés avant 5b, et ce que 5b2 en fait : le backtest se rejoue depuis l'amorçage, avant le début de
+la fenêtre, et `[start]` dit quand il ne part pas de la même position que le bot ; une paire modifiée se revoit version
+par version (`[span]`), et un changement d'intervalle fait refuser la revue en disant où couper ; la version d'une bougie
+se lit à sa clôture ; que le bot tournait n'est toujours écrit nulle part dans nos données, et une nuit où le PC était
+éteint se lit « missed » : son journal gardé dans un fichier tranche (`live-check.md`, « Trancher une suite de manquées »).
 
 **Abandonné le 2026-12-17** : copier en base les exécutions et le funding. Hyperliquid les garde, et un historique ancien
 qu'il ne rend plus est perdu, ce qui est accepté. **Remis à plus tard** : le bilan d'une période (rendement réel, taux de
