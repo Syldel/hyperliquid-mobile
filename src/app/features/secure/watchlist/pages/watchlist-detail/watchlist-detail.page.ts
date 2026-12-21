@@ -136,6 +136,7 @@ import {
   freshReadWasIgnored,
 } from '../../utils/candle-age.util';
 import { overlayFailureReason } from '../../utils/overlay-failure.util';
+import { WatchlistSyncService } from '../../services/watchlist-sync.service';
 import { WatchlistService } from '../../services/watchlist.service';
 import {
   BacktestReportModalComponent,
@@ -248,6 +249,12 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   private readonly modalCtrl = inject(ModalController);
   private readonly toastCtrl = inject(ToastController);
   private readonly watchlistService = inject(WatchlistService);
+  private readonly watchlistSync = inject(WatchlistSyncService);
+  /**
+   * La paire dont la page a dit l'ouverture à la synchronisation : un passage n'écrit pas ce chart
+   * tant qu'elle vit, puisque ses gestes réécrivent les listes lues à l'ouverture (étape 5d).
+   */
+  private openedCoin: string | null = null;
   private readonly strategyLibrary = inject(StrategyLibraryService);
   private readonly userService = inject(UserService);
 
@@ -640,6 +647,11 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     this.coin.set(coin);
     this.selectedInterval.set(interval);
 
+    // Avant de lire la configuration : un passage qui écrirait ce chart ensuite perdrait ce que la
+    // page en a lu, au premier geste.
+    this.watchlistSync.chartOpened(coin);
+    this.openedCoin = coin;
+
     try {
       await this.watchlistService.load();
     } catch (error) {
@@ -724,6 +736,8 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    // Les gestes de la visite partent maintenant, en un envoi.
+    if (this.openedCoin !== null) this.watchlistSync.chartClosed(this.openedCoin);
     const el = this.chartEl()?.nativeElement;
     if (el) {
       el.removeEventListener('mouseup', this.onMouseUp);

@@ -435,6 +435,123 @@ describe('CollectionSync', () => {
       expect(stored().account?.lastSyncedAt).not.toBeNull();
     });
 
+    // Une demande arrivée juste quand le passage finissait se perdait : rangée pour un passage qui
+    // ne relisait plus sa file. Chaque décalage est essayé, bien au-delà de la durée d'un envoi qui
+    // n'a rien à envoyer (trois micro-tâches, mesuré), pour ne dépendre d'aucun compte exact.
+    it('lose no pass asked just as the previous one ends', async () => {
+      seed(notes([], { account: JOINED }));
+      for (let delay = 0; delay < 16; delay += 1) {
+        account.listReads = 0;
+        const first = sync.send();
+        let asked: Promise<void> | null = null;
+        let ticks = delay;
+        const later = () => {
+          if (ticks-- > 0) queueMicrotask(later);
+          else asked = sync.sync();
+        };
+        queueMicrotask(later);
+        await first;
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        await asked;
+
+        expect({ delay, reads: account.listReads }).toEqual({ delay, reads: 1 });
+      }
+    });
+
+    // Une session qui arrive fait demander la même lecture par deux services : une seule part.
+    it('serve a read asked before the running read asked for the list with that read', async () => {
+      const first = sync.sync();
+      const second = sync.sync();
+
+      await Promise.all([first, second]);
+
+      expect(account.listReads).toBe(1);
+      expect(stored().account?.lastSyncedAt).not.toBeNull();
+    });
+
+    // Ce que la lecture en cours a lu est antérieur à la demande : elle ne peut pas y répondre.
+    it('make one more read when it is asked after the running read asked for the list', async () => {
+      let asked = false;
+      account.beforeWrite = () => {
+        if (asked) return;
+        asked = true;
+        void sync.sync();
+      };
+
+      await sync.sync();
+
+      expect(account.listReads).toBe(2);
+    });
+
+    it('never serve a read of another wallet with the running one', async () => {
+      let address = WALLET;
+      const engine = new CollectionSync({
+        logPrefix: '[NoteSync]',
+        store,
+        api: account,
+        rules: NOTE_RULES,
+        join,
+        check: () => [],
+        failureOf: (error) => syncFailureOf(error, NOTE_REFUSALS),
+        currentAddress: () => address,
+        isLoggedIn: () => true,
+        serviceUrl: () => service,
+      });
+      seed(notes([], { account: JOINED }));
+      store.byWallet.set('0xbbb', notes([], { account: JOINED }));
+      // La lecture de 0xaaa a lu son wallet et n'a pas encore demandé la liste quand l'utilisateur
+      // passe à 0xbbb, et qu'une lecture est demandée pour lui.
+      let second: Promise<void> | null = null;
+      const update = store.update.bind(store);
+      store.update = async (wallet, change) => {
+        if (second === null) {
+          address = '0xbbb';
+          store.address = '0xbbb';
+          second = engine.sync();
+        }
+        return update(wallet, change);
+      };
+
+      await engine.sync();
+      await second;
+
+      expect(account.listReads).toBe(2);
+    });
+
+    // Une lecture qui renonce faute de session ne lit rien : celle qu'on demande juste après, une
+    // fois la session là, doit partir.
+    it('never serve a read with one that found no session', async () => {
+      let loggedIn = false;
+      let second: Promise<void> | null = null;
+      const engine = new CollectionSync({
+        logPrefix: '[NoteSync]',
+        store,
+        api: account,
+        rules: NOTE_RULES,
+        join,
+        check: () => [],
+        failureOf: (error) => syncFailureOf(error, NOTE_REFUSALS),
+        currentAddress: () => WALLET,
+        isLoggedIn: () => {
+          // La session arrive juste après que la lecture en cours a constaté son absence.
+          if (second === null) {
+            queueMicrotask(() => {
+              loggedIn = true;
+              second = engine.sync();
+            });
+          }
+          return loggedIn;
+        },
+        serviceUrl: () => service,
+      });
+      seed(notes([], { account: JOINED }));
+
+      await engine.sync();
+      await second;
+
+      expect(account.listReads).toBe(1);
+    });
+
     // Une édition faite pendant l'envoi de son document le laisse en attente : c'est l'envoi
     // demandé ensuite qui la porte.
     it('make one more send when only sends were asked', async () => {

@@ -45,6 +45,7 @@ const ALLOWED_CALLERS: readonly string[] = [
   'src/app/core/services/strategy-library-api.service.ts',
   'src/app/core/services/marketplace-api.service.ts',
   'src/app/core/services/hyperliquid-gateway.service.ts',
+  'src/app/features/secure/watchlist/services/chart-layout-api.service.ts',
 ];
 
 const OPT_IN_SYMBOLS = ['withWalletToken', 'WITH_WALLET_TOKEN'] as const;

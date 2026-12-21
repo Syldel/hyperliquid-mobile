@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 import { ToastController } from '@ionic/angular/standalone';
 import { AppLifecycleService } from '@services/app-lifecycle.service';
 import { signal } from '@angular/core';
+import { WatchlistSyncService } from '../../services/watchlist-sync.service';
 import { WatchlistService } from '../../services/watchlist.service';
 import { WatchlistPage } from './watchlist.page';
 
@@ -44,6 +45,7 @@ describe('WatchlistPage when the watchlist refuses to write', () => {
         },
         { provide: AppLifecycleService, useValue: { foregroundCount: signal(0) } },
         { provide: Router, useValue: { navigate: () => Promise.resolve(true) } },
+        { provide: WatchlistSyncService, useValue: { refresh: async () => undefined } },
       ],
     });
 
@@ -89,5 +91,57 @@ describe('WatchlistPage when the watchlist refuses to write', () => {
     await page.onItemUpdated({ coin: 'BTC', interval: '4h' });
 
     expect(toastCtrl.messages).toEqual([]);
+  });
+});
+
+/**
+ * Étape 5d : la synchronisation suit en tâche de fond, et la page montre ce qui est rangé — un
+ * appareil neuf voit arriver ses charts sans rien recharger.
+ */
+describe('WatchlistPage and the sync with the account', () => {
+  let page: WatchlistPage;
+  let order: string[];
+  const items = signal<{ coin: string }[]>([]);
+
+  beforeEach(() => {
+    order = [];
+    items.set([]);
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: WatchlistService,
+          useValue: {
+            items,
+            load: async () => {
+              order.push('load');
+              return items();
+            },
+          },
+        },
+        {
+          provide: WatchlistSyncService,
+          useValue: {
+            refresh: async () => {
+              order.push('refresh');
+            },
+          },
+        },
+        { provide: AppLifecycleService, useValue: { foregroundCount: signal(0) } },
+        { provide: Router, useValue: { navigate: () => Promise.resolve(true) } },
+      ],
+    });
+    page = TestBed.runInInjectionContext(() => new WatchlistPage());
+  });
+
+  it('reads the account on a pull to refresh, then what is stored here', async () => {
+    await page.refreshFn()();
+
+    expect(order).toEqual(['refresh', 'load']);
+  });
+
+  it('shows the charts a pass brought, without loading again', () => {
+    items.set([{ coin: 'BTC' }]);
+
+    expect(page.items()).toEqual([{ coin: 'BTC' }]);
   });
 });

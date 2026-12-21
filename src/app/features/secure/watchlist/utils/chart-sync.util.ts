@@ -1,6 +1,12 @@
 import { StoredDataError } from '@storage/stored-data-error';
 import type { ChartLayoutRecord } from '@syldel/trading-shared-types';
-import type { CollectionRules, Settled } from '@sync/sync-pass.util';
+import {
+  syncFailureOf,
+  type AccountRefusals,
+  type CollectionRules,
+  type Settled,
+  type SyncFailure,
+} from '@sync/sync-pass.util';
 import { withJournal, type SyncEvent } from '@sync/synced-collection.util';
 import { canonicalJson } from '@utils/canonical-json.util';
 import type { WatchlistItem, WatchlistLayout } from '../models/watchlist-item.model';
@@ -39,6 +45,10 @@ import {
  * Ce qu'un build ne sait pas lire — un chart d'un build plus récent — ne se
  * fusionne jamais : le compte le garde, et le journal le dit.
  *
+ * Depuis l'étape 5d, **un chart ouvert n'est jamais écrit par un passage**
+ * (`keepOpenCharts`) : la page réécrit ses listes entières à chaque geste, et
+ * effacerait ce qui serait arrivé entre-temps.
+ *
  * Voir `docs/watchlist/account-sync.md`. Fonctions pures.
  * ============================================================================
  */
@@ -61,6 +71,16 @@ export function documentOfRecord(record: ChartRecord): WatchlistItem {
         `The ${record.coin} chart on the account cannot be read (${reason}): nothing was changed here.`,
       ),
   );
+}
+
+/** Les codes des refus du compte (`chart-layout-errors.ts` de `nest-mongo-user`) ; l'app lit le code, jamais le texte. */
+export const CHART_REFUSALS: AccountRefusals = {
+  full: { code: 'CHART_LAYOUTS_FULL', fallback: 'The account holds too many charts.' },
+  rejected: { code: 'INVALID_CHART_LAYOUT', fallback: 'The account refused the chart.' },
+};
+
+export function chartFailureOf(error: unknown): SyncFailure<ChartRecord> {
+  return syncFailureOf(error, CHART_REFUSALS);
 }
 
 /**
@@ -417,4 +437,77 @@ function joinOutcomeOf(document: WatchlistItem, record: ChartRecord | undefined)
   const theirs = documentOfRecord(record);
   if (sameChartContent(document, theirs)) return 'same';
   return isNewerThanThisBuild(theirs) ? 'account-newer' : 'differs';
+}
+
+// ── Un chart ouvert : un passage ne l'écrit pas ──────────────────────────────
+
+/**
+ * Ce qu'une écriture d'un passage laisse des charts ouverts (`open`) : leur contenu tel que la page
+ * l'a lu (décidé le 2026-12-21, « Un chart ouvert ne change pas sous les doigts »).
+ *
+ * `watchlist-detail` lit la configuration une fois, à l'ouverture, puis chaque geste réécrit ses
+ * listes entières. Un indicateur arrivé du compte pendant ce temps ne serait pas dans ces listes : le
+ * geste suivant l'effacerait, à la nouvelle version du compte, donc sans `409` ni fusion. D'où :
+ *
+ * - **le contenu d'un chart ouvert ne change pas**, ni par une lecture, ni par la fusion d'un `409`,
+ *   ni par une suppression faite ailleurs ; un chart que le compte apporte pendant que sa page est
+ *   ouverte — une paire du bot, hors watchlist — n'apparaît pas, puisque la page se croit hors
+ *   watchlist. Le chart reste à l'ancienne version : la lecture suivante le rapporte, et un geste fait
+ *   dessus prend un `409` et se fusionne ;
+ * - **le reste passe** quand le contenu est le même : la version d'une écriture acceptée, un conflit
+ *   qui attend un choix sur les valeurs mêmes de la page ;
+ * - **le journal ne dit pas** ce qui n'a pas été appliqué à un chart ouvert : ce qu'un passage y
+ *   ajoute à son nom est retiré, et la lecture qui l'appliquera le dira.
+ */
+export function keepOpenCharts(
+  before: WalletWatchlist,
+  after: WalletWatchlist,
+  open: ReadonlySet<string>,
+): WalletWatchlist {
+  if (after === before || open.size === 0) return after;
+
+  let entries = after.entries;
+  const kept = new Set<string>();
+  for (const coin of open) {
+    const beforeIndex = before.entries.findIndex((entry) => entry.document.coin === coin);
+    const was = beforeIndex === -1 ? undefined : before.entries[beforeIndex];
+    const index = entries.findIndex((entry) => entry.document.coin === coin);
+    const is = index === -1 ? undefined : entries[index];
+    if (was === undefined && is === undefined) continue;
+    if (was && is && canonicalJson(was.document) === canonicalJson(is.document)) continue;
+
+    kept.add(coin);
+    if (was && is) {
+      entries = entries.map((entry, i) => (i === index ? was : entry));
+    } else if (was) {
+      const at = Math.min(beforeIndex, entries.length);
+      entries = [...entries.slice(0, at), was, ...entries.slice(at)];
+    } else {
+      entries = entries.filter((_, i) => i !== index);
+    }
+  }
+  if (kept.size === 0) return after;
+
+  const added = journalEventsAdded(before.journal, after.journal);
+  const journal = [
+    ...after.journal.slice(0, after.journal.length - added),
+    ...after.journal.slice(after.journal.length - added).filter((event) => !kept.has(event.name)),
+  ];
+  return { ...after, entries, journal };
+}
+
+/**
+ * Combien d'événements `withJournal` a ajoutés entre deux journaux : il ajoute à la fin et ne garde
+ * que les derniers, donc le début du second est la fin du premier.
+ */
+function journalEventsAdded(before: readonly SyncEvent[], after: readonly SyncEvent[]): number {
+  const same = (a: readonly SyncEvent[], b: readonly SyncEvent[]) =>
+    a.length === b.length && a.every((event, i) => canonicalJson(event) === canonicalJson(b[i]));
+  for (let added = 0; added < after.length; added += 1) {
+    const kept = after.length - added;
+    if (kept <= before.length && same(after.slice(0, kept), before.slice(before.length - kept))) {
+      return added;
+    }
+  }
+  return after.length;
 }

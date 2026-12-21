@@ -1,5 +1,6 @@
 import type { ActiveIndicator } from '@shared/components/indicator-picker/models/indicator.model';
 import { StoredDataError } from '@storage/stored-data-error';
+import { HttpErrorResponse } from '@angular/common/http';
 import { applyConflict, applyPull } from '@sync/sync-pass.util';
 import {
   WATCHLIST_ITEM_SCHEMA_VERSION,
@@ -9,9 +10,11 @@ import {
 import {
   applyChartJoin,
   chartConflictsOf,
+  chartFailureOf,
   chartJoinAsksNothing,
   chartRules,
   documentOfRecord,
+  keepOpenCharts,
   planChartJoin,
   resolveChartConflict,
   sameChartContent,
@@ -692,6 +695,157 @@ describe('the first join', () => {
 
       expect(joined.entries[0]).toEqual(entry(newer, 3, 'none'));
       expect(joined.journal[1]).toMatchObject({ kind: 'updated-from-account', name: 'BTC' });
+    });
+  });
+});
+
+describe('a chart open while a pass writes', () => {
+  const rules = chartRules();
+  const rsi: ActiveIndicator = {
+    id: 'rsi-b',
+    request: { name: 'rsi', period: 14 },
+    visible: true,
+    color: '#7E57C2',
+  };
+  const open = new Set(['BTC']);
+  const btc = chart('BTC', { activeIndicators: [ema] });
+
+  // Le cas qui l'a fait décider : la page réécrit sa liste au geste suivant, sans le RSI.
+  it('keeps what the page read when the account brings a newer version', () => {
+    const before = watchlist(entry(btc, 1, 'none'), entry(chart('ETH'), 1, 'none'));
+    const theirs = chart('BTC', { activeIndicators: [ema, rsi] });
+    const ethThere = chart('ETH', { interval: '4h' });
+
+    const after = keepOpenCharts(
+      before,
+      applyPull(before, [record(theirs, 2), record(ethThere, 2)], rules, NOW).collection,
+      open,
+    );
+
+    expect(after.entries).toEqual([entry(btc, 1, 'none'), entry(ethThere, 2, 'none')]);
+  });
+
+  it('is brought by the next read once closed, which says so', () => {
+    const before = watchlist(entry(btc, 1, 'none'));
+    const theirs = chart('BTC', { activeIndicators: [ema, rsi] });
+    const pulled = applyPull(before, [record(theirs, 2)], rules, NOW).collection;
+
+    const whileOpen = keepOpenCharts(before, pulled, open);
+    const once = applyPull(whileOpen, [record(theirs, 2)], rules, NOW).collection;
+
+    expect(whileOpen.journal).toEqual([]);
+    expect(once.entries).toEqual([entry(theirs, 2, 'none')]);
+    expect(once.journal.map((event) => [event.kind, event.name])).toEqual([
+      ['updated-from-account', 'BTC'],
+    ]);
+  });
+
+  it('keeps an open chart removed on another device, where it was', () => {
+    const before = watchlist(entry(chart('ETH'), 1, 'none'), entry(btc, 1, 'none'));
+    const pulled = applyPull(
+      before,
+      [record(chart('ETH'), 1), record(btc, 2, '2026-12-21T10:00:00.000Z')],
+      rules,
+      NOW,
+    ).collection;
+
+    expect(keepOpenCharts(before, pulled, open).entries).toEqual(before.entries);
+  });
+
+  // Ouvert depuis une paire du bot, hors watchlist : un geste écrirait la page sur le chart du compte.
+  it('does not bring an open chart the watchlist did not hold', () => {
+    const before = watchlist(entry(chart('ETH'), 1, 'none'));
+    const pulled = applyPull(
+      before,
+      [record(chart('ETH'), 1), record(btc, 3)],
+      rules,
+      NOW,
+    ).collection;
+
+    const after = keepOpenCharts(before, pulled, open);
+
+    expect(after.entries).toEqual(before.entries);
+    expect(after.journal).toEqual([]);
+  });
+
+  it('keeps it unmerged after a refused write, waiting for the next pass', () => {
+    const here = chart('BTC', { activeIndicators: [ema], interval: '4h' });
+    const before = watchlist(entry(here, 1, 'write', btc));
+    const theirs = chart('BTC', { activeIndicators: [ema, rsi] });
+
+    const after = keepOpenCharts(
+      before,
+      applyConflict(before, 'BTC', record(theirs, 2), rules, NOW),
+      open,
+    );
+
+    expect(after.entries).toEqual(before.entries);
+  });
+
+  // Rien dans ce que la page tient n'a changé : ni à protéger, ni à taire.
+  it('lets a write the account accepted move the version on', () => {
+    const before = watchlist(entry(btc, 1, 'write', chart('BTC')));
+    const written = {
+      ...before,
+      entries: [entry(btc, 2, 'none')],
+    };
+
+    expect(keepOpenCharts(before, written, open)).toBe(written);
+  });
+
+  it('leaves every chart that is not open to the pass, and the journal with it', () => {
+    const before = watchlist(entry(btc, 1, 'none'), entry(chart('ETH'), 1, 'none'));
+    const theirs = chart('BTC', { activeIndicators: [ema, rsi] });
+    const pulled = applyPull(
+      before,
+      [record(theirs, 2), record(chart('ETH', { interval: '1d' }), 2)],
+      rules,
+      NOW,
+    ).collection;
+
+    expect(keepOpenCharts(before, pulled, new Set())).toBe(pulled);
+    expect(keepOpenCharts(before, pulled, new Set(['SOL']))).toBe(pulled);
+    expect(
+      keepOpenCharts(before, pulled, open).journal.map((event) => [event.kind, event.name]),
+    ).toEqual([['updated-from-account', 'ETH']]);
+  });
+
+  // Le journal est borné : ce qui en tombe par le début n'est pas ce qu'un passage a ajouté.
+  it('removes from a full journal only what the pass added about the open chart', () => {
+    const old = Array.from({ length: 50 }, (_, i) => ({
+      at: i,
+      kind: 'merged' as const,
+      name: i % 2 === 0 ? 'BTC' : 'ETH',
+    }));
+    const before = { ...watchlist(entry(btc, 1, 'none')), journal: old };
+    const theirs = chart('BTC', { activeIndicators: [ema, rsi] });
+    const pulled = applyPull(before, [record(theirs, 2)], rules, NOW).collection;
+
+    const after = keepOpenCharts(before, pulled, open);
+
+    expect(pulled.journal).toHaveLength(50);
+    expect(after.journal).toEqual(old.slice(1));
+  });
+});
+
+describe('what the account refuses', () => {
+  it('reads the codes of the account, never its words', () => {
+    const refusal = (status: number, error: object) => new HttpErrorResponse({ status, error });
+
+    expect(chartFailureOf(refusal(409, { code: 'CHART_LAYOUTS_FULL', message: 'full' }))).toEqual({
+      kind: 'full',
+      message: 'full',
+    });
+    expect(chartFailureOf(refusal(400, { code: 'INVALID_CHART_LAYOUT', message: 'bad' }))).toEqual({
+      kind: 'rejected',
+      message: 'bad',
+    });
+    expect(chartFailureOf(refusal(409, { code: 'STALE_VERSION', current: null }))).toEqual({
+      kind: 'conflict',
+      current: null,
+    });
+    expect(chartFailureOf(refusal(400, { code: 'INVALID_STRATEGY', message: 'x' }))).toMatchObject({
+      kind: 'failed',
     });
   });
 });

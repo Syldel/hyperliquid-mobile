@@ -87,6 +87,12 @@ export class RefreshableLayoutComponent<T> implements OnInit {
   reloadOnForeground = input(true);
   emptyIcon = input<string>('file-tray-outline');
   emptyMessage = input<string>('No data found');
+  /**
+   * Ce que la page sait de sa liste, quand elle peut changer sans chargement : la watchlist, qu'une
+   * synchronisation en tâche de fond remplit sur un appareil neuf (étape 5d). Sans lui, la liste
+   * est vide ou non selon le dernier chargement.
+   */
+  empty = input<boolean | null>(null);
   requiresAuth = input<boolean>(false);
   pageHeaderParams = input<PageHeaderParams>({});
 
@@ -152,6 +158,8 @@ export class RefreshableLayoutComponent<T> implements OnInit {
   }
 
   isEmpty(): boolean {
+    const known = this.empty();
+    if (known !== null) return known;
     const d = this.data();
     return Array.isArray(d) ? d.length === 0 : d === null;
   }

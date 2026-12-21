@@ -2,7 +2,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { AuthService } from '@auth/auth.service';
 import { StorageService } from '@storage/storage.service';
 import { CandleInterval } from '@syldel/hl-shared-types';
-import { filter, firstValueFrom } from 'rxjs';
+import { filter, firstValueFrom, Subject } from 'rxjs';
 import { migrateLegacyWatchlistStrategies } from '../../strategies/domain/legacy-strategy-migration.util';
 import { StrategyLibraryService } from '../../strategies/services/strategy-library.service';
 import type { WatchlistItem, WatchlistItemV0 } from '../models/watchlist-item.model';
@@ -29,9 +29,11 @@ type WatchlistStorage = Record<string, unknown>;
  *
  * Depuis le 2026-12-15 (étape 1 de `docs/watchlist/account-sync.md`), chaque
  * chart est un document versionné identifié par sa paire, rangé avec ce qu'il
- * faudra envoyer au compte. Rien ne part encore : la synchronisation viendra
- * avec l'étape 5. Les règles sont dans `watchlist-store.util.ts` ; ce service
- * ne fait que les appliquer à ce qu'il relit du stockage.
+ * faut envoyer au compte. Les règles sont dans `watchlist-store.util.ts` ; ce
+ * service ne fait que les appliquer à ce qu'il relit du stockage, et ne touche
+ * jamais le réseau : il est aussi le stockage de la synchronisation
+ * (`WatchlistSyncService`, étape 5d), par `readWallet` et `updateWallet`, dans
+ * la même file que les gestes.
  * ============================================================================
  */
 @Injectable({ providedIn: 'root' })
@@ -52,6 +54,12 @@ export class WatchlistService {
   private readonly STORAGE_KEY = 'watchlist_items';
 
   /**
+   * Un geste a changé un chart : le wallet et la paire. La synchronisation décide de ce qui part,
+   * et quand — un geste fait dans un chart ouvert attend sa sortie.
+   */
+  readonly localChanges$ = new Subject<{ address: string; coin: string }>();
+
+  /**
    * Les accès au stockage, un à la fois, chacun relisant ce que le précédent a rangé.
    *
    * Sans elle, deux gestes rapprochés partaient de la même liste en mémoire, et le second écrasait
@@ -70,7 +78,7 @@ export class WatchlistService {
    * une reprise de session. Même raisonnement, et même correctif, que
    * `StrategyLibraryService` — les deux partagent ce patron de stockage.
    */
-  private async walletAddress(): Promise<string | null> {
+  async walletAddress(): Promise<string | null> {
     await firstValueFrom(this.auth.ready$.pipe(filter(Boolean)));
     return this.auth.currentAddress();
   }
@@ -98,11 +106,13 @@ export class WatchlistService {
 
   async add(coin: string, interval: CandleInterval = '1h'): Promise<void> {
     const normalized = coin.trim();
-    await this.change((watchlist) => withLocalAdd(watchlist, normalized, interval, Date.now()));
+    await this.change(normalized, (watchlist) =>
+      withLocalAdd(watchlist, normalized, interval, Date.now()),
+    );
   }
 
   async remove(coin: string): Promise<void> {
-    await this.change((watchlist) => withLocalRemoval(watchlist, coin));
+    await this.change(coin, (watchlist) => withLocalRemoval(watchlist, coin));
   }
 
   /**
@@ -110,11 +120,38 @@ export class WatchlistService {
    * réécrit pas (`isNewerThanThisBuild`).
    */
   async update(coin: string, changes: WatchlistItemChanges): Promise<void> {
-    await this.change((watchlist) => withLocalChange(watchlist, coin, changes, Date.now()));
+    await this.change(coin, (watchlist) => withLocalChange(watchlist, coin, changes, Date.now()));
   }
 
   getByCoin(coin: string): WatchlistItem | undefined {
     return this.items().find((item) => item.coin === coin);
+  }
+
+  /** La watchlist rangée pour `address`, relue après les écritures en cours. */
+  readWallet(address: string): Promise<WalletWatchlist> {
+    return this.enqueue(async () => readWalletWatchlist((await this.readAll())[address]));
+  }
+
+  /**
+   * Applique `change` à la watchlist rangée pour `address` — relue, jamais prise en mémoire — puis
+   * l'écrit, dans la même file que les gestes. Ce n'est pas un geste : rien ne part de
+   * `localChanges$`. L'adresse est donnée, pas lue : une synchronisation commencée pour un wallet
+   * n'écrit jamais dans celui qu'on aurait choisi entre-temps.
+   */
+  updateWallet(
+    address: string,
+    change: (watchlist: WalletWatchlist) => WalletWatchlist,
+  ): Promise<WalletWatchlist> {
+    return this.enqueue(async () => {
+      const all = await this.readAll();
+      const current = readWalletWatchlist(all[address]);
+      const next = change(current);
+      if (next === current) return current;
+      all[address] = next;
+      await this.storage.set(this.STORAGE_KEY, all);
+      if (this.auth.currentAddress() === address) this._state.set({ address, watchlist: next });
+      return next;
+    });
   }
 
   /**
@@ -153,13 +190,16 @@ export class WatchlistService {
    * L'écran ne l'apprend qu'**après** l'écriture : c'est cette liste que le chart relit pour savoir
    * ce qui lui est attaché. Un geste qui ne change rien n'écrit rien.
    */
-  private async change(edit: (watchlist: WalletWatchlist) => WalletWatchlist): Promise<void> {
+  private async change(
+    coin: string,
+    edit: (watchlist: WalletWatchlist) => WalletWatchlist,
+  ): Promise<void> {
     const address = await this.walletAddress();
     if (!address) {
       throw new Error('No wallet selected: the watchlist has nowhere to write.');
     }
 
-    await this.enqueue(async () => {
+    const changed = await this.enqueue(async () => {
       const all = await this.readAll();
       const current = readWalletWatchlist(all[address]);
       const next = edit(current);
@@ -168,7 +208,9 @@ export class WatchlistService {
         await this.storage.set(this.STORAGE_KEY, all);
       }
       if (this.auth.currentAddress() === address) this._state.set({ address, watchlist: next });
+      return next !== current;
     });
+    if (changed) this.localChanges$.next({ address, coin });
   }
 
   private async readAll(): Promise<WatchlistStorage> {

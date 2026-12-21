@@ -7,6 +7,7 @@ import { ConfigService } from '@services/config.service';
 import { PreferencesService } from '@services/preferences.service';
 import { ThemeService } from '@services/theme.service';
 import { StrategyLibrarySyncService } from './features/secure/strategies/services/strategy-library-sync.service';
+import { WatchlistSyncService } from './features/secure/watchlist/services/watchlist-sync.service';
 
 @Component({
   selector: 'app-root',
@@ -27,6 +28,11 @@ export class AppComponent {
    * qu'on ouvre la bibliothèque (étape 5c).
    */
   private readonly strategyLibrarySync = inject(StrategyLibrarySyncService);
+  /**
+   * Même raison pour les charts (étape 5d) : une session qui arrive, ou le retour au premier plan,
+   * relisent le compte sans attendre qu'on ouvre la watchlist.
+   */
+  private readonly watchlistSync = inject(WatchlistSyncService);
 
   constructor() {
     effect(() => {

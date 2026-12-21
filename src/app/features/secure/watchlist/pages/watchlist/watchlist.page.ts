@@ -21,7 +21,7 @@ import { addIcons } from 'ionicons';
 import { addOutline } from 'ionicons/icons';
 import { AddWatchlistModalComponent } from '../../components/add-watchlist-modal/add-watchlist-modal.component';
 import { WatchlistCardComponent } from '../../components/watchlist-card/watchlist-card.component';
-import { WatchlistItem } from '../../models/watchlist-item.model';
+import { WatchlistSyncService } from '../../services/watchlist-sync.service';
 import { WatchlistService } from '../../services/watchlist.service';
 import type { WatchlistItemChanges } from '../../utils/watchlist-store.util';
 
@@ -35,14 +35,24 @@ import type { WatchlistItemChanges } from '../../utils/watchlist-store.util';
 })
 export class WatchlistPage {
   private readonly watchlistService = inject(WatchlistService);
+  private readonly watchlistSync = inject(WatchlistSyncService);
   private readonly modalCtrl = inject(ModalController);
   private readonly toastCtrl = inject(ToastController);
   private readonly lifecycle = inject(AppLifecycleService);
   private readonly router = inject(Router);
 
-  items = signal<WatchlistItem[]>([]);
+  /**
+   * Les charts tels qu'ils sont rangés, et non tels que le dernier chargement les a rendus : une
+   * synchronisation en tâche de fond en apporte ou en retire sans que la page recharge (étape 5d).
+   */
+  readonly items = this.watchlistService.items;
 
   fetchFn = signal(this.buildFetchFn());
+
+  /** Le tirer-pour-rafraîchir relit aussi le compte, les stratégies d'abord. */
+  readonly refreshFn = signal(() =>
+    this.watchlistSync.refresh().then(() => this.watchlistService.load()),
+  );
 
   constructor() {
     addIcons({ addOutline });
@@ -51,10 +61,6 @@ export class WatchlistPage {
       this.lifecycle.foregroundCount();
       untracked(() => this.fetchFn.set(this.buildFetchFn()));
     });
-  }
-
-  onDataLoaded(data: WatchlistItem[]): void {
-    this.items.set(data);
   }
 
   async openAddModal(): Promise<void> {

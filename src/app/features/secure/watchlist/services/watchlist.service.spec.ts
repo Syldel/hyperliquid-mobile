@@ -42,6 +42,16 @@ class StorageStub {
 
 const WALLET_A = '0xaaa';
 
+/** Un chart au format courant, tel qu'un passage le rapporte du compte. */
+const chart = (coin: string) => ({
+  coin,
+  interval: '1h' as const,
+  addedAt: 1,
+  updatedAt: 1,
+  schemaVersion: WATCHLIST_ITEM_SCHEMA_VERSION,
+  layout: { activeIndicators: [], strategyRefs: [], expressionRefs: [] },
+});
+
 describe('WatchlistService', () => {
   let service: WatchlistService;
   let storage: StorageStub;
@@ -431,5 +441,83 @@ describe('WatchlistService — names, removal and legacy charts', () => {
     const expected = { interval: '4h', layout: { activeIndicators: [ema] } };
     expect(service.getByCoin('BTC')).toMatchObject(expected);
     expect((await service.load())[0]).toMatchObject(expected);
+  });
+
+  describe('as the store of the sync', () => {
+    // La synchronisation décide de ce qui part d'après ces annonces : un geste sans effet n'en fait pas.
+    it('announces each gesture that changed a chart, and none that changed nothing', async () => {
+      const announced: { address: string; coin: string }[] = [];
+      service.localChanges$.subscribe((change) => announced.push(change));
+
+      await service.add(' BTC ');
+      await service.add('BTC');
+      await service.update('BTC', { interval: '4h' });
+      await service.update('BTC', { interval: '4h' });
+      await service.remove('BTC');
+
+      expect(announced).toEqual([
+        { address: WALLET_A, coin: 'BTC' },
+        { address: WALLET_A, coin: 'BTC' },
+        { address: WALLET_A, coin: 'BTC' },
+      ]);
+    });
+
+    // Un passage relit et réécrit la watchlist pendant qu'on fait des gestes : aucun ne perd l'autre.
+    it('writes for the sync in the same queue as the gestures, without announcing it', async () => {
+      const announced: string[] = [];
+      service.localChanges$.subscribe(({ coin }) => announced.push(coin));
+      await service.add('BTC');
+      const linked = { serviceUrl: 'http://u', joinedAt: 1, lastSyncedAt: null };
+
+      await Promise.all([
+        service.update('BTC', { interval: '4h' }),
+        service.updateWallet(WALLET_A, (watchlist) => ({ ...watchlist, account: linked })),
+      ]);
+
+      const stored = await service.readWallet(WALLET_A);
+      expect(stored.account).toEqual(linked);
+      expect(stored.entries[0].document.interval).toBe('4h');
+      expect(announced).toEqual(['BTC', 'BTC']);
+    });
+
+    it('shows what the sync wrote for the current wallet, and nothing of another', async () => {
+      await service.load();
+      await service.updateWallet('0xbbb', (watchlist) => ({
+        ...watchlist,
+        entries: [
+          {
+            document: chart('ETH'),
+            base: 1,
+            pending: 'none',
+            baseDocument: chart('ETH'),
+            conflict: null,
+          },
+        ],
+      }));
+      expect(service.items()).toEqual([]);
+
+      await service.updateWallet(WALLET_A, (watchlist) => ({
+        ...watchlist,
+        entries: [
+          {
+            document: chart('SOL'),
+            base: 1,
+            pending: 'none',
+            baseDocument: chart('SOL'),
+            conflict: null,
+          },
+        ],
+      }));
+      expect(service.items().map((one) => one.coin)).toEqual(['SOL']);
+    });
+
+    it('writes nothing when the sync changes nothing', async () => {
+      await service.add('BTC');
+      order.length = 0;
+
+      await service.updateWallet(WALLET_A, (watchlist) => watchlist);
+
+      expect(order).toEqual([]);
+    });
   });
 });

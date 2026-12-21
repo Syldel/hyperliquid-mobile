@@ -288,3 +288,39 @@ describe('RefreshableLayoutComponent — a load that fails', () => {
     expect(await ask()).toContain(reason);
   });
 });
+
+/**
+ * La watchlist change sans chargement : une synchronisation en tâche de fond apporte les charts d'un
+ * appareil neuf. Le layout ne doit pas garder « No pairs » sous des cartes arrivées depuis.
+ */
+describe('RefreshableLayoutComponent — a list the page knows better', () => {
+  const create = (loaded: string[]) => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: AuthService, useValue: { isLoggedIn: () => true } }],
+    });
+    const fixture = TestBed.createComponent(RefreshableLayoutComponent<string[]>);
+    fixture.componentRef.setInput('title', 'Watchlist');
+    fixture.componentRef.setInput('fetchFn', async () => loaded);
+    fixture.detectChanges();
+    return fixture;
+  };
+
+  it('follows what the page says over what the last load returned', async () => {
+    const fixture = create([]);
+    await fixture.whenStable();
+    expect(fixture.componentInstance.isEmpty()).toBe(true);
+
+    fixture.componentRef.setInput('empty', false);
+    expect(fixture.componentInstance.isEmpty()).toBe(false);
+
+    fixture.componentRef.setInput('empty', true);
+    expect(fixture.componentInstance.isEmpty()).toBe(true);
+  });
+
+  it('goes by the last load when the page says nothing', async () => {
+    const fixture = create(['BTC']);
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance.isEmpty()).toBe(false);
+  });
+});

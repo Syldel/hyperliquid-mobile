@@ -1,8 +1,9 @@
 <app-refreshable-layout
   title="Watchlist"
   [fetchFn]="fetchFn()"
+  [refreshFn]="refreshFn()"
+  [empty]="items().length === 0"
   emptyMessage="No pairs in watchlist. Tap + to add one."
-  (dataLoaded)="onDataLoaded($event)"
 >
   <div class="watchlist-grid">
     @for (item of items(); track item.coin) {

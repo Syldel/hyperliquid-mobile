@@ -42,7 +42,12 @@ import { withSyncedAt, type SyncedCollection, type SyncedEntry } from './synced-
  * **Un passage à la fois.** Un passage demandé pendant un autre est fait juste
  * après, une seule fois — une lecture si l'une des demandes en était une, elle
  * envoie aussi : deux passages simultanés enverraient deux fois la même
- * écriture, et le second prendrait un `409` contre le premier.
+ * écriture, et le second prendrait un `409` contre le premier. **Une lecture
+ * demandée avant que la lecture en cours ait demandé la liste est servie par
+ * elle** (2026-12-21) : la liste qu'elle rapportera est plus récente que la
+ * demande. C'est ce qui fait qu'une session qui arrive ne lit les stratégies
+ * qu'une fois, alors que leur service et celui des charts la demandent tous les
+ * deux.
  *
  * **Rien ne se perd sur un échec.** Une écriture refusée pour le réseau, un
  * `401` ou un `500` reste en attente ; le passage s'arrête et le dit. Seul un
@@ -159,6 +164,12 @@ export class CollectionSync<
   private running: Promise<void> | null = null;
   /** Le passage demandé pendant celui en cours. Une lecture l'emporte : elle envoie aussi. */
   private queued: PassKind | null = null;
+  /**
+   * La lecture en cours, tant qu'elle n'a pas demandé la liste : `address` est son wallet, `null`
+   * tant qu'elle ne l'a pas lu — elle lira alors celui du moment. Une lecture demandée d'ici là
+   * pour le même wallet est servie par elle.
+   */
+  private readBeforeList: { address: string | null } | null = null;
   /** Le wallet dont l'utilisateur a confirmé la jonction ; consommé par le passage suivant. */
   private joinConfirmedFor: string | null = null;
   /** Ce qu'il a choisi en la confirmant. */
@@ -211,22 +222,37 @@ export class CollectionSync<
 
   private request(kind: PassKind): Promise<void> {
     if (this.running) {
+      if (kind === 'read' && this.servesAReadAskedNow()) return this.running;
       if (this.queued !== 'read') this.queued = kind;
       return this.running;
     }
-    this.running = this.runUntilSettled(kind).finally(() => {
-      this.running = null;
-    });
+    this.running = this.runUntilSettled(kind);
     return this.running;
   }
 
+  /**
+   * Les passages demandés, jusqu'au dernier. **La fin se marque dans la même micro-tâche que la
+   * dernière lecture de `queued`** : marquée une micro-tâche plus tard (un `.finally` sur la
+   * promesse), elle laissait une fenêtre où une demande voyait un passage en cours, se rangeait
+   * dans `queued` que plus personne ne lirait, et se perdait sans un mot. Trouvé le 2026-12-21 par
+   * le spec de `WatchlistSyncService` : un ajout de paire suivi d'une session qui arrive.
+   */
   private async runUntilSettled(first: PassKind): Promise<void> {
-    let kind: PassKind | null = first;
-    while (kind !== null) {
-      this.queued = null;
-      await (kind === 'read' ? this.runOnce() : this.sendOnce());
-      kind = this.queued;
+    try {
+      let kind: PassKind | null = first;
+      while (kind !== null) {
+        this.queued = null;
+        await (kind === 'read' ? this.runOnce() : this.sendOnce());
+        kind = this.queued;
+      }
+    } finally {
+      this.running = null;
     }
+  }
+
+  private servesAReadAskedNow(): boolean {
+    const read = this.readBeforeList;
+    return read !== null && (read.address === null || read.address === this.setup.currentAddress());
   }
 
   /** Un envoi sans lecture : voir `send`. */
@@ -254,9 +280,26 @@ export class CollectionSync<
   }
 
   private async runOnce(): Promise<void> {
+    const read = { address: null as string | null };
+    this.readBeforeList = read;
+    try {
+      await this.readThenSend(read);
+    } finally {
+      if (this.readBeforeList === read) this.readBeforeList = null;
+    }
+  }
+
+  private async readThenSend(read: { address: string | null }): Promise<void> {
     const { store, api, rules, join } = this.setup;
     const address = await store.walletAddress();
-    if (!address || !this.setup.isLoggedIn()) return;
+    if (!address || !this.setup.isLoggedIn()) {
+      // Cette lecture n'aura pas lieu : elle ne sert plus celles qu'on demande. Sans ceci, une
+      // lecture demandée entre ce retour et la fin du passage était perdue sans un mot — la
+      // session arrivée juste après une écriture faite hors ligne (trouvé le 2026-12-21).
+      if (this.readBeforeList === read) this.readBeforeList = null;
+      return;
+    }
+    read.address = address;
 
     this.patch(address, { phase: { kind: 'syncing' } });
 
@@ -268,6 +311,8 @@ export class CollectionSync<
           : collection,
       );
 
+      // À partir d'ici, une lecture demandée n'est plus servie par celle-ci : la liste est partie.
+      this.readBeforeList = null;
       const records = await firstValueFrom(api.list());
 
       const pulled: { joinPlan: P | null; missing: D[] } = { joinPlan: null, missing: [] };

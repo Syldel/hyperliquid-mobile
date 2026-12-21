@@ -103,9 +103,12 @@ ce qui est rare.
 
 **Un envoi** part s'il y a quelque chose à envoyer, et sinon rien ne part :
 
-- **à la sortie d'un chart** : toutes les bascules d'une visite font un seul envoi.
+- **à la sortie d'un chart** : toutes les bascules d'une visite font un seul envoi ;
+- **après un geste fait hors d'un chart ouvert** — ajouter ou retirer une paire depuis la page
+  Watchlist, changer son intervalle depuis sa carte. Ajouté à l'étape 5d : ces gestes sont rares,
+  comme un « Save » de stratégie, et sans lui une paire ajoutée attendrait la prochaine lecture.
 
-**Une lecture** (`GET /charts`, puis l'envoi de ce qui attend) part :
+**Une lecture** (`GET /strategies` d'abord, puis `GET /charts`, puis l'envoi de ce qui attend) part :
 
 - **quand une session arrive** : connexion, session restaurée, wallet changé ;
 - **au retour de l'app au premier plan**, le moment où l'on passe d'un appareil à l'autre.
@@ -132,8 +135,8 @@ loin, faute d'avoir besoin d'un affichage en direct entre deux appareils.
 
 ### Un chart ouvert ne change pas sous les doigts
 
-Décidé le 2026-12-21, **à tenir à l'étape 5d** : tant qu'un chart est ouvert, rien de ce qui vient du
-compte ne l'écrit — ni une lecture, ni la fusion après un `409`.
+Décidé le 2026-12-21, **tenu depuis l'étape 5d** : tant qu'un chart est ouvert, rien de ce qui vient
+du compte ne l'écrit — ni une lecture, ni la fusion après un `409`.
 
 Ce n'est pas qu'une question de confort. `watchlist-detail` lit la configuration rangée **une fois**, à
 l'ouverture, puis chaque geste réécrit ses listes entières (`persistLayout`, `withLocalChange`). Un
@@ -149,7 +152,10 @@ Ce qui en découle :
 - un passage peut déjà courir quand le chart s'ouvre : la règle se contrôle **dans l'écriture même**
   (`CollectionStore.update`), pas seulement au départ du passage ;
 - un chart sauté reste à l'ancienne version, et la lecture suivante le rapporte, puisqu'elle rend
-  toujours la liste entière.
+  toujours la liste entière ;
+- plusieurs pages du même chart peuvent vivre à la fois : la pile d'Ionic garde une page cachée sous
+  une autre, et elle réécrira ses listes au prochain geste. Un chart est donc ouvert tant que la
+  **dernière** de ses pages n'est pas détruite.
 
 ### La lecture conditionnelle : au navigateur
 
@@ -814,8 +820,8 @@ garde a été retirée plutôt que gardée sans preuve.
 - la ligne d'état n'existe pas encore pour les charts (5e). Celle des stratégies, qu'elle reprendra,
   dit « Synced » après tout passage sans refus, et compte tout ce qui attend parmi « à envoyer »
   (`pendingCount`) : un conflit doit y passer avant les deux ;
-- les noms des stratégies dans le journal d'une fusion viendront du service (5d) ; d'ici là, une
-  stratégie y est nommée par son identifiant ;
+- ~~les noms des stratégies dans le journal d'une fusion viendront du service (5d)~~ : tenu à
+  l'étape 5d, éprouvé par son spec ;
 - rien ne touche encore le réseau.
 
 ## L'étape 5c telle qu'elle est faite (2026-12-17, revue le 2026-12-21)
@@ -861,16 +867,80 @@ non trouvée : à reconnaître si ça se reproduit.
 
 ⚠️ **Non fait** :
 
-- rien n'appelle encore le moteur des charts : l'API de `/charts` et le service de synchronisation,
-  avec ses moments et la règle du chart ouvert, sont l'étape 5d ;
+- ~~rien n'appelle encore le moteur des charts~~ : fait à l'étape 5d ;
 - le `304` et la requête préliminaire retenue, contre le vrai compte puis sur le téléphone : 5f ;
 - la ligne d'état des charts dira la phase `sent` (5e).
+
+## L'étape 5d telle qu'elle est faite (2026-12-21)
+
+Les charts touchent le réseau.
+
+- **`ChartLayoutApiService`** : `GET`, `PUT` et `DELETE /charts`, sous le jeton du wallet, la paire en
+  `?coin=`. Il rejoint la liste des fichiers autorisés à demander le jeton
+  (`wallet-token-callers.spec.ts`).
+- **`WatchlistSyncService`** : le moteur commun avec les règles des charts, et les moments où un
+  passage part ([Envoyer et lire sont deux choses](#envoyer-et-lire-sont-deux-choses)). Construit au
+  démarrage de l'app (`app.ts`), comme celui des stratégies.
+- **`WatchlistService` sert de stockage au moteur** : `readWallet` et `updateWallet` passent par la même
+  file que les gestes, et `localChanges$` annonce chaque geste qui a changé un chart — et seulement
+  ceux-là.
+- **La règle du chart ouvert** : `watchlist-detail` appelle `chartOpened` avant de lire sa
+  configuration, et `chartClosed` à sa destruction. `keepOpenCharts`, dans l'écriture même, rend au
+  chart ouvert ce que la page a lu, et retire du journal ce que le passage disait de lui : sinon le
+  journal annoncerait une fusion que le chart n'a pas reçue.
+- **La page Watchlist montre ce qui est rangé** (`watchlistService.items`), et non le dernier
+  chargement : une synchronisation en tâche de fond y fait apparaître les charts d'un appareil neuf.
+  `RefreshableLayoutComponent` gagne `empty`, pour que « No pairs » ne reste pas sous des cartes
+  arrivées depuis. Le tirer-pour-rafraîchir relit le compte, puis l'appareil.
+- **Les stratégies d'abord** : une lecture relit les stratégies avant les charts, pour qu'un chart venu
+  d'ailleurs ne dise pas « Unavailable » d'une stratégie que cet appareil n'a pas encore reçue. À
+  l'arrivée d'une session, les deux services demandent donc la même lecture des stratégies : le moteur
+  sert une lecture demandée avant que celle en cours ait demandé sa liste, pour le même wallet, et une
+  seule part.
+- les noms des stratégies dans le journal d'une fusion, remis par 5b.
+
+**Deux défauts du moteur, trouvés en chemin**, deux pertes sans un mot :
+
+- une demande arrivée dans la micro-tâche où un passage finissait se rangeait dans une file que plus
+  personne ne lisait : la fin du passage était marquée par un `.finally` posé après coup, une
+  micro-tâche trop tard. Présent depuis 5c, qui a créé la file. Trouvé par le spec de
+  `WatchlistSyncService` : une paire ajoutée hors ligne, puis une session qui arrive, et la lecture ne
+  partait jamais ;
+- introduit plus tôt dans l'étape, puis corrigé : une lecture qui renonçait faute de session servait
+  encore, le temps d'une micro-tâche, celles qu'on lui demandait. Trouvé par les specs des stratégies.
+
+**Éprouvé.**
+
+- Vérification complète, lancée en parties parallèles : typecheck, lint, format, 2 800 tests et build.
+- 24 mutations, faites dans des copies hors du dépôt : toutes sont attrapées. L'une d'elles, la fin du
+  passage retardée, était d'abord écrite sans effet, la remise à zéro intérieure restant en place.
+  Réécrite, elle fait tomber trois tests, dont les deux qui avaient révélé le défaut.
+- Le faux compte (`FakeChartLayoutApi`) recopie `charts.service.ts`, `chart-layout-errors.ts` et
+  `versioned-document-store.ts` de `nest-mongo-user`, messages compris. Il est lui-même éprouvé sur les
+  cas de l'e2e du compte.
+- Angular envoie `HYPE/USDC` et `xyz:BRENTOIL` tels quels dans la requête.
+- Dans le volet du navigateur, l'app démarre jusqu'à l'écran de connexion sans erreur dans la console.
+
+⚠️ **Non fait, ou non vérifié** :
+
+- **aucun passage contre le vrai compte** : le volet n'a pas de session, et l'épreuve à deux appareils
+  est l'étape 5f ;
+- **rien ne s'affiche encore** (5e). Une jonction qui demande un choix attend sans le dire ; un chart
+  refusé par le compte, de même. Une jonction ne pose de question que si une même paire diffère des
+  deux côtés : la base `workspace` démarre vide, donc la première n'en pose pas ;
+- **une jonction en vol quand un chart s'ouvre** laisse ce chart hors de la jonction. Il garde la
+  base 0, part à la sortie du chart, prend un `409`, et se fusionne sans ancêtre commun. Un indicateur
+  ajouté des deux côtés sous deux identifiants y figurerait alors deux fois. Il faut, pour cela, ouvrir
+  un chart pendant la toute première lecture d'un appareil : laissé tel quel ;
+- **un conflit résolu ne recharge pas** la page d'un chart ouvert, et `resolveConflict` n'a pas encore
+  de chemin dans le service : 5e, avec les écrans.
 
 ## ⚠️ Ouvert
 
 - **La paire dans la requête est éprouvée côté compte** (étape 4b), avec `HYPE/USDC` et
   `xyz:BRENTOIL`, échappées ou non. Lu dans Angular 21 (`standardEncoding` de `HttpParams`) : il
   échappe la valeur, puis y remet `@`, `:`, `/` et quelques autres, que la RFC 3986 permet dans une
-  requête ; `HYPE/USDC` part donc tel quel. Ce que l'app envoie vraiment reste à voir dans le réseau
-  du navigateur, à l'étape 5.
+  requête ; `HYPE/USDC` part donc tel quel. Éprouvé à l'étape 5d sur la requête qu'Angular construit
+  (`chart-layout-api.service.spec.ts`, `urlWithParams`) ; ce qui passe vraiment le réseau du
+  navigateur reste à voir à l'étape 5f.
 - **La taille d'un chart** reste estimée, pas mesurée sur la watchlist réelle du téléphone.
