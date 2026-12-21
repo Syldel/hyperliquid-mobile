@@ -306,9 +306,17 @@ export type ChartJoinOutcome =
   /** Le compte range une version qu'un build plus récent a écrite : elle est gardée, sans choix. */
   | 'account-newer';
 
+/**
+ * Un chart d'ici dans le plan. Une paire qui diffère porte ses deux configurations : l'écran de la
+ * jonction les résume pour qu'on choisisse en connaissance de cause (étape 5e).
+ */
+export type ChartJoinPair =
+  | { coin: string; outcome: Exclude<ChartJoinOutcome, 'differs'> }
+  | { coin: string; outcome: 'differs'; here: WatchlistItem; account: WatchlistItem };
+
 export interface ChartJoinPlan {
   /** Les charts d'ici, dans leur ordre. */
-  local: { coin: string; outcome: ChartJoinOutcome }[];
+  local: ChartJoinPair[];
   /** Les paires du compte qui arriveraient ici. */
   fromAccount: string[];
 }
@@ -319,10 +327,9 @@ export function planChartJoin(
 ): ChartJoinPlan {
   const byCoin = new Map(records.map((record) => [record.coin, record]));
   const joinable = joinableEntries(watchlist);
-  const local = joinable.map((entry) => ({
-    coin: entry.document.coin,
-    outcome: joinOutcomeOf(entry.document, byCoin.get(entry.document.coin)),
-  }));
+  const local = joinable.map((entry) =>
+    joinPairOf(entry.document, byCoin.get(entry.document.coin)),
+  );
   const localCoins = new Set(joinable.map((entry) => entry.document.coin));
   const fromAccount = records
     .filter((record) => record.deletedAt === null && !localCoins.has(record.coin))
@@ -433,10 +440,16 @@ function joinableEntries(watchlist: WalletWatchlist): WatchlistEntry[] {
 }
 
 function joinOutcomeOf(document: WatchlistItem, record: ChartRecord | undefined): ChartJoinOutcome {
-  if (record === undefined || record.deletedAt !== null) return 'send';
+  return joinPairOf(document, record).outcome;
+}
+
+function joinPairOf(document: WatchlistItem, record: ChartRecord | undefined): ChartJoinPair {
+  const { coin } = document;
+  if (record === undefined || record.deletedAt !== null) return { coin, outcome: 'send' };
   const theirs = documentOfRecord(record);
-  if (sameChartContent(document, theirs)) return 'same';
-  return isNewerThanThisBuild(theirs) ? 'account-newer' : 'differs';
+  if (sameChartContent(document, theirs)) return { coin, outcome: 'same' };
+  if (isNewerThanThisBuild(theirs)) return { coin, outcome: 'account-newer' };
+  return { coin, outcome: 'differs', here: document, account: theirs };
 }
 
 // ── Un chart ouvert : un passage ne l'écrit pas ──────────────────────────────

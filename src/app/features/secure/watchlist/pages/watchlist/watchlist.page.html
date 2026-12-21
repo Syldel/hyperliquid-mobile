@@ -5,10 +5,35 @@
   [empty]="items().length === 0"
   emptyMessage="No pairs in watchlist. Tap + to add one."
 >
+  <!-- L'état de la synchronisation, toujours là, discret : il ouvre le journal, qui le dit en clair. -->
+  <ng-template #endButtons>
+    @if (syncView(); as view) {
+    <ion-button
+      (click)="openSyncLog()"
+      [attr.aria-label]="'Sync with your account: ' + view.summary"
+    >
+      <ion-icon slot="icon-only" [name]="syncIcon()" />
+    </ion-button>
+    }
+  </ng-template>
+
+  <!-- Seulement quand il faut agir (décidé le 2026-12-21). -->
+  @if (syncView()?.line; as line) {
+  <app-sync-status-bar
+    filters
+    [text]="line.text"
+    [tone]="line.tone"
+    [actionLabel]="actionLabel(line.action)"
+    [showLog]="false"
+    (act)="runSyncAction(line.action)"
+  />
+  }
+
   <div class="watchlist-grid">
     @for (item of items(); track item.coin) {
     <app-watchlist-card
       [item]="item"
+      [mark]="marks().get(item.coin) ?? null"
       (removeRequested)="onRemove($event)"
       (itemUpdated)="onItemUpdated($event)"
       (clicked)="navigateToDetail($event)"

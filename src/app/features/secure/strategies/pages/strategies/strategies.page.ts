@@ -30,18 +30,13 @@ import { LoginModalPage } from '@shared/components/login-modal/login-modal.page'
 import { RefreshableLayoutComponent } from '@shared/components/refreshable-layout/refreshable-layout.component';
 import { PairsApiService } from '@services/pairs-api.service';
 import { addIcons } from 'ionicons';
-import {
-  addOutline,
-  clipboardOutline,
-  copyOutline,
-  ellipsisHorizontal,
-  timeOutline,
-} from 'ionicons/icons';
+import { addOutline, clipboardOutline, copyOutline, ellipsisHorizontal } from 'ionicons/icons';
 import { firstValueFrom, from, timeout } from 'rxjs';
 import { WatchlistService } from '../../../watchlist/services/watchlist.service';
 import { isNewerThanThisBuild } from '../../../watchlist/utils/watchlist-store.util';
 import { MarketplaceTabComponent } from '../../components/marketplace-tab/marketplace-tab.component';
-import { LibrarySyncLogModalComponent } from '../../components/library-sync-log-modal/library-sync-log-modal.component';
+import { SyncLogModalComponent } from '@shared/components/sync-log-modal/sync-log-modal.component';
+import { SyncStatusBarComponent } from '@shared/components/sync-status-bar/sync-status-bar.component';
 import {
   describeJoinPlan,
   syncStatusOf,
@@ -98,6 +93,7 @@ const ACCOUNT_TIMEOUT_MS = 2_000;
     IonSpinner,
     MarketplaceTabComponent,
     NgTemplateOutlet,
+    SyncStatusBarComponent,
   ],
   templateUrl: './strategies.page.html',
   styleUrls: ['./strategies.page.scss'],
@@ -148,7 +144,7 @@ export class StrategiesPage {
   });
 
   constructor() {
-    addIcons({ addOutline, ellipsisHorizontal, copyOutline, clipboardOutline, timeOutline });
+    addIcons({ addOutline, ellipsisHorizontal, copyOutline, clipboardOutline });
 
     // Un passage terminé a pu changer la bibliothèque — un document arrivé du compte, une copie
     // « (conflict …) » — sans aucun geste sur cette page : la liste est redemandée à la mise en
@@ -204,8 +200,8 @@ export class StrategiesPage {
   async openLog(): Promise<void> {
     const journal = this.library.library()?.journal ?? [];
     const modal = await this.modalCtrl.create({
-      component: LibrarySyncLogModalComponent,
-      componentProps: { journal: () => journal },
+      component: SyncLogModalComponent,
+      componentProps: { journal: () => journal, collection: () => 'library' },
     });
     await modal.present();
     await this.library.markJournalRead();

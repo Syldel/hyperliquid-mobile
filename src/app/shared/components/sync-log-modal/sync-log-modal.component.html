@@ -14,6 +14,14 @@
 -->
 <ion-content>
   <ion-list>
+    @if (summary(); as summary) {
+      <ion-item class="summary">
+        <ion-label class="ion-text-wrap" role="status">
+          {{ summary }}
+          <p>Now</p>
+        </ion-label>
+      </ion-item>
+    }
     @for (line of lines(); track $index) {
       <ion-item>
         <ion-label class="ion-text-wrap">
@@ -24,7 +32,9 @@
     } @empty {
       <ion-item lines="none">
         <ion-label class="ion-text-wrap">
-          <p>Nothing yet: the log fills in once the library is synced with your account.</p>
+          <p>
+            Nothing yet: the log fills in once the {{ collection() }} is synced with your account.
+          </p>
         </ion-label>
       </ion-item>
     }

@@ -1,3 +1,18 @@
+@if (mark(); as mark) {
+  <span class="sync-mark" [attr.data-mark]="mark" role="img" [attr.aria-label]="markLabel()">
+    <ion-icon
+      aria-hidden="true"
+      [name]="
+        mark === 'conflict'
+          ? 'git-compare-outline'
+          : mark === 'refused'
+            ? 'alert-outline'
+            : 'cloud-upload-outline'
+      "
+    />
+  </span>
+}
+
 <button class="remove-btn" (click)="confirmRemove($event)" aria-label="Remove">
   <ion-icon name="close-outline" />
 </button>

@@ -101,7 +101,7 @@ combats de spécificité contre `:root:not(.dark-theme):not(.light-theme)` et
 rend des chiffres faux. Recoupement : la reconstitution retrouve à l'identique
 les 1,10 et 2,09 relevés en début de séance, avant toute modification.
 
-## Huit pièges de couleur, et ce qu'ils ont coûté
+## Neuf pièges de couleur, et ce qu'ils ont coûté
 
 ### Le `shade` d'Ionic va dans le mauvais sens en thème sombre
 
@@ -210,6 +210,9 @@ gagne dans tous les cas : `step-350` est plus près du texte que `step-400` dans
 360 px : 4,49:1 en clair, 6,79:1 en sombre. Au cran `step-350`, 5,24 et 7,75. ⚠️ Corrigé **sur cette page
 seulement** (`strategies.page.scss`). Les cinq autres sélecteurs n'ont pas été mesurés et gardent sans doute
 le gris d'Ionic : Perp Summary, la connexion, l'ordre de protection, le choix d'indicateur, le choix de marché.
+La jonction des charts en a eu un, corrigé puis remplacé le même jour (2026-12-21) par des boutons radio : en
+mode Material, un `ion-segment` se dessine en barre d'onglets et se lit comme une navigation, pas comme un
+choix.
 
 ### Un gris secondaire se choisit **par fond**, pas une fois pour toutes
 
@@ -416,6 +419,27 @@ navigateur sur les cartes : **4,51:1** en clair sur `#feffff`, **8,26:1** en
 sombre sur `#1d1d1d`. Il sert aussi à l'icône ⓘ quand une note change la lecture.
 Les autres tons du rond reprennent `danger`, `success` et `medium`, tous au-dessus
 de 6:1 dans les deux thèmes.
+
+### Un glyphe fixe sur un fond qui s'inverse
+
+La croix qui retire une carte de la watchlist (`watchlist-card`, `.remove-btn`) était **blanche** sur
+`--ion-color-medium`. Or `medium` est un gris de texte : foncé en clair, clair en sombre. Le blanc
+tenait donc en clair (6,39:1) et tombait à **2,81:1** en sombre, sous les 3:1 d'un graphique —
+signalé à l'œil par l'utilisateur le 2026-12-21, puis mesuré.
+
+Un disque qui porte un glyphe prend son fond **et** son glyphe dans deux échelles qui s'inversent
+ensemble : le fond dans `--ion-background-color-step-*`, le glyphe dans `--ion-text-color`. Le fond
+passe par une variable du thème, `--app-card-remove-background` : palier 250 en sombre, 150 en clair.
+
+| croix sur son disque | palier | croix | disque sur la carte |
+| -------------------- | -----: | ----: | ------------------: |
+| sombre               |    250 |  7,35 |                1,87 |
+| clair                |    150 | 12,39 |                1,36 |
+
+Le clair a d'abord pris le même palier 250 (9,95:1, disque à 1,69:1). Mesuré, c'était l'équivalent le
+plus proche du sombre ; mais un disque gris sur le blanc d'une carte pèse plus à l'œil qu'un gris foncé
+sur une carte sombre, et l'utilisateur l'a trouvé trop foncé (2026-12-22). Le disque se détache peu de
+la carte ; c'est le glyphe qui identifie le contrôle, et l'ombre portée dessine le bord.
 
 ## Ce qui reste
 

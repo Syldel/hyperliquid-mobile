@@ -31,25 +31,69 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: var(--ion-color-medium);
+  // Le fond vient du thème (`--app-card-remove-background`) : gris foncé en sombre, gris léger en
+  // clair, sous une croix couleur de texte. Le `medium` d'avant laissait la croix blanche à 2,81:1 en
+  // sombre, sous les 3:1 d'un graphique. Mesures : docs/theming.md, « Un glyphe fixe sur un fond qui
+  // s'inverse ».
+  background: var(--app-card-remove-background);
   border: none;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  color: white;
+  color: var(--ion-text-color);
   font-size: 14px;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
   transition: background 0.15s;
 
   &:active {
     background: var(--ion-color-danger);
+    color: var(--ion-color-danger-contrast);
   }
 
   ion-icon {
     font-size: 18px;
     pointer-events: none;
+  }
+}
+
+// La marque de synchronisation (étape 5e) : le coin opposé au bouton de retrait, même gabarit. Elle
+// ne prend aucun appui : la carte entière reste la cible.
+.sync-mark {
+  position: absolute;
+  top: -8px;
+  left: -8px;
+  z-index: 10;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+
+  ion-icon {
+    font-size: 14px;
+  }
+
+  &[data-mark='conflict'] {
+    background: var(--ion-color-warning);
+    color: var(--ion-color-warning-contrast);
+  }
+
+  &[data-mark='refused'] {
+    background: var(--ion-color-danger);
+    color: var(--ion-color-danger-contrast);
+  }
+
+  // Discrète : le cas courant d'un appareil sans session (décidé le 2026-12-21). Le gris est un
+  // palier de texte, qui s'éloigne du fond dans les deux thèmes (`docs/theming.md`).
+  &[data-mark='not-sent'] {
+    background: var(--ion-card-background, var(--ion-background-color));
+    color: var(--ion-text-color-step-350);
+    border: 1px solid currentColor;
   }
 }
 

@@ -2,6 +2,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { AuthService } from '@auth/auth.service';
 import { StorageService } from '@storage/storage.service';
 import { CandleInterval } from '@syldel/hl-shared-types';
+import { withJournalRead } from '@sync/synced-collection.util';
 import { filter, firstValueFrom, Subject } from 'rxjs';
 import { migrateLegacyWatchlistStrategies } from '../../strategies/domain/legacy-strategy-migration.util';
 import { StrategyLibraryService } from '../../strategies/services/strategy-library.service';
@@ -44,6 +45,12 @@ export class WatchlistService {
 
   /** La watchlist du wallet courant, telle que le stockage l'a prise. */
   private readonly _state = signal<{ address: string; watchlist: WalletWatchlist } | null>(null);
+
+  /**
+   * La watchlist rangée du wallet courant, avec ce qui attend le compte et le journal : ce que
+   * l'écran dit de la synchronisation (étape 5e). `null` tant qu'elle n'est pas lue.
+   */
+  readonly watchlist = computed(() => this._state()?.watchlist ?? null);
 
   /** Les charts à montrer : une suppression qui attend le compte n'en fait plus partie. */
   readonly items = computed(() => {
@@ -125,6 +132,13 @@ export class WatchlistService {
 
   getByCoin(coin: string): WatchlistItem | undefined {
     return this.items().find((item) => item.coin === coin);
+  }
+
+  /** Le journal a été ouvert : ce qu'il contient a été vu. Ce n'est pas un geste. */
+  async markJournalRead(): Promise<void> {
+    const address = await this.walletAddress();
+    if (!address) return;
+    await this.updateWallet(address, (watchlist) => withJournalRead(watchlist, Date.now()));
   }
 
   /** La watchlist rangée pour `address`, relue après les écritures en cours. */

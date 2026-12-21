@@ -502,6 +502,17 @@ export class IonSegmentButtonStub {
   @Input() value: unknown;
 }
 
+@Component({ selector: 'ion-radio-group', standalone: true, template: '<ng-content></ng-content>' })
+export class IonRadioGroupStub {
+  @Input() value: unknown;
+  @Output() ionChange = new EventEmitter<{ detail: { value: unknown } }>();
+}
+
+@Component({ selector: 'ion-radio', standalone: true, template: '<ng-content></ng-content>' })
+export class IonRadioStub {
+  @Input() value: unknown;
+}
+
 @Component({ selector: 'ion-searchbar', standalone: true, template: '' })
 export class IonSearchbarStub {
   @Input() value: unknown;
@@ -552,6 +563,8 @@ export {
   IonMenuButtonStub as IonMenuButton,
   IonNoteStub as IonNote,
   IonProgressBarStub as IonProgressBar,
+  IonRadioStub as IonRadio,
+  IonRadioGroupStub as IonRadioGroup,
   IonRangeStub as IonRange,
   IonRefresherStub as IonRefresher,
   IonRefresherContentStub as IonRefresherContent,

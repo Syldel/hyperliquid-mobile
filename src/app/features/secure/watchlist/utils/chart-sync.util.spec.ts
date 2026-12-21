@@ -556,7 +556,7 @@ describe('the first join', () => {
 
     expect(plan).toEqual({
       local: [
-        { coin: 'BTC', outcome: 'differs' },
+        { coin: 'BTC', outcome: 'differs', here: btc, account: chart('BTC', { interval: '1d' }) },
         { coin: 'ETH', outcome: 'same' },
         { coin: 'SOL', outcome: 'send' },
       ],

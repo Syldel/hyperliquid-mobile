@@ -27,8 +27,11 @@ import { HyperliquidCandleService } from '@services/hyperliquid-candle.service';
 import { CandleInterval, CandleSnapshot } from '@syldel/hl-shared-types';
 import { addIcons } from 'ionicons';
 import {
+  alertOutline,
   closeOutline,
+  cloudUploadOutline,
   ellipsisHorizontalOutline,
+  gitCompareOutline,
   trendingDownOutline,
   trendingUpOutline,
 } from 'ionicons/icons';
@@ -42,6 +45,7 @@ import {
   Time,
 } from 'lightweight-charts';
 import { WatchlistItem } from '../../models/watchlist-item.model';
+import type { ChartMark } from '../../utils/chart-sync-status.util';
 import type { WatchlistItemChanges } from '../../utils/watchlist-store.util';
 
 @Component({
@@ -54,6 +58,24 @@ import type { WatchlistItemChanges } from '../../utils/watchlist-store.util';
 export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
   // ── Inputs / Outputs ────────────────────────────────────────────────────────
   readonly item = input.required<WatchlistItem>();
+  /**
+   * Ce que la synchronisation dit de ce chart, ou `null` : un coin de la carte (étape 5e). Une icône
+   * seule — à 360 px une carte fait 154 px, sans place pour une phrase — ; la phrase est dans la
+   * ligne d'état et dans le journal.
+   */
+  readonly mark = input<ChartMark | null>(null);
+  readonly markLabel = computed(() => {
+    switch (this.mark()) {
+      case 'conflict':
+        return 'Changed here and on another device: waits for your choice';
+      case 'refused':
+        return 'Refused by your account';
+      case 'not-sent':
+        return 'Not on your account yet';
+      case null:
+        return null;
+    }
+  });
   readonly removeRequested = output<string>();
   readonly itemUpdated = output<{ coin: string } & WatchlistItemChanges>();
   readonly clicked = output<string>();
@@ -79,7 +101,15 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
   readonly changeSign = computed(() => (this.priceChange() >= 0 ? '+' : ''));
 
   constructor() {
-    addIcons({ closeOutline, trendingUpOutline, trendingDownOutline, ellipsisHorizontalOutline });
+    addIcons({
+      closeOutline,
+      trendingUpOutline,
+      trendingDownOutline,
+      ellipsisHorizontalOutline,
+      alertOutline,
+      cloudUploadOutline,
+      gitCompareOutline,
+    });
 
     effect(() => {
       this.lifecycle.foregroundCount();

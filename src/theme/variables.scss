@@ -215,6 +215,11 @@ $dark-text: #feffff;
   // orange à part, plus foncé en clair. Mesures : docs/theming.md.
   --app-coverage-partial: #c45500;
 
+  // Le fond du bouton rond qui retire une carte de la watchlist, sous une croix couleur de texte. Un
+  // gris léger en clair, demandé par l'utilisateur le 2026-12-22 : au palier 250 du sombre, le disque
+  // pesait sur le blanc de la carte. Mesures : docs/theming.md.
+  --app-card-remove-background: var(--ion-background-color-step-150);
+
   @include stepped-colors($light-background, $light-text);
 }
 
@@ -369,6 +374,7 @@ $dark-text: #feffff;
   --bubble-background: #{$dark-background};
   --bubble-color: #2f4d40;
   --app-coverage-partial: #ff9f43;
+  --app-card-remove-background: var(--ion-background-color-step-250);
 }
 
 /// Applique un bloc **aux deux chemins** qui mènent au thème sombre.

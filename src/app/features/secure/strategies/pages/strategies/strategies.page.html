@@ -31,23 +31,14 @@
   <div filters><ng-container *ngTemplateOutlet="tabs" /></div>
 
   @if (status(); as status) {
-  <div filters class="sync-bar" [attr.data-tone]="status.tone">
-    <span class="sync-text" role="status">{{ status.text }}</span>
-    @if (status.action; as action) {
-    <ion-button size="small" fill="clear" (click)="runStatusAction(action)">
-      {{ actionLabel(action) }}
-    </ion-button>
-    }
-    <ion-button
-      size="small"
-      fill="clear"
-      color="medium"
-      (click)="openLog()"
-      aria-label="Show what syncing with the account did"
-    >
-      <ion-icon slot="icon-only" name="time-outline" />
-    </ion-button>
-  </div>
+  <app-sync-status-bar
+    filters
+    [text]="status.text"
+    [tone]="status.tone"
+    [actionLabel]="status.action ? actionLabel(status.action) : null"
+    (act)="status.action && runStatusAction(status.action)"
+    (openLog)="openLog()"
+  />
   }
 
   <ion-list>

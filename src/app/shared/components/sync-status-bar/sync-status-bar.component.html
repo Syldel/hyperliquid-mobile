@@ -1,0 +1,15 @@
+<span class="sync-text" role="status">{{ text() }}</span>
+@if (actionLabel(); as label) {
+  <ion-button size="small" fill="clear" (click)="act.emit()">{{ label }}</ion-button>
+}
+@if (showLog()) {
+  <ion-button
+    size="small"
+    fill="clear"
+    color="medium"
+    (click)="openLog.emit()"
+    aria-label="Show what syncing with the account did"
+  >
+    <ion-icon slot="icon-only" name="time-outline" />
+  </ion-button>
+}

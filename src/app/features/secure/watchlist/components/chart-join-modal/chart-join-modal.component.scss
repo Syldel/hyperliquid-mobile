@@ -1,0 +1,67 @@
+.intro,
+.rest {
+  margin: 0 0 16px;
+  line-height: 1.4;
+}
+
+.pair {
+  padding: 12px 0 16px;
+  border-bottom: 1px solid var(--ion-border-color, rgba(0, 0, 0, 0.13));
+
+  &:first-of-type {
+    border-top: 1px solid var(--ion-border-color, rgba(0, 0, 0, 0.13));
+  }
+}
+
+.pair__coin {
+  margin: 0 0 6px;
+  font-size: 1rem;
+  font-weight: 700;
+  // Un nom de paire HIP-3 (`xyz:BRENTOIL`) passe à la ligne plutôt que de déborder à 360 px.
+  overflow-wrap: anywhere;
+}
+
+// Une ligne par côté, toute la ligne se touche. Le côté choisi se lit par le point du bouton radio,
+// et son cadre passe à la couleur primaire : une ombre double le trait sans décaler la ligne.
+.choice {
+  --background: transparent;
+  --padding-start: 12px;
+  --inner-padding-end: 12px;
+  margin-top: 8px;
+  border: 1px solid var(--ion-border-color, rgba(0, 0, 0, 0.13));
+  border-radius: 8px;
+}
+
+.choice--on {
+  border-color: var(--ion-color-primary);
+  box-shadow: 0 0 0 1px var(--ion-color-primary);
+}
+
+// Ionic coupe le libellé d'un bouton radio sur une ligne, avec des points de suspension : le résumé
+// d'un côté en serait tronqué à 360 px.
+ion-radio::part(label) {
+  white-space: normal;
+  overflow: visible;
+}
+
+.choice__who,
+.choice__what {
+  display: block;
+}
+
+.choice__who {
+  font-weight: 600;
+}
+
+.choice__what {
+  margin-top: 2px;
+  font-size: 0.85rem;
+  line-height: 1.35;
+  // Le gris des notes (docs/theming.md), pas celui d'Ionic, sous le seuil en clair.
+  color: var(--ion-text-color-step-350);
+}
+
+.rest {
+  margin-top: 16px;
+  font-size: 0.85rem;
+}

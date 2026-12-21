@@ -207,9 +207,15 @@ dernière liste appliquée et le renvoyait elle-même. Retiré à la question de
 
 Aucun échec ne passe en silence, comme pour les stratégies :
 
-- une **ligne d'état** en haut de la page Watchlist : « 2 charts not on your account yet ·
-  Sign in », « Synced at 14:03 », « Sync failed: … · Retry » ;
-- une marque sur une carte non synchronisée ;
+- une **ligne d'état** en haut de la page Watchlist, **seulement quand il faut agir** (décidé le
+  2026-12-21, à l'étape 5e) : un conflit, un choix de jonction, un refus du compte, un échec, une
+  session refusée, un chart absent du compte. « Sync failed: … · Retry », « BTC differs on your
+  account: choose which to keep. · Review ». Le reste du temps, **une icône dans l'en-tête** porte
+  l'état, et le journal qu'elle ouvre le dit en clair : « 2 charts not on your account yet: sign in
+  to send them. », « Synced at 14:03. ». Raison : avec un seul appareil et un jeton d'une heure, une
+  ligne permanente dirait presque toujours « pas encore sur le compte », vrai mais gênant. Les
+  stratégies, elles, gardent leur ligne permanente ;
+- une marque sur une carte non synchronisée, discrète ;
 - une marque sur une carte **dont un conflit attend un choix**, et sur son chart un bandeau qui nomme
   chaque conflit avec ses deux valeurs : « Interval: 4H here, 1D on the account · Keep this device ·
   Keep the account » ;
@@ -934,6 +940,80 @@ Les charts touchent le réseau.
   un chart pendant la toute première lecture d'un appareil : laissé tel quel ;
 - **un conflit résolu ne recharge pas** la page d'un chart ouvert, et `resolveConflict` n'a pas encore
   de chemin dans le service : 5e, avec les écrans.
+
+## L'étape 5e-a telle qu'elle est faite (2026-12-21)
+
+5e est découpée en deux : **5e-a**, la page Watchlist ; **5e-b**, le chart (bandeau d'un conflit, choix,
+relecture de la configuration). La ligne d'état **n'apparaît que lorsqu'il faut agir**, décidé avec
+l'utilisateur : voir [Ce qui se voit](#ce-qui-se-voit).
+
+- **`chartSyncViewOf`** (`chart-sync-status.util.ts`), une fonction pure : la ligne, l'icône de l'en-tête
+  et la phrase qu'elle résume. La ligne, dans cet ordre : une jonction qui demande un choix, une session
+  refusée, un échec, un conflit, un chart absent du compte, un refus. Sans session, seuls les conflits
+  comptent : ils sont rangés ici, et « Retry » ne ferait rien du reste ;
+- **la marque des cartes** (`chartMarksOf`) : conflit, refusé, pas encore envoyé, la plus grave d'abord.
+  Une icône dans le coin opposé à la croix : à 360 px une carte fait 154 px, sans place pour une phrase.
+  Aucune marque avant la jonction : l'icône dit déjà que tout est sur l'appareil seulement ;
+- **la jonction qui demande un choix** : `ChartJoinModalComponent`, un choix par paire qui diffère, le
+  compte par défaut. Chaque côté est une ligne à bouton radio qui porte son résumé (`describeChartSetup` :
+  « 4H · 2 indicators · 1 strategy, changed on 12-19 at 09:05 »), d'où les deux configurations que porte
+  désormais une paire `differs` du plan (`ChartJoinPair`). Un `ion-segment` l'a précédé, le même jour :
+  dessiné en onglets par Ionic, il se lisait comme une navigation, et le résumé était à rapprocher de son
+  bouton (retour de l'utilisateur, variante choisie parmi trois maquettes). Pas de badge « plus récent » :
+  les deux dates viennent des horloges de deux appareils ;
+- **les charts absents du compte** : la même alerte que pour les stratégies, « Remove here / Send back » ;
+- **partagés avec les stratégies** : `SyncStatusBarComponent` (la ligne) et `SyncLogModalComponent` (le
+  journal), sortis de la page Strategies ; les phrases du journal sont dans
+  `core/sync/sync-journal-wording.util.ts`, et nomment la collection (« the watchlist has to join that
+  account »). Le journal de la watchlist porte en tête l'état que résume l'icône, marqué « Now ».
+
+**Éprouvé.**
+
+- Vérification complète en parties parallèles : typecheck, lint, format, 2 837 tests et build.
+- 20 mutations dans des copies hors du dépôt, toutes attrapées après deux ajouts : une paire à la fois
+  refusée et en conflit n'était pas testée (test ajouté), et exclure les conflits du compte « pas encore
+  envoyé » ne se voyait nulle part, un conflit faisant toujours apparaître la ligne (code retiré).
+- Les boutons radio de la jonction : 7 mutations du gabarit et de la modale, toutes attrapées (une valeur
+  de bouton inversée, un groupe qui ignore le choix, un choix posé sur la mauvaise paire, des résumés
+  intervertis ou perdus, le compte qui n'est plus le défaut, seules les paires touchées envoyées).
+- À l'écran, dans le volet, à 360 px, dans les deux thèmes, avec `xyz:BRENTOIL` (90 px de nom dans un
+  en-tête de 130, sans débordement) :
+
+  | mesuré                                   | clair | sombre |
+  | ---------------------------------------- | ----: | -----: |
+  | texte de la ligne d'avertissement        |  5,43 |   8,68 |
+  | glyphe du conflit sur son disque         | 13,15 |  14,12 |
+  | glyphe du refus sur son disque           |  6,21 |   7,61 |
+  | marque « pas encore envoyé » sur la page |  5,24 |   7,75 |
+  | résumé d'un côté, dans la jonction       |  5,24 |   7,75 |
+  | anneau du bouton radio non choisi        |  4,45 |   6,80 |
+  | cadre et bouton du côté choisi           | 15,84 |   6,80 |
+  | croix qui retire une carte               | 12,39 |   7,35 |
+
+  Le disque jaune du conflit tient 1,6:1 contre le blanc de la carte : c'est son glyphe qui porte le sens.
+  La croix tombait à 2,81:1 en sombre (`docs/theming.md`, « Un glyphe fixe sur un fond qui s'inverse »).
+  Chaque bouton radio porte un `aria-label` (« This device: 4H · … ») : sans lui, l'arbre d'accessibilité
+  du volet le laissait sans nom.
+
+- Le vrai passage, contre le compte de développement : à l'arrivée de la session, une lecture des
+  stratégies puis une des charts. À la sortie d'un chart, un chart que le compte n'avait plus a pris un
+  `409`, puis a été renvoyé et accepté, et le journal le dit (« sent-back »).
+
+⚠️ **Non fait, ou non vérifié** :
+
+- la modale de jonction et la marque « refusé » n'ont été vues qu'avec un état posé à la main dans la
+  mémoire du moteur : le compte de développement ne pouvait pas les produire sans y écrire. Une vraie
+  jonction qui demande un choix viendra à l'épreuve à deux appareils (5f) ;
+- la marque « pas encore envoyé » d'une carte de la colonne de droite se trouve à 36 px de la croix de
+  sa voisine de gauche. Lisible à l'écran, et sans appui (elle laisse passer les touches) ; à revoir sur
+  le téléphone ;
+- le chart lui-même (5e-b) : « Open » y mène, mais rien n'y montre encore le conflit.
+- **les relectures au retour au premier plan ne sont pas espacées.** Sur le web, `@capacitor/app` tire
+  `appStateChange` de `visibilitychange` : chaque fois que la fenêtre est masquée puis réaffichée, une
+  relecture part (`/strategies` puis `/charts`). Mesuré dans le volet le 2026-12-21 : 19 relectures en
+  quelques minutes, sans appel en plus vers Hyperliquid (les bougies des cartes sont en cache). Sur le
+  téléphone, un retour au premier plan est un vrai retour dans l'app. Un intervalle minimal entre deux
+  relectures (30 à 60 s) reste à décider.
 
 ## ⚠️ Ouvert
 

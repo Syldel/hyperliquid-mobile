@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   inject,
   signal,
@@ -9,34 +10,74 @@ import {
 import { Router } from '@angular/router';
 import { CandleInterval } from '@syldel/hl-shared-types';
 import {
+  AlertController,
+  IonButton,
   IonFab,
   IonFabButton,
   IonIcon,
   ModalController,
   ToastController,
 } from '@ionic/angular/standalone';
+import { AuthService } from '@auth/auth.service';
 import { AppLifecycleService } from '@services/app-lifecycle.service';
+import { LoginModalPage } from '@shared/components/login-modal/login-modal.page';
 import { RefreshableLayoutComponent } from '@shared/components/refreshable-layout/refreshable-layout.component';
+import { SyncLogModalComponent } from '@shared/components/sync-log-modal/sync-log-modal.component';
+import { SyncStatusBarComponent } from '@shared/components/sync-status-bar/sync-status-bar.component';
 import { addIcons } from 'ionicons';
-import { addOutline } from 'ionicons/icons';
+import {
+  addOutline,
+  alertCircleOutline,
+  cloudDoneOutline,
+  cloudOfflineOutline,
+  cloudUploadOutline,
+  syncOutline,
+} from 'ionicons/icons';
 import { AddWatchlistModalComponent } from '../../components/add-watchlist-modal/add-watchlist-modal.component';
+import { ChartJoinModalComponent } from '../../components/chart-join-modal/chart-join-modal.component';
 import { WatchlistCardComponent } from '../../components/watchlist-card/watchlist-card.component';
 import { WatchlistSyncService } from '../../services/watchlist-sync.service';
 import { WatchlistService } from '../../services/watchlist.service';
+import type { ChartSide } from '../../utils/chart-merge.util';
+import {
+  chartMarksOf,
+  chartSyncViewOf,
+  type ChartSyncAction,
+  type ChartSyncIcon,
+} from '../../utils/chart-sync-status.util';
 import type { WatchlistItemChanges } from '../../utils/watchlist-store.util';
+
+/** L'icône de l'en-tête pour chaque état. Sa couleur reste celle de la barre : la forme suffit. */
+const SYNC_ICONS: Record<ChartSyncIcon, string> = {
+  local: 'cloud-offline-outline',
+  syncing: 'sync-outline',
+  'not-sent': 'cloud-upload-outline',
+  synced: 'cloud-done-outline',
+  attention: 'alert-circle-outline',
+};
 
 @Component({
   selector: 'app-watchlist',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RefreshableLayoutComponent, WatchlistCardComponent, IonFab, IonFabButton, IonIcon],
+  imports: [
+    RefreshableLayoutComponent,
+    SyncStatusBarComponent,
+    WatchlistCardComponent,
+    IonButton,
+    IonFab,
+    IonFabButton,
+    IonIcon,
+  ],
   templateUrl: './watchlist.page.html',
   styleUrls: ['./watchlist.page.scss'],
 })
 export class WatchlistPage {
   private readonly watchlistService = inject(WatchlistService);
   private readonly watchlistSync = inject(WatchlistSyncService);
+  private readonly auth = inject(AuthService);
   private readonly modalCtrl = inject(ModalController);
+  private readonly alertCtrl = inject(AlertController);
   private readonly toastCtrl = inject(ToastController);
   private readonly lifecycle = inject(AppLifecycleService);
   private readonly router = inject(Router);
@@ -49,13 +90,48 @@ export class WatchlistPage {
 
   fetchFn = signal(this.buildFetchFn());
 
+  /**
+   * Ce que l'écran dit de la synchronisation : une ligne seulement quand il faut agir, une icône
+   * dans l'en-tête toujours (décidé le 2026-12-21, voir `chart-sync-status.util.ts`).
+   */
+  readonly syncView = computed(() => {
+    const watchlist = this.watchlistService.watchlist();
+    if (watchlist === null) return null;
+    return chartSyncViewOf({
+      loggedIn: this.auth.isLoggedIn(),
+      watchlist,
+      phase: this.watchlistSync.phase(),
+      problems: this.watchlistSync.problems(),
+      missing: this.watchlistSync.missing(),
+      now: Date.now(),
+    });
+  });
+
+  readonly syncIcon = computed(() => {
+    const view = this.syncView();
+    return view === null ? null : SYNC_ICONS[view.icon];
+  });
+
+  /** La marque de chaque carte qui en porte une. */
+  readonly marks = computed(() => {
+    const watchlist = this.watchlistService.watchlist();
+    return watchlist === null ? new Map() : chartMarksOf(watchlist, this.watchlistSync.problems());
+  });
+
   /** Le tirer-pour-rafraîchir relit aussi le compte, les stratégies d'abord. */
   readonly refreshFn = signal(() =>
     this.watchlistSync.refresh().then(() => this.watchlistService.load()),
   );
 
   constructor() {
-    addIcons({ addOutline });
+    addIcons({
+      addOutline,
+      alertCircleOutline,
+      cloudDoneOutline,
+      cloudOfflineOutline,
+      cloudUploadOutline,
+      syncOutline,
+    });
 
     effect(() => {
       this.lifecycle.foregroundCount();
@@ -117,6 +193,104 @@ export class WatchlistPage {
     }
 
     this.fetchFn.set(this.buildFetchFn());
+  }
+
+  actionLabel(action: ChartSyncAction): string {
+    switch (action.kind) {
+      case 'sign-in':
+        return 'Sign in';
+      case 'retry':
+        return 'Retry';
+      case 'review-join':
+      case 'review-missing':
+        return 'Review';
+      case 'open-chart':
+        return 'Open';
+    }
+  }
+
+  async runSyncAction(action: ChartSyncAction): Promise<void> {
+    switch (action.kind) {
+      case 'sign-in':
+        return this.signIn();
+      case 'retry':
+        return this.watchlistSync.refresh();
+      case 'review-join':
+        return this.reviewJoin();
+      case 'review-missing':
+        return this.reviewMissing();
+      case 'open-chart':
+        return this.navigateToDetail(action.coin);
+    }
+  }
+
+  /** Le journal, avec en tête l'état que l'icône résume : c'est là qu'il se lit en clair. */
+  async openSyncLog(): Promise<void> {
+    const journal = this.watchlistService.watchlist()?.journal ?? [];
+    const summary = this.syncView()?.summary ?? null;
+    const modal = await this.modalCtrl.create({
+      component: SyncLogModalComponent,
+      componentProps: {
+        journal: () => journal,
+        collection: () => 'watchlist',
+        summary: () => summary,
+      },
+    });
+    await modal.present();
+    await this.watchlistService.markJournalRead();
+  }
+
+  /** La connexion relance la synchronisation d'elle-même : le service suit l'arrivée du jeton. */
+  private async signIn(): Promise<void> {
+    const modal = await this.modalCtrl.create({
+      component: LoginModalPage,
+      cssClass: 'login-modal',
+    });
+    await modal.present();
+  }
+
+  /** Une même paire diffère ici et sur le compte, à la première jonction : un choix par paire. */
+  private async reviewJoin(): Promise<void> {
+    const phase = this.watchlistSync.phase();
+    if (phase.kind !== 'join-needed') return;
+
+    const modal = await this.modalCtrl.create({
+      component: ChartJoinModalComponent,
+      componentProps: { plan: () => phase.plan },
+    });
+    await modal.present();
+
+    const { data, role } = await modal.onDidDismiss<ReadonlyMap<string, ChartSide>>();
+    if (role === 'confirm' && data) await this.watchlistSync.confirmJoin(data);
+  }
+
+  /**
+   * Des charts synchronisés autrefois que le compte n'a plus, sans trace : une trace purgée après
+   * 90 jours, ou un compte vidé. Les deux se ressemblent ; l'utilisateur tranche.
+   */
+  private async reviewMissing(): Promise<void> {
+    const missing = this.watchlistSync.missing();
+    if (missing.length === 0) return;
+
+    const names = missing.map((item) => item.coin).join(', ');
+    const [was, it] = missing.length === 1 ? ['was', 'it'] : ['were', 'them'];
+    const alert = await this.alertCtrl.create({
+      header: 'No longer on your account',
+      message:
+        `${names} ${was} synced with your account before, and the account no longer holds ${it}, ` +
+        'not even as a removal: removed on another device more than 90 days ago, or the account ' +
+        `was emptied. Remove ${it} here, or send ${it} back?`,
+      buttons: [
+        { text: 'Not now', role: 'cancel' },
+        { text: 'Send back', role: 'send-back' },
+        { text: 'Remove here', role: 'destructive' },
+      ],
+    });
+    await alert.present();
+
+    const { role } = await alert.onDidDismiss();
+    if (role === 'send-back') await this.watchlistSync.resolveMissing('send-back');
+    if (role === 'destructive') await this.watchlistSync.resolveMissing('remove');
   }
 
   private buildFetchFn() {

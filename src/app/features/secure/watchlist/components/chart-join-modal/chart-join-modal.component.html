@@ -1,0 +1,55 @@
+<ion-header>
+  <ion-toolbar>
+    <ion-title>Sync with your account</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="cancel()">Not now</ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding">
+  <p class="intro">
+    {{ pairs().length === 1 ? 'This pair is' : 'These pairs are' }} set up differently on this
+    device and on your account. Choose which setup to keep: the other one is replaced.
+  </p>
+
+  @for (pair of pairs(); track pair.coin) {
+    <section class="pair" [attr.aria-label]="pair.coin">
+      <h2 class="pair__coin">{{ pair.coin }}</h2>
+      <ion-radio-group
+        [value]="sideOf(pair.coin)"
+        (ionChange)="choose(pair.coin, $event.detail.value)"
+        [attr.aria-label]="'Keep for ' + pair.coin"
+      >
+        <ion-item lines="none" class="choice" [class.choice--on]="sideOf(pair.coin) === 'device'">
+          <ion-radio
+            value="device"
+            justify="start"
+            labelPlacement="end"
+            [attr.aria-label]="'This device: ' + pair.here"
+          >
+            <span class="choice__who">This device</span>
+            <span class="choice__what">{{ pair.here }}</span>
+          </ion-radio>
+        </ion-item>
+        <ion-item lines="none" class="choice" [class.choice--on]="sideOf(pair.coin) === 'account'">
+          <ion-radio
+            value="account"
+            justify="start"
+            labelPlacement="end"
+            [attr.aria-label]="'Your account: ' + pair.account"
+          >
+            <span class="choice__who">Your account</span>
+            <span class="choice__what">{{ pair.account }}</span>
+          </ion-radio>
+        </ion-item>
+      </ion-radio-group>
+    </section>
+  }
+
+  @if (rest(); as rest) {
+    <p class="rest">{{ rest }}</p>
+  }
+
+  <ion-button expand="block" (click)="confirm()">Sync</ion-button>
+</ion-content>

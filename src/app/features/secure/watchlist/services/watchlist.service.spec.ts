@@ -511,6 +511,23 @@ describe('WatchlistService — names, removal and legacy charts', () => {
       expect(service.items().map((one) => one.coin)).toEqual(['SOL']);
     });
 
+    // Ouvrir le journal n'est pas un geste : rien ne doit partir au compte pour autant.
+    it('marks the journal read without announcing a gesture, and shows the stored watchlist', async () => {
+      const announced: string[] = [];
+      service.localChanges$.subscribe(({ coin }) => announced.push(coin));
+      await service.updateWallet(WALLET_A, (watchlist) => ({
+        ...watchlist,
+        journal: [{ at: 1, kind: 'added-from-account', name: 'BTC' }],
+      }));
+      expect(service.watchlist()?.journalReadAt).toBe(0);
+
+      await service.markJournalRead();
+
+      expect(service.watchlist()?.journalReadAt).toBeGreaterThan(0);
+      expect((await service.readWallet(WALLET_A)).journalReadAt).toBeGreaterThan(0);
+      expect(announced).toEqual([]);
+    });
+
     it('writes nothing when the sync changes nothing', async () => {
       await service.add('BTC');
       order.length = 0;
