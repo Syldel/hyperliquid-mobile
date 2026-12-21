@@ -130,47 +130,66 @@ contredit pas cette décision : c'est une lecture, qui n'envoie que ce qui atten
 TradingView envoie ses layouts après un délai de calme réglable (« threshold delay ») ; on va plus
 loin, faute d'avoir besoin d'un affichage en direct entre deux appareils.
 
-### La lecture conditionnelle (ETag)
+### Un chart ouvert ne change pas sous les doigts
 
-Une lecture sans changement ne rapporte rien : l'app envoie l'ETag de la dernière liste qu'elle a
-appliquée (`If-None-Match`), et le compte répond `304` sans corps si rien n'a bougé. C'est la
-requête conditionnelle de HTTP.
+Décidé le 2026-12-21, **à tenir à l'étape 5d** : tant qu'un chart est ouvert, rien de ce qui vient du
+compte ne l'écrit — ni une lecture, ni la fusion après un `409`.
 
-**Mesuré le 2026-12-15** sur `nest-mongo-user`, par un test e2e jetable, supprimé depuis :
-`GET /charts` rend un ETag faible (`W/"…"`), qu'Express pose par défaut et calcule sur le corps ;
-renvoyé dans `If-None-Match`, la réponse est `304`, corps vide ; après une écriture, `200` et un
-autre ETag. Aucun `Cache-Control` n'est posé. Côté compte, une seule chose manquait, trouvée à l'étape 5c :
-exposer l'ETag par CORS (plus bas). Le test e2e de l'étape 5c fige l'ETag, le `304` et cette
-exposition, pour qu'une mise à jour d'Express ou un réglage ne les retire pas en silence.
+Ce n'est pas qu'une question de confort. `watchlist-detail` lit la configuration rangée **une fois**, à
+l'ouverture, puis chaque geste réécrit ses listes entières (`persistLayout`, `withLocalChange`). Un
+indicateur arrivé d'un autre appareil pendant que le chart est ouvert ne serait pas dans ces listes : le
+geste suivant l'effacerait, à la nouvelle version du compte, donc **sans `409` ni fusion**. Une perte
+sans un mot, y compris sur l'autre appareil.
 
-⚠️ Ce qu'il faut tenir :
+Ce qui en découle :
 
-- **Un ETag ne vaut que pour la liste appliquée.** Il se range dans la même écriture que l'état
-  local que cette liste a produit, et s'oublie quand cet état repart de zéro : autre service, autre
-  wallet, jonction. Sinon un `304` ferait se croire à jour un appareil qui n'a jamais appliqué la
-  liste, en silence.
-- **Une lecture qui laisse une question ouverte ne garde pas son ETag** : un plan de jonction à
-  confirmer, des charts que le compte n'a plus. Ces questions vivent en mémoire, pas dans l'état
-  rangé ; après un `304`, elles ne se reposeraient pas.
-- **Angular traite un `304` comme une erreur** : `HttpXhrBackend` ne tient pour réussi qu'un statut
-  de 200 à 299 (lu dans `@angular/common`). La lecture le reconnaît explicitement ; un `304` reçu
-  sans ETag envoyé est une erreur.
-- **L'ETag doit être exposé par CORS.** L'app lit le compte d'une autre origine — le serveur de
-  développement, la WebView du téléphone (`https://localhost`, sans `CapacitorHttp`) —, et un en-tête
-  de réponse hors des quelques-uns que CORS laisse lire d'office n'arrive pas au code de la page :
-  `ETag` n'en est pas (Fetch, « CORS-safelisted response-header name », lu en brut le 2026-12-17).
-  `nest-mongo-user` ne l'exposait pas ; il le fait depuis l'étape 5c (`src/cors-options.ts`).
-  `If-None-Match`, lui, passe la requête préliminaire sans réglage. Un compte qui ne donnerait pas
-  d'ETag ne casse rien — chaque lecture rend tout —, et le moteur le dit dans la console ;
-- **le navigateur ne résout pas ce `304` lui-même** : une requête qui porte `If-None-Match` passe en
-  mode de cache `no-store` (Fetch, « cache mode », lu le même jour). Le `304` arrive donc à l'app.
-  ⚠️ À voir quand même dans l'onglet Réseau, puis sur le téléphone par `chrome://inspect` (5f).
-- Une écriture de l'appareil change l'ETag : la lecture suivante rend une fois la liste complète.
-  Accepté.
+- une lecture demandée pendant ce temps — retour au premier plan, session qui arrive — est faite **à la
+  sortie du chart**, à la place de l'envoi : elle envoie aussi. Les gestes faits entre-temps reposent
+  sur l'ancienne version, prennent un `409`, et la fusion fait son travail ;
+- un passage peut déjà courir quand le chart s'ouvre : la règle se contrôle **dans l'écriture même**
+  (`CollectionStore.update`), pas seulement au départ du passage ;
+- un chart sauté reste à l'ancienne version, et la lecture suivante le rapporte, puisqu'elle rend
+  toujours la liste entière.
 
-Les stratégies passent par le même moteur et pourraient en profiter : non décidé.
+### La lecture conditionnelle : au navigateur
 
-**Écartées :**
+Éviter de retélécharger une liste inchangée est la requête conditionnelle de HTTP (RFC 9110 § 13.1.2) :
+renvoyer l'ETag reçu, prendre un `304` sans corps si rien n'a bougé. **Le cache du navigateur le fait
+seul, et l'app n'a rien à écrire.**
+
+Mesuré le 2026-12-21, avec un serveur jetable (les versions d'Express et de `cors` du compte) et une page
+d'une autre origine, dans le navigateur interne :
+
+| `Cache-Control` du serveur | deuxième lecture sans changement, vue du serveur | un autre wallet, même adresse |
+| -------------------------- | ------------------------------------------------ | ----------------------------- |
+| absent                     | `If-None-Match` ajouté par le navigateur, `304`  | reçoit sa propre liste        |
+| `no-cache`                 | `If-None-Match` ajouté par le navigateur, `304`  | reçoit sa propre liste        |
+| `no-store`                 | la liste entière, à chaque fois                  | reçoit sa propre liste        |
+
+Dans les trois cas l'app reçoit un `200` et la liste entière, sans que CORS ait à exposer l'ETag.
+⚠️ Non mesuré dans la WebView du téléphone (5f).
+
+Côté compte (`nest-mongo-user`, 2026-12-21) :
+
+- **`GET /charts` répond `Cache-Control: no-cache`** : garder, mais redemander avant chaque usage. Sans
+  lui, un cache a le droit d'estimer seul une durée de validité (RFC 9111 § 4.2.2), sur une adresse que
+  deux wallets partagent. ⚠️ Les autres listes du compte ne le posent pas encore ;
+- **la requête préliminaire de CORS est retenue deux heures** (`Access-Control-Max-Age`). C'est le
+  réglage qui réduit vraiment le nombre de requêtes : l'app vient d'une autre origine avec un jeton, et
+  le navigateur demandait la permission avant chacune. Mesuré : trois lectures espacées de sept
+  secondes, six requêtes sans, quatre avec.
+
+**Un ETag gardé par l'app : fait le 2026-12-17, retiré le 2026-12-21.** L'app rangeait l'ETag de la
+dernière liste appliquée et le renvoyait elle-même. Retiré à la question de l'utilisateur, parce que :
+
+- il ne réduisait pas le nombre de requêtes, qui était le but : la même lecture part, seule la réponse
+  est plus légère. Ce qui le réduit, c'est de séparer l'envoi de la lecture ;
+- le navigateur le faisait déjà ;
+- il ajoutait un échec muet : un ETag gardé pour une liste qu'on n'a pas appliquée en entier fait
+  répondre `304`, et l'appareil se croit à jour pour de bon. La règle du chart ouvert, ci-dessus,
+  l'aurait provoqué. Relire la liste entière se corrige tout seul à la lecture suivante.
+
+**Écartées aussi :**
 
 - **ne lire que les changements** (`GET /charts?since=…`). Un curseur sur `storedAt` peut sauter
   une écriture datée avant la lecture et rangée après ; il faudrait une marge ou un compteur par
@@ -297,16 +316,22 @@ aléatoires (`indicator-picker.component.ts`), un niveau horizontal `hl_` et l'h
 ## La première jonction
 
 Un appareil qui rejoint le compte pour la première fois n'a pas de version de référence sur
-laquelle fusionner. Comme pour les stratégies, la jonction est **explicite** : un plan s'affiche,
-et rien ne part avant « Send ».
+laquelle fusionner. **La jonction se fait seule, sauf quand une même paire diffère des deux côtés**
+(décidé le 2026-12-21) : avec un seul appareil, l'utilisateur ne voit donc jamais de question. Envoyer
+un chart que le compte n'a pas, ou en rapporter un qui manque ici, n'écrase rien, et le journal dit ce
+qui est parti. Avant, elle montrait un plan dès qu'il y avait un chart à envoyer, comme pour les
+stratégies, qui gardent cette règle.
 
 - une paire présente des deux côtés avec la même configuration : rien à faire ;
 - présente des deux côtés avec des configurations différentes : **un choix par paire**, celle du
   compte ou celle de cet appareil, le compte par défaut. Une seule fois ;
 - présente ici seulement : envoyée ; sur le compte seulement : rapportée ici.
 
-Une jonction qui n'enverrait rien se fait seule. Les `base` sont liées à l'URL du service de
-comptes, comme pour les stratégies : en changer redemande la jonction.
+Tant qu'un choix est attendu, **rien ne part**, pas même les paires qui ne posent pas de question. Une
+paire retirée du compte par un autre appareil, mais présente sur celui qui rejoint, y revit.
+
+Les `base` sont liées à l'URL du service de comptes, comme pour les stratégies : en changer refait la
+jonction, question comprise si une paire diffère.
 
 Les stratégies sont relues **avant** les charts, dans le même passage : un chart arrivé d'un autre
 appareil ne doit pas afficher « Unavailable » pour une stratégie que l'appareil n'a simplement pas
@@ -608,8 +633,8 @@ document par compte.
 | 4b    | la collection `chart_layouts`, les routes, la suppression avec le compte, les tests e2e                                                                                                                    | `nest-mongo-user`       |
 | 5a    | le document de l'app prend la forme du contrat (`layout`) ; les formats 1 et 2 convertis à la lecture ; un intervalle inconnu gardé entier                                                                 | app, sans réseau        |
 | 5b    | les règles des charts pour le moteur : fusion à trois, conflit qui attend un choix, jonction                                                                                                               | app, sans réseau        |
-| 5c    | le moteur : envoi sans lecture, lecture conditionnelle (ETag) ; le test e2e qui fige l'ETag                                                                                                                | app ; `nest-mongo-user` |
-| 5d    | l'API des charts et le service de synchronisation, avec ses moments                                                                                                                                        | app                     |
+| 5c    | le moteur : envoi sans lecture, file des passages, choix de la jonction ; côté compte, `no-cache` et la requête préliminaire retenue                                                                       | app ; `nest-mongo-user` |
+| 5d    | l'API des charts et le service de synchronisation, avec ses moments ; un chart ouvert jamais touché                                                                                                        | app                     |
 | 5e    | les écrans : ligne d'état, marque des cartes, bandeau d'un conflit, journal, jonction                                                                                                                      | app                     |
 | 5f    | l'épreuve à deux appareils (le volet et Chrome), puis sur le téléphone                                                                                                                                     | app                     |
 
@@ -729,7 +754,7 @@ Deux fichiers de fonctions pures, dans `watchlist/utils/`, et deux retouches com
 - `chart-sync.util.ts` — **les règles d'un chart pour le passage commun** (`chartRules`), la règle
   d'un désaccord (`settleChartDisagreement`, qui appelle la fusion), **le conflit qui attend**
   (`chartConflictsOf`, `resolveChartConflict`) et **la première jonction** (`planChartJoin`,
-  `chartJoinSendsNothing`, `applyChartJoin`) ;
+  `chartJoinSendsNothing`, devenue `chartJoinAsksNothing` à 5c, `applyChartJoin`) ;
 - **le moteur commun** ne fait pas partir ce que la collection retient (`CollectionRules.held`), et
   ne dit pas le passage complet tant que quelque chose attend ; les stratégies ne retiennent jamais
   rien ;
@@ -793,10 +818,10 @@ garde a été retirée plutôt que gardée sans preuve.
   stratégie y est nommée par son identifiant ;
 - rien ne touche encore le réseau.
 
-## L'étape 5c telle qu'elle est faite (2026-12-17)
+## L'étape 5c telle qu'elle est faite (2026-12-17, revue le 2026-12-21)
 
-Le moteur commun (`core/sync/collection-sync.ts`) gagne quatre choses, que les stratégies n'utilisent
-pas — leurs specs passent sans retouche :
+Le moteur commun (`core/sync/collection-sync.ts`) gagne trois choses, que les stratégies n'utilisent
+pas :
 
 - **`send()`, un envoi sans lecture** : il envoie ce qui attend, sans `GET`. Rien à envoyer, rien ne
   part, pas même une requête, et la ligne d'état ne passe pas par « Syncing… ». Avant la jonction,
@@ -805,41 +830,40 @@ pas — leurs specs passent sans retouche :
   est ici est sur le compte, mais rien n'a été relu, et `lastSyncedAt` ne bouge pas ;
 - **la file des passages** : un passage demandé pendant un autre est fait juste après, une seule
   fois, et c'est une lecture si l'une des demandes en était une — elle envoie aussi ;
-- **la lecture conditionnelle**, quand les routes de la collection la permettent
-  (`CollectionApi.listIfChanged`) : l'ETag de la dernière liste appliquée part dans `If-None-Match`,
-  et un `304` ne fait rien appliquer. L'ETag se range avec le lien du compte
-  (`AccountLink.listEtag`), dans l'écriture même de l'état que la liste a produit ; une lecture qui
-  laisse des documents disparus ne le garde pas ; une jonction n'en garde pas ; un autre service
-  l'oublie avec le lien. Le perdre ne coûtant qu'une lecture complète, il ne change aucun format
-  rangé : un build plus ancien l'ignore. `conditionalList` (`core/sync/conditional-list.util.ts`)
-  lit la réponse telle qu'Angular la rend, `304` compris — un `304` sans ETag envoyé lève ;
 - **les choix de la jonction** vont jusqu'à elle : `confirmJoin(choices)`, puis
-  `CollectionJoin.apply(…, choices)`. `applyChartJoin` prend désormais `now` avant `choices`,
-  facultatifs, pour s'y brancher tel quel.
+  `CollectionJoin.apply(…, choices)`. `applyChartJoin` prend `now` avant `choices`, facultatifs, pour
+  s'y brancher tel quel.
 
-Côté compte (`nest-mongo-user`) : **l'ETag exposé par CORS**, et le test e2e qui fige l'ETag faible,
-le `304` sans corps, un ETag d'un autre compte qui ne vaut rien, l'exposition sur la liste comme sur
-le `304`, `If-None-Match` permis par la requête préliminaire, et aucune autre origine. Le CORS de
-`main.ts` est sorti dans `src/cors-options.ts`, pour que l'e2e éprouve celui de la production.
+**Revue le 2026-12-21**, à la question de l'utilisateur (« est-ce que tout ce mécanisme n'est pas
+overkill ? ») :
 
-**Éprouvé.** Le faux compte des specs du moteur répond sous condition comme Express — un ETag calculé
-sur le corps, un `304` sans corps —, et son `304` passe par `conditionalList` sous la forme
-qu'Angular lui donne (`HttpErrorResponse`, corps `null`, lu dans `@angular/common` 21.2).
-`npm run verify` passe : 2 773 tests, lint, format et build. Côté compte : 340 tests, 240 e2e, lint, typecheck, build. Mutations, dans la copie
-pour l'app et en place pour le compte, où aucun serveur ne tournait en mode watch :
-19 pour l'app et 3 pour le compte, toutes
-attrapées. Une ne compilait pas d'abord — la condition mutée ne restreignait plus le type — et a été
-réécrite pour compiler.
+- la lecture conditionnelle portée par l'app est **retirée** (`conditionalList`, `listIfChanged`,
+  `AccountLink.listEtag`), et le compte n'expose plus l'ETag par CORS : voir
+  [La lecture conditionnelle : au navigateur](#la-lecture-conditionnelle--au-navigateur). Aucun appareil
+  n'en avait rangé : rien n'appelait encore ce code ;
+- `CollectionJoin.sendsNothing` devient `asksNothing` : à chaque collection de dire ce qui mérite une
+  question. Un chart, seulement une paire qui diffère (`chartJoinAsksNothing`) ; une stratégie, tout
+  envoi, comme avant ;
+- côté compte, `no-cache` sur `GET /charts` et la requête préliminaire retenue deux heures. Le CORS de
+  `main.ts` est dans `src/cors-options.ts` depuis le 2026-12-17, pour que l'e2e éprouve celui de la
+  production.
 
-Un premier lancement des e2e du compte est resté bloqué douze minutes avant même de démarrer
+**Éprouvé.** `npm run verify` passe : 2 757 tests, lint, format et build. Côté compte : 340 tests, 258
+e2e, lint, typecheck et build. Mutations du 2026-12-21 : 14 dans l'app, dans une copie hors du dépôt, et 4
+côté compte, toutes attrapées — l'une seulement après l'ajout d'un test : une confirmation de jonction
+aurait pu servir deux fois, et rejoindre sans rien demander un autre service de comptes. La perte
+décrite dans [Un chart ouvert ne change pas sous les doigts](#un-chart-ouvert-ne-change-pas-sous-les-doigts)
+est reproduite sur les fonctions réelles (`applyPull`, puis `withLocalChange`), par un test jetable.
+
+Un lancement des e2e du compte est resté bloqué douze minutes le 2026-12-17, avant même de démarrer
 `mongod`, sans rien écrire ; arrêté, puis relancé à l'identique, il a passé en deux secondes. Cause
 non trouvée : à reconnaître si ça se reproduit.
 
 ⚠️ **Non fait** :
 
 - rien n'appelle encore le moteur des charts : l'API de `/charts` et le service de synchronisation,
-  avec ses moments, sont l'étape 5d ;
-- l'ETag et le `304` dans un vrai navigateur et sur le téléphone : 5f ;
+  avec ses moments et la règle du chart ouvert, sont l'étape 5d ;
+- le `304` et la requête préliminaire retenue, contre le vrai compte puis sur le téléphone : 5f ;
 - la ligne d'état des charts dira la phase `sent` (5e).
 
 ## ⚠️ Ouvert

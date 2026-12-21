@@ -43,7 +43,8 @@ export class StrategyLibrarySyncService {
     rules: strategyRules(generateStrategyId),
     join: {
       plan: planJoin,
-      sendsNothing: joinSendsNothing,
+      // Une stratégie demande avant d'envoyer quoi que ce soit : le plan montre d'abord ce qui part.
+      asksNothing: joinSendsNothing,
       apply: (library, records, serviceUrl, now) =>
         applyJoin(library, records, serviceUrl, generateStrategyId, now),
     },

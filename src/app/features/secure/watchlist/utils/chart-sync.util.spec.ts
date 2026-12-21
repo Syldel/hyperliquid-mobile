@@ -9,7 +9,7 @@ import {
 import {
   applyChartJoin,
   chartConflictsOf,
-  chartJoinSendsNothing,
+  chartJoinAsksNothing,
   chartRules,
   documentOfRecord,
   planChartJoin,
@@ -591,16 +591,18 @@ describe('the first join', () => {
     expect(plan.local.find((pair) => pair.coin === 'ETH')?.outcome).toBe('account-newer');
   });
 
-  // Une paire qui diffère demande un choix, même si le défaut n'enverrait rien.
-  it('joins alone only when it sends nothing and asks nothing', () => {
+  // Envoyer ce que le compte n'a pas ne perd rien. Une paire qui diffère demande un choix, même si
+  // le défaut n'enverrait rien : garder un côté perd l'autre.
+  it('asks nothing, sends included, unless a pair differs', () => {
     const plan = (outcomes: string[]) => ({
       local: outcomes.map((outcome, i) => ({ coin: `C${i}`, outcome })),
       fromAccount: ['DOGE'],
     });
 
-    expect(chartJoinSendsNothing(plan(['same', 'account-newer']) as never)).toBe(true);
-    expect(chartJoinSendsNothing(plan(['same', 'send']) as never)).toBe(false);
-    expect(chartJoinSendsNothing(plan(['same', 'differs']) as never)).toBe(false);
+    expect(chartJoinAsksNothing(plan([]) as never)).toBe(true);
+    expect(chartJoinAsksNothing(plan(['same', 'account-newer']) as never)).toBe(true);
+    expect(chartJoinAsksNothing(plan(['send', 'same', 'send']) as never)).toBe(true);
+    expect(chartJoinAsksNothing(plan(['send', 'differs']) as never)).toBe(false);
   });
 
   describe('applied', () => {

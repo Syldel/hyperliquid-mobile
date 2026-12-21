@@ -52,17 +52,6 @@ export interface AccountLink {
   joinedAt: number;
   /** Le dernier passage qui a tout envoyé et tout relu ; `null` avant le premier. */
   lastSyncedAt: number | null;
-  /**
-   * L'ETag de la dernière liste du compte appliquée ici, quand le compte en donne un (étape 5c) :
-   * la lecture suivante le renvoie, et le compte répond `304` si rien n'a bougé.
-   *
-   * Il ne vaut que pour l'état que cette liste a produit : rangé dans la même écriture, et oublié
-   * avec le lien — autre service, jonction. Une lecture qui laisse une question ouverte (des
-   * documents que le compte n'a plus) ne le garde pas : après un `304`, elle ne se reposerait pas.
-   * Absent, la lecture rend la liste entière ; le perdre ne coûte que cela, d'où un champ que les
-   * formats rangés n'ont pas eu à compter.
-   */
-  listEtag?: string;
 }
 
 /** Ce qu'une synchronisation a fait d'un document, pour pouvoir le relire après coup. */
@@ -229,20 +218,6 @@ export function withJournal<C extends SyncedCollection<SyncedEntry<unknown>>>(
   };
 }
 
-/**
- * La liste du compte que cet état reflète désormais, par son ETag ; `null` : aucune dont on puisse
- * se prévaloir. Sans compte rejoint, rien ne change.
- */
-export function withListEtag<C extends SyncedCollection<SyncedEntry<unknown>>>(
-  collection: C,
-  etag: string | null,
-): C {
-  const account = collection.account;
-  if (account === null || (account.listEtag ?? null) === etag) return collection;
-  const { listEtag: _previous, ...link } = account;
-  return { ...collection, account: etag === null ? link : { ...link, listEtag: etag } };
-}
-
 /** Un passage a tout relu et tout envoyé. */
 export function withSyncedAt<C extends SyncedCollection<SyncedEntry<unknown>>>(
   collection: C,
@@ -297,13 +272,11 @@ function readAccountLink(raw: unknown, unreadable: () => Error): AccountLink | n
   if (raw === null || raw === undefined) return null;
   const link =
     typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-  const { serviceUrl, joinedAt, lastSyncedAt, listEtag } = link;
+  const { serviceUrl, joinedAt, lastSyncedAt } = link;
   if (typeof serviceUrl !== 'string' || typeof joinedAt !== 'number') throw unreadable();
   return {
     serviceUrl,
     joinedAt,
     lastSyncedAt: typeof lastSyncedAt === 'number' ? lastSyncedAt : null,
-    // Illisible, il est oublié : la lecture suivante rend la liste entière, rien de plus.
-    ...(typeof listEtag === 'string' && listEtag !== '' ? { listEtag } : {}),
   };
 }

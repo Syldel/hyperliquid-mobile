@@ -1,7 +1,6 @@
-import { HttpErrorResponse, HttpHeaders, HttpResponse } from '@angular/common/http';
-import { Observable, of, tap, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Observable, of, throwError } from 'rxjs';
 import type { CollectionApi, CollectionStore } from '../collection-sync';
-import { conditionalList, type ListReply } from '../conditional-list.util';
 import type { AccountRecord, CollectionRules, Settled } from '../sync-pass.util';
 import type { SyncedCollection, SyncedEntry } from '../synced-collection.util';
 
@@ -144,7 +143,7 @@ export class FakeNoteAccount implements CollectionApi<Note, NoteRecord> {
   failNext: HttpErrorResponse | null = null;
   /** Appelé avant chaque écriture : un autre appareil qui écrit entre-temps. */
   beforeWrite: ((key: string) => void) | null = null;
-  /** Combien de fois la liste a été lue, sous condition ou non. */
+  /** Combien de fois la liste a été lue. */
   listReads = 0;
 
   seed(...stored: NoteRecord[]): void {
@@ -153,12 +152,7 @@ export class FakeNoteAccount implements CollectionApi<Note, NoteRecord> {
 
   list(): Observable<NoteRecord[]> {
     this.listReads += 1;
-    return of(this.body());
-  }
-
-  /** La liste telle que le compte la sérialise : une copie, dans l'ordre où il range. */
-  protected body(): NoteRecord[] {
-    return [...this.records.values()].map((one) => ({ ...one }));
+    return of([...this.records.values()].map((one) => ({ ...one })));
   }
 
   write(document: Note, expectedVersion: number): Observable<NoteRecord> {
@@ -195,53 +189,6 @@ export class FakeNoteAccount implements CollectionApi<Note, NoteRecord> {
     this.failNext = null;
     return failure;
   }
-}
-
-/**
- * Le même compte, lu sous condition comme `nest-mongo-user` le fait par Express — mesuré le
- * 2026-12-15, figé par son `test/charts.e2e-spec.ts` : un ETag faible, calculé sur le corps, opaque
- * pour l'app ; renvoyé tel quel dans `If-None-Match`, un `304` sans corps. Ce `304`, Angular le rend
- * en `HttpErrorResponse` au corps `null` (lu dans `@angular/common` 21.2), et la réponse passe par
- * `conditionalList`, comme celle des vraies routes.
- */
-export class ConditionalNoteAccount extends FakeNoteAccount {
-  /** L'ETag envoyé à chaque lecture, `null` sans `If-None-Match`. */
-  readonly sentEtags: (string | null)[] = [];
-  /** Ce que chaque lecture a rendu. */
-  readonly replies: ListReply<NoteRecord>['kind'][] = [];
-  /** `false` : un compte dont CORS ne laisse pas lire l'ETag (`Access-Control-Expose-Headers`). */
-  exposesEtag = true;
-
-  listIfChanged(etag: string | null): Observable<ListReply<NoteRecord>> {
-    this.listReads += 1;
-    this.sentEtags.push(etag);
-    const body = this.body();
-    const tag = weakEtagOf(JSON.stringify(body));
-    const headers = new HttpHeaders(this.exposesEtag ? { ETag: tag } : {});
-    const response: Observable<HttpResponse<NoteRecord[]>> =
-      etag === tag
-        ? throwError(
-            () =>
-              new HttpErrorResponse({
-                status: 304,
-                statusText: 'Not Modified',
-                error: null,
-                headers,
-              }),
-          )
-        : of(new HttpResponse({ status: 200, statusText: 'OK', body, headers }));
-    return conditionalList(response, etag).pipe(tap((reply) => this.replies.push(reply.kind)));
-  }
-}
-
-/** Un ETag faible sur un corps, comme Express : sa longueur et une empreinte (FNV-1a ici). */
-function weakEtagOf(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) {
-    hash ^= text.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return `W/"${text.length.toString(16)}-${hash.toString(16)}"`;
 }
 
 /** Le refus d'une écriture périmée, tel que le compte le rend. */

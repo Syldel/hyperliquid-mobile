@@ -1,9 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
-import { CollectionSync } from './collection-sync';
+import { CollectionSync, type CollectionJoin } from './collection-sync';
 import { applyPull, syncFailureOf } from './sync-pass.util';
 import {
-  ConditionalNoteAccount,
   entry,
   FakeNoteAccount,
   note,
@@ -34,12 +33,14 @@ describe('CollectionSync', () => {
   let account: FakeNoteAccount;
   let loggedIn: ReturnType<typeof signal<boolean>>;
   let check: (document: Note) => string[];
+  /** Le service de comptes configuré : l'utilisateur peut en changer. */
+  let service: string;
   let sync: CollectionSync<Note, NoteRecord, NoteEntry, NoteCollection, string[]>;
 
-  /** La jonction d'essai : le plan nomme ce qu'elle enverrait ; l'appliquer rejoint le compte. */
+  /** La jonction d'essai : le plan nomme ce qu'elle demande ; l'appliquer rejoint le compte. */
   const join = {
     plan: (collection: NoteCollection) => collection.entries.map((one) => one.document.key),
-    sendsNothing: (plan: string[]) => plan.length === 0,
+    asksNothing: (plan: string[]) => plan.length === 0,
     apply: (
       collection: NoteCollection,
       records: readonly NoteRecord[],
@@ -51,6 +52,21 @@ describe('CollectionSync', () => {
     }),
   };
 
+  /** Le même moteur, avec une autre jonction : celle qui reçoit des choix, ou ne demande rien. */
+  const engineWith = (custom: CollectionJoin<NoteCollection, NoteRecord, string[], string[]>) =>
+    new CollectionSync({
+      logPrefix: '[NoteSync]',
+      store,
+      api: account,
+      rules: NOTE_RULES,
+      join: custom,
+      check: () => [],
+      failureOf: (error) => syncFailureOf(error, NOTE_REFUSALS),
+      currentAddress: () => WALLET,
+      isLoggedIn: () => loggedIn(),
+      serviceUrl: () => service,
+    });
+
   const stored = () => store.byWallet.get(WALLET)!;
   const seed = (collection: NoteCollection) => store.byWallet.set(WALLET, collection);
 
@@ -59,6 +75,7 @@ describe('CollectionSync', () => {
     account = new FakeNoteAccount();
     loggedIn = signal(true);
     check = () => [];
+    service = SERVICE;
     sync = new CollectionSync({
       logPrefix: '[NoteSync]',
       store,
@@ -69,7 +86,7 @@ describe('CollectionSync', () => {
       failureOf: (error) => syncFailureOf(error, NOTE_REFUSALS),
       currentAddress: () => WALLET,
       isLoggedIn: () => loggedIn(),
-      serviceUrl: () => SERVICE,
+      serviceUrl: () => service,
     });
   });
 
@@ -129,7 +146,7 @@ describe('CollectionSync', () => {
         failureOf: (error) => syncFailureOf(error, NOTE_REFUSALS),
         currentAddress: () => WALLET,
         isLoggedIn: () => loggedIn(),
-        serviceUrl: () => SERVICE,
+        serviceUrl: () => service,
       });
       seed(
         notes([entry(note('a', '?'), 0, 'write'), entry(note('b'), 0, 'write')], {
@@ -234,7 +251,7 @@ describe('CollectionSync', () => {
   });
 
   describe('joining', () => {
-    it('joins without asking when the join sends nothing', async () => {
+    it('joins at once when the join has nothing to ask', async () => {
       account.seed(record('a', 'from the account', 1));
 
       await sync.sync();
@@ -243,7 +260,7 @@ describe('CollectionSync', () => {
       expect(stored().entries).toEqual([entry(note('a', 'from the account'), 1, 'none')]);
     });
 
-    it('sends nothing before the user has seen a join that sends something', async () => {
+    it('sends nothing before the user has seen a join that asks something', async () => {
       seed(notes([entry(note('a'), 0, 'write')]));
 
       await sync.sync();
@@ -255,6 +272,62 @@ describe('CollectionSync', () => {
 
       expect(account.records.has('a')).toBe(true);
       expect(stored().entries[0].pending).toBe('none');
+    });
+
+    // La règle d'un chart : envoyer n'est pas une question. Un seul passage rejoint et envoie.
+    it('joins and sends in the same pass when what it sends asks nothing', async () => {
+      seed(notes([entry(note('a'), 0, 'write')]));
+
+      await engineWith({ ...join, asksNothing: () => true }).sync();
+
+      expect(account.records.has('a')).toBe(true);
+      expect(stored().entries).toEqual([entry(note('a'), 1, 'none')]);
+      expect(stored().account?.serviceUrl).toBe(SERVICE);
+    });
+
+    // Le plan accepté pour un service ne vaut pas pour un autre : le second n'a pas été montré.
+    it('asks again when the account service changes, even once confirmed', async () => {
+      seed(notes([entry(note('a'), 0, 'write')]));
+      await sync.sync();
+      await sync.confirmJoin();
+      account.records.clear();
+      account.writes.length = 0;
+      service = 'http://elsewhere:3010';
+
+      await sync.sync();
+
+      expect(sync.phase()).toEqual({ kind: 'join-needed', plan: ['a'] });
+      expect(account.writes).toEqual([]);
+    });
+
+    it('gives the join the choices made when confirming it, and none when it asked nothing', async () => {
+      const received: (string[] | undefined)[] = [];
+      const recording = {
+        ...join,
+        apply: (
+          collection: NoteCollection,
+          records: readonly NoteRecord[],
+          serviceUrl: string,
+          now: number,
+          choices?: string[],
+        ) => {
+          received.push(choices);
+          return join.apply(collection, records, serviceUrl, now);
+        },
+      };
+      const asking = engineWith(recording);
+      seed(notes([entry(note('a'), 0, 'write')]));
+
+      await asking.sync();
+      await asking.confirmJoin(['keep a']);
+
+      expect(received).toEqual([['keep a']]);
+      expect(account.records.has('a')).toBe(true);
+
+      seed(notes([]));
+      await engineWith(recording).sync();
+
+      expect(received).toEqual([['keep a'], undefined]);
     });
   });
 
@@ -386,159 +459,6 @@ describe('CollectionSync', () => {
       expect(account.records.get('a')).toMatchObject({ text: 'edited' });
       expect(sync.phase()).toMatchObject({ kind: 'sent' });
     });
-  });
-
-  describe('reading under condition', () => {
-    let conditional: ConditionalNoteAccount;
-
-    beforeEach(() => {
-      conditional = new ConditionalNoteAccount();
-      conditional.seed(record('a', 'v1', 1));
-      sync = new CollectionSync({
-        logPrefix: '[NoteSync]',
-        store,
-        api: conditional,
-        rules: NOTE_RULES,
-        join,
-        check: () => [],
-        failureOf: (error) => syncFailureOf(error, NOTE_REFUSALS),
-        currentAddress: () => WALLET,
-        isLoggedIn: () => loggedIn(),
-        serviceUrl: () => SERVICE,
-      });
-      seed(notes([entry(note('a', 'v1'), 1, 'none')], { account: JOINED }));
-    });
-
-    it('sends no ETag the first time, and keeps the one of the list it applied', async () => {
-      await sync.sync();
-
-      expect(conditional.sentEtags).toEqual([null]);
-      expect(stored().account?.listEtag).toMatch(/^W\//);
-    });
-
-    it('applies nothing when the account answers the list did not change', async () => {
-      await sync.sync();
-      const before = stored();
-
-      await sync.sync();
-
-      expect(conditional.sentEtags[1]).toBe(before.account?.listEtag);
-      expect(conditional.replies).toEqual(['list', 'unchanged']);
-      expect(stored().entries).toEqual(before.entries);
-      expect(stored().journal).toEqual(before.journal);
-      expect(sync.phase()).toMatchObject({ kind: 'synced' });
-    });
-
-    it('applies the list once another device changed it', async () => {
-      await sync.sync();
-      conditional.seed(record('a', 'there', 2));
-
-      await sync.sync();
-
-      expect(conditional.replies).toEqual(['list', 'list']);
-      expect(stored().entries).toEqual([entry(note('a', 'there'), 2, 'none')]);
-    });
-
-    // Une écriture de cet appareil change la liste du compte : la lecture d'après la rend entière,
-    // une fois. Celle du passage qui envoie la précède, et n'a rien vu changer.
-    it('reads the whole list once after this device sent something', async () => {
-      await sync.sync();
-      seed({ ...stored(), entries: [entry(note('a', 'here'), 1, 'write', note('a', 'v1'))] });
-
-      await sync.sync();
-      await sync.sync();
-      await sync.sync();
-
-      expect(conditional.replies).toEqual(['list', 'unchanged', 'list', 'unchanged']);
-      expect(stored().entries).toEqual([entry(note('a', 'here'), 2, 'none')]);
-    });
-
-    // La question des documents disparus vit en mémoire : un `304` ne la reposerait pas.
-    it('does not keep the ETag of a read that left a question open', async () => {
-      seed(
-        notes([entry(note('a', 'v1'), 1, 'none'), entry(note('gone'), 1, 'none')], {
-          account: JOINED,
-        }),
-      );
-
-      await sync.sync();
-      await sync.sync();
-
-      expect(sync.missing()).toEqual([note('gone')]);
-      expect(stored().account?.listEtag).toBeUndefined();
-      expect(conditional.sentEtags).toEqual([null, null]);
-    });
-
-    it('forgets the ETag with the account it belonged to', async () => {
-      seed(
-        notes([entry(note('a', 'v1'), 1, 'none')], {
-          account: { ...JOINED, serviceUrl: 'http://elsewhere:3010', listEtag: 'W/"1-abc"' },
-        }),
-      );
-
-      await sync.sync();
-
-      expect(conditional.sentEtags).toEqual([null]);
-    });
-
-    it('keeps no ETag from the list a join was made on', async () => {
-      seed(notes([]));
-
-      await sync.sync();
-
-      expect(stored().account?.serviceUrl).toBe(SERVICE);
-      expect(stored().account?.listEtag).toBeUndefined();
-    });
-
-    // Rien de faux, mais chaque lecture rend tout : ça doit se voir.
-    it('says so when the account gives no ETag, and reads the whole list every time', async () => {
-      conditional.exposesEtag = false;
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-
-      await sync.sync();
-      await sync.sync();
-
-      expect(conditional.sentEtags).toEqual([null, null]);
-      expect(warn).toHaveBeenCalledWith(
-        '[NoteSync] the account sent no ETag: every read fetches the whole list.',
-      );
-      warn.mockRestore();
-    });
-  });
-
-  it('gives the join the choices made when confirming it', async () => {
-    const received: (string[] | undefined)[] = [];
-    const engine = new CollectionSync({
-      logPrefix: '[NoteSync]',
-      store,
-      api: account,
-      rules: NOTE_RULES,
-      join: {
-        ...join,
-        apply: (
-          collection: NoteCollection,
-          records: readonly NoteRecord[],
-          serviceUrl: string,
-          now: number,
-          choices?: string[],
-        ) => {
-          received.push(choices);
-          return join.apply(collection, records, serviceUrl, now);
-        },
-      },
-      check: () => [],
-      failureOf: (error) => syncFailureOf(error, NOTE_REFUSALS),
-      currentAddress: () => WALLET,
-      isLoggedIn: () => loggedIn(),
-      serviceUrl: () => SERVICE,
-    });
-    seed(notes([entry(note('a'), 0, 'write')]));
-
-    await engine.sync();
-    await engine.confirmJoin(['keep a']);
-
-    expect(received).toEqual([['keep a']]);
-    expect(account.records.has('a')).toBe(true);
   });
 
   it('calls nothing without a session', async () => {

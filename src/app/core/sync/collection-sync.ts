@@ -12,13 +12,7 @@ import {
   type SyncFailure,
   type SyncPhase,
 } from './sync-pass.util';
-import type { ListReply } from './conditional-list.util';
-import {
-  withListEtag,
-  withSyncedAt,
-  type SyncedCollection,
-  type SyncedEntry,
-} from './synced-collection.util';
+import { withSyncedAt, type SyncedCollection, type SyncedEntry } from './synced-collection.util';
 
 /**
  * ============================================================================
@@ -39,9 +33,11 @@ import {
  *   conditionnée sur sa version, et un appareil en retard prend un `409` —,
  *   seulement à voir plus tôt ce qu'un autre appareil a changé.
  *
- * La lecture est **conditionnelle** quand les routes de la collection le
- * permettent (`CollectionApi.listIfChanged`) : le compte répond `304` si sa
- * liste est celle déjà appliquée ici (`AccountLink.listEtag`).
+ * Une lecture applique toujours la liste **entière** : un écart d'une lecture
+ * passée se corrige à la suivante. Éviter de la retélécharger quand rien n'a
+ * bougé revient au cache du navigateur, pas à l'app — un ETag gardé ici l'a fait
+ * du 2026-12-17 au 2026-12-21, pour rien de plus (voir « La lecture
+ * conditionnelle : au navigateur » dans `docs/watchlist/account-sync.md`).
  *
  * **Un passage à la fois.** Un passage demandé pendant un autre est fait juste
  * après, une seule fois — une lecture si l'une des demandes en était une, elle
@@ -75,12 +71,6 @@ export interface CollectionStore<C> {
 export interface CollectionApi<D, R> {
   /** Tous les documents du compte, traces de suppression comprises. */
   list(): Observable<R[]>;
-  /**
-   * La même liste, lue sous condition : `unchanged` si elle est encore celle de `etag` (`304`),
-   * jamais sans ETag envoyé. Une collection qui l'omet relit toujours tout (`list`). Voir
-   * `conditionalList`.
-   */
-  listIfChanged?(etag: string | null): Observable<ListReply<R>>;
   /** Crée (`expectedVersion` 0) ou remplace un document ; une écriture sur une trace la fait revivre. */
   write(document: D, expectedVersion: number): Observable<R>;
   /** Marque le document supprimé ; la réponse est sa trace. */
@@ -95,8 +85,12 @@ export interface CollectionApi<D, R> {
 export interface CollectionJoin<C, R, P, J = undefined> {
   /** Ce que la jonction ferait, à montrer avant qu'elle n'envoie quoi que ce soit. */
   plan(collection: C, records: readonly R[]): P;
-  /** Une jonction qui n'envoie rien se fait sans confirmation : elle ne fait qu'apporter le compte. */
-  sendsNothing(plan: P): boolean;
+  /**
+   * Vrai si la jonction n'a rien à demander à l'utilisateur : elle se fait alors seule. À chaque
+   * collection sa règle — une stratégie demande avant d'envoyer quoi que ce soit, un chart seulement
+   * quand la même paire diffère des deux côtés.
+   */
+  asksNothing(plan: P): boolean;
   /** `choices` : ceux de la confirmation ; absents quand la jonction s'est faite sans en demander. */
   apply(collection: C, records: readonly R[], serviceUrl: string, now: number, choices?: J): C;
 }
@@ -260,7 +254,7 @@ export class CollectionSync<
   }
 
   private async runOnce(): Promise<void> {
-    const { store, rules, join } = this.setup;
+    const { store, api, rules, join } = this.setup;
     const address = await store.walletAddress();
     if (!address || !this.setup.isLoggedIn()) return;
 
@@ -268,36 +262,30 @@ export class CollectionSync<
 
     try {
       const serviceUrl = this.setup.serviceUrl();
-      const before = await store.update(address, (collection) =>
+      await store.update(address, (collection) =>
         collection.account !== null && collection.account.serviceUrl !== serviceUrl
           ? resetForAnotherService(collection, serviceUrl, rules, Date.now())
           : collection,
       );
 
-      const reply = await this.readList(before.account?.listEtag ?? null);
+      const records = await firstValueFrom(api.list());
 
       const pulled: { joinPlan: P | null; missing: D[] } = { joinPlan: null, missing: [] };
-      // `304` : la liste est celle que cet état reflète déjà, il n'y a rien à appliquer.
-      if (reply.kind === 'list') {
-        const { records, etag } = reply;
-        await store.update(address, (collection) => {
-          if (collection.account === null) {
-            const plan = join.plan(collection, records);
-            // Une jonction qui enverrait quelque chose attend que l'utilisateur ait vu son plan.
-            if (!join.sendsNothing(plan) && this.joinConfirmedFor !== address) {
-              pulled.joinPlan = plan;
-              return collection;
-            }
-            const choices = this.joinConfirmedFor === address ? this.joinChoices : undefined;
-            return join.apply(collection, records, serviceUrl, Date.now(), choices);
+      await store.update(address, (collection) => {
+        if (collection.account === null) {
+          const plan = join.plan(collection, records);
+          // Une jonction qui a une question à poser attend que l'utilisateur ait vu son plan.
+          if (!join.asksNothing(plan) && this.joinConfirmedFor !== address) {
+            pulled.joinPlan = plan;
+            return collection;
           }
-          const result = applyPull(collection, records, rules, Date.now());
-          pulled.missing = result.missing;
-          // Dans la même écriture que l'état que cette liste a produit, et seulement si elle ne
-          // laisse aucune question ouverte : voir `AccountLink.listEtag`.
-          return withListEtag(result.collection, result.missing.length === 0 ? etag : null);
-        });
-      }
+          const choices = this.joinConfirmedFor === address ? this.joinChoices : undefined;
+          return join.apply(collection, records, serviceUrl, Date.now(), choices);
+        }
+        const result = applyPull(collection, records, rules, Date.now());
+        pulled.missing = result.missing;
+        return result.collection;
+      });
       if (pulled.joinPlan !== null) {
         this.patch(address, { phase: { kind: 'join-needed', plan: pulled.joinPlan } });
         return;
@@ -326,23 +314,6 @@ export class CollectionSync<
     } catch (error) {
       this.stopOn(address, error, 'The account refused the list.');
     }
-  }
-
-  /**
-   * La liste du compte, sous condition quand les routes le permettent. Un compte qui ne donne pas
-   * d'ETag fait tout relire à chaque lecture : rien de faux, mais ce n'est pas ce qui est attendu,
-   * et ça se dit.
-   */
-  private async readList(etag: string | null): Promise<ListReply<R>> {
-    const { api, logPrefix } = this.setup;
-    if (!api.listIfChanged) {
-      return { kind: 'list', records: await firstValueFrom(api.list()), etag: null };
-    }
-    const reply = await firstValueFrom(api.listIfChanged(etag));
-    if (reply.kind === 'list' && reply.etag === null) {
-      console.warn(`${logPrefix} the account sent no ETag: every read fetches the whole list.`);
-    }
-    return reply;
   }
 
   /** Un passage arrêté par une erreur : une session expirée, ou une panne dite telle quelle. */

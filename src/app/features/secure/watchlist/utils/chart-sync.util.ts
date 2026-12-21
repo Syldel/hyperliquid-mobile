@@ -33,8 +33,8 @@ import {
  *   changé des deux côtés, différemment. Le chart garde ce qui a été fait ici,
  *   n'est pas envoyé, et part quand l'utilisateur a dit quel côté garder
  *   (`resolveChartConflict`) ;
- * - **la première jonction** demande un choix par paire quand les deux côtés
- *   diffèrent, celle du compte par défaut.
+ * - **la première jonction** se fait seule, sauf quand une même paire diffère
+ *   des deux côtés : un choix par paire, celle du compte par défaut.
  *
  * Ce qu'un build ne sait pas lire — un chart d'un build plus récent — ne se
  * fusionne jamais : le compte le garde, et le journal le dit.
@@ -311,12 +311,13 @@ export function planChartJoin(
 }
 
 /**
- * Une jonction qui n'envoie rien et ne demande aucun choix se fait seule. Une paire qui diffère en
- * demande un, même si le défaut — le compte — n'enverrait rien : on choisit une seule fois, en voyant
- * ce qu'on choisit.
+ * La jonction se fait seule, envois compris, tant qu'aucune paire ne diffère (décidé le 2026-12-21) :
+ * envoyer un chart que le compte n'a pas, ou en rapporter un qui manque ici, n'écrase rien, et le
+ * journal dit ce qui est parti. Une paire qui diffère demande un choix, même si le défaut — le compte
+ * — n'enverrait rien : garder un côté perd l'autre.
  */
-export function chartJoinSendsNothing(plan: ChartJoinPlan): boolean {
-  return plan.local.every(({ outcome }) => outcome === 'same' || outcome === 'account-newer');
+export function chartJoinAsksNothing(plan: ChartJoinPlan): boolean {
+  return plan.local.every(({ outcome }) => outcome !== 'differs');
 }
 
 /**
