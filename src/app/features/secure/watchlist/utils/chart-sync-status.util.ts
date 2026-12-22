@@ -2,6 +2,7 @@ import type { SyncPhase } from '@sync/sync-pass.util';
 import { formatSyncTime } from '@sync/sync-journal-wording.util';
 import { liveEntries, unreadJournal } from '@sync/synced-collection.util';
 import { INTERVAL_LABELS, type WatchlistItem } from '../models/watchlist-item.model';
+import { describeMergeNote, type ElementName } from './chart-merge.util';
 import { chartConflictsOf, type ChartJoinPlan } from './chart-sync.util';
 import type { WalletWatchlist } from './watchlist-store.util';
 
@@ -201,6 +202,24 @@ export function chartMarksOf(
   for (const coin of problems.keys()) marks.set(coin, 'refused');
   for (const coin of conflictCoins(watchlist)) marks.set(coin, 'conflict');
   return marks;
+}
+
+/**
+ * Ce qui attend un choix sur ce chart, une phrase par conflit avec ses deux valeurs : « Interval: 4H
+ * here, 1D on the account ». Vide quand rien n'attend.
+ */
+export function conflictLinesOf(
+  watchlist: WalletWatchlist,
+  coin: string,
+  strategyName: ElementName,
+  expressionName: ElementName,
+): string[] {
+  const entry = liveEntries(watchlist).find((candidate) => candidate.document.coin === coin);
+  if (entry === undefined) return [];
+  return chartConflictsOf(entry).map((conflict) => {
+    const text = describeMergeNote(conflict, strategyName, expressionName);
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  });
 }
 
 /**

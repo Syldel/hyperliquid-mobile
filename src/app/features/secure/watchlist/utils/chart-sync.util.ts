@@ -11,9 +11,12 @@ import { withJournal, type SyncEvent } from '@sync/synced-collection.util';
 import { canonicalJson } from '@utils/canonical-json.util';
 import type { WatchlistItem, WatchlistLayout } from '../models/watchlist-item.model';
 import {
+  conflictFieldOf,
+  conflictOn,
   conflictsAmong,
   describeMergeNote,
   mergeChart,
+  withAccountValue,
   type ChartConflict,
   type ChartSide,
 } from './chart-merge.util';
@@ -203,14 +206,15 @@ export function settleChartDisagreement(
 
   // Sur un conflit, ce qui a été fait ici reste à l'écran jusqu'au choix : c'est ce que
   // l'utilisateur regarde, et rien ne dit que l'autre côté est plus récent.
-  const merged = mergeChart(entry.baseDocument, entry.document, theirs, 'device');
+  const merged = mergeChart(entry.baseDocument, entry.document, theirs);
   const detail = merged.notes.map((note) => describeMergeNote(note, strategyName)).join('; ');
-  if (conflictsAmong(merged.notes).length > 0) {
+  const conflicts = conflictsAmong(merged.notes);
+  if (conflicts.length > 0) {
     return {
       entries: [
         {
           ...entryOf(merged.document, current.version, 'write', theirs),
-          conflict: { reference: entry.baseDocument },
+          conflict: { fields: conflicts.map(conflictFieldOf) },
         },
       ],
       events: [event('conflict', detail)],
@@ -233,18 +237,22 @@ export function settleChartDisagreement(
 // ── Un conflit qui attend le choix de l'utilisateur ──────────────────────────
 
 /**
- * Les conflits d'un chart qui attendent un choix : la fusion refaite entre la dernière version
- * commune d'avant le conflit, ce qui est ici, et ce que le compte rangeait. Vide si rien n'attend —
- * y compris quand un geste a réglé le conflit de lui-même, en donnant au champ la valeur du compte.
+ * Les conflits d'un chart qui attendent un choix, avec leurs deux valeurs relues : ce qui est ici, et
+ * ce que le compte rangeait. Vide si rien n'attend — y compris quand un geste a réglé le conflit de
+ * lui-même, en donnant au champ la valeur du compte ou en retirant l'élément.
+ *
+ * Seuls les champs que la fusion n'a pas tranchés y sont. Un geste fait ensuite sur un autre champ
+ * porte sur ce que l'utilisateur voyait, changements du compte compris : il n'a rien à choisir.
  *
  * Un conflit n'existe que sur une écriture en attente : retirer le chart le tranche
  * (`withLocalRemoval`), et la relecture refuse un conflit rangé sur autre chose.
  */
 export function chartConflictsOf(entry: WatchlistEntry): ChartConflict[] {
-  if (entry.conflict === null || entry.baseDocument === null) return [];
-  return conflictsAmong(
-    mergeChart(entry.conflict.reference, entry.document, entry.baseDocument, 'device').notes,
-  );
+  const { conflict, document, baseDocument } = entry;
+  if (conflict === null || baseDocument === null) return [];
+  return conflict.fields
+    .map((field) => conflictOn(field, document, baseDocument))
+    .filter((one) => one !== null);
 }
 
 /**
@@ -274,7 +282,10 @@ export function resolveChartConflict(
   if (keep === 'device') {
     resolved = { ...entry, conflict: null };
   } else {
-    const document = mergeChart(conflict.reference, entry.document, theirs, 'account').document;
+    const document = conflict.fields.reduce(
+      (chart, field) => withAccountValue(chart, theirs, field),
+      entry.document,
+    );
     resolved = sameChartContent(document, theirs)
       ? WATCHLIST_SHAPE.entry(theirs, entry.base, 'none', theirs)
       : WATCHLIST_SHAPE.entry(document, entry.base, 'write', theirs);

@@ -19,6 +19,15 @@
     </ion-button>
   </ng-template>
 
+  <!-- Un conflit avec le compte : en tête, parce que le chart n'est pas envoyé tant qu'il attend. -->
+  @if (conflicts().length > 0) {
+  <app-chart-conflict-banner
+    [conflicts]="conflicts()"
+    [busy]="settlingConflict()"
+    (keep)="keepSide($event)"
+  />
+  }
+
   <div class="stats-header">
     @if (loading()) {
     <ion-skeleton-text animated class="stats-header__price-skel" />

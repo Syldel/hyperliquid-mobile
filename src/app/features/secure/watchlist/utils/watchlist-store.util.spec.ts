@@ -341,14 +341,21 @@ describe('readWalletWatchlist', () => {
             base: 4,
             baseDocument: theirs,
             pending: 'write',
-            conflict: { reference: chart('BTC') },
+            conflict: { fields: [{ element: 'interval' }] },
           },
           {
             document: chart('ETH', { interval: '4h' }),
             base: 2,
             baseDocument: chart('ETH', { interval: '1d' }),
             pending: 'write',
-            conflict: { reference: null },
+            conflict: {
+              fields: [
+                { element: 'indicator', id: 'ema-a', field: 'settings' },
+                { element: 'indicator', id: 'ema-a', field: 'visible' },
+                { element: 'strategy', id: 'st_1' },
+                { element: 'expression', id: 'exp_1' },
+              ],
+            },
           },
         ],
       };
@@ -358,7 +365,23 @@ describe('readWalletWatchlist', () => {
 
     it.each([
       ['not an object', 'yes'],
-      ['without its common version', {}],
+      ['without its fields', {}],
+      ['with no field', { fields: [] }],
+      ['with a field this build does not know', { fields: [{ element: 'zoom' }] }],
+      [
+        'with an indicator it does not name',
+        { fields: [{ element: 'indicator', field: 'visible' }] },
+      ],
+      [
+        'with an unknown part of an indicator',
+        { fields: [{ element: 'indicator', id: 'a', field: 'x' }] },
+      ],
+      [
+        'with a strategy it does not name',
+        { fields: [{ element: 'interval' }, { element: 'strategy' }] },
+      ],
+      // La forme d'avant le 2026-12-22 : la version commune, au lieu des champs.
+      ['with the common version of before', { reference: chart('BTC') }],
     ])('refuses a conflict it cannot read (%s)', (_case, conflict) => {
       const stored = {
         ...emptyWalletWatchlist(),
@@ -378,23 +401,6 @@ describe('readWalletWatchlist', () => {
       );
     });
 
-    it('refuses a conflict whose common version cannot be read, naming the entry', () => {
-      const stored = {
-        ...emptyWalletWatchlist(),
-        entries: [
-          {
-            document: chart('BTC'),
-            base: 4,
-            baseDocument: chart('BTC'),
-            pending: 'write',
-            conflict: { reference: { coin: 'BTC' } },
-          },
-        ],
-      };
-
-      expect(() => readWalletWatchlist(stored)).toThrow(/Watchlist entry 1 cannot be read/);
-    });
-
     // Un conflit n'attend que sur une écriture qui repose sur une version du compte.
     it.each([
       ['nothing to send', 4, chart('BTC'), 'none'],
@@ -404,7 +410,13 @@ describe('readWalletWatchlist', () => {
       const stored = {
         ...emptyWalletWatchlist(),
         entries: [
-          { document: chart('BTC'), base, baseDocument, pending, conflict: { reference: null } },
+          {
+            document: chart('BTC'),
+            base,
+            baseDocument,
+            pending,
+            conflict: { fields: [{ element: 'interval' }] },
+          },
         ],
       };
 

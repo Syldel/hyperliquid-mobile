@@ -7,6 +7,8 @@ import { filter, firstValueFrom, Subject } from 'rxjs';
 import { migrateLegacyWatchlistStrategies } from '../../strategies/domain/legacy-strategy-migration.util';
 import { StrategyLibraryService } from '../../strategies/services/strategy-library.service';
 import type { WatchlistItem, WatchlistItemV0 } from '../models/watchlist-item.model';
+import type { ChartSide } from '../utils/chart-merge.util';
+import { resolveChartConflict } from '../utils/chart-sync.util';
 import {
   liveItems,
   readWalletWatchlist,
@@ -128,6 +130,15 @@ export class WatchlistService {
    */
   async update(coin: string, changes: WatchlistItemChanges): Promise<void> {
     await this.change(coin, (watchlist) => withLocalChange(watchlist, coin, changes, Date.now()));
+  }
+
+  /**
+   * L'utilisateur tranche le conflit d'un chart : ses valeurs d'ici, ou celles du compte. C'est un
+   * geste comme un autre, écrit sur l'appareil, sans réseau : il se fait hors ligne, et le chart
+   * retenu jusque-là part au prochain envoi — à sa sortie s'il est ouvert.
+   */
+  async resolveConflict(coin: string, keep: ChartSide): Promise<void> {
+    await this.change(coin, (watchlist) => resolveChartConflict(watchlist, coin, keep, Date.now()));
   }
 
   getByCoin(coin: string): WatchlistItem | undefined {

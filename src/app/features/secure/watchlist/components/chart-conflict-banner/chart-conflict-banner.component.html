@@ -1,0 +1,19 @@
+<section class="conflict" aria-label="Sync conflict on this chart">
+  <p class="conflict__title">Changed here and on another device</p>
+  <ul class="conflict__list">
+    @for (conflict of conflicts(); track conflict) {
+      <li>{{ conflict }}</li>
+    }
+  </ul>
+  <p class="conflict__note">
+    Until you choose, the chart shows this device’s values and is not sent to your account.
+  </p>
+  <div class="conflict__choice">
+    <ion-button size="small" fill="outline" [disabled]="busy()" (click)="keep.emit('device')">
+      Keep this device
+    </ion-button>
+    <ion-button size="small" fill="outline" [disabled]="busy()" (click)="keep.emit('account')">
+      Keep the account
+    </ion-button>
+  </div>
+</section>

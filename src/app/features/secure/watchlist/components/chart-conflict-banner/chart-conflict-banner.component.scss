@@ -1,0 +1,46 @@
+.conflict {
+  margin: 12px 16px 4px;
+  padding: 12px;
+  // Le `shade` et non la base : le jaune de base ne se détache pas du blanc (1,59:1, mesuré).
+  border: 1px solid var(--ion-color-warning-shade);
+  border-radius: 8px;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.conflict__title {
+  margin: 0;
+  font-weight: 700;
+}
+
+.conflict__list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  // Le nom d'une stratégie ou d'une expression passe à la ligne plutôt que de déborder à 360 px.
+  overflow-wrap: anywhere;
+}
+
+.conflict__note {
+  margin: 8px 0 0;
+  color: var(--ion-text-color-step-350);
+}
+
+// Deux boutons de même largeur, côte à côte à 360 px, l'un sous l'autre si le texte est agrandi. Sans
+// l'interlettrage de Material, qui les faisait passer à la ligne ; plus hauts qu'un `small` (27 px),
+// parce qu'un appui à côté écarterait des valeurs.
+.conflict__choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+
+  ion-button {
+    --padding-start: 6px;
+    --padding-end: 6px;
+    flex: 1 1 0;
+    min-width: max-content;
+    min-height: 40px;
+    margin: 0;
+    letter-spacing: 0;
+  }
+}

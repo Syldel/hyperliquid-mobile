@@ -48,6 +48,16 @@ import {
  * ============================================================================
  */
 
+/**
+ * Un champ d'un chart changé ici et ailleurs, différemment. Ses deux valeurs ne s'y rangent pas :
+ * celle d'ici est dans `document`, celle du compte dans `baseDocument`.
+ */
+export type ConflictField =
+  | { element: 'interval' }
+  | { element: 'indicator'; id: string; field: 'settings' | 'visible' }
+  | { element: 'strategy'; id: string }
+  | { element: 'expression'; id: string };
+
 export interface WatchlistEntry extends SyncedEntry<WatchlistItem> {
   /**
    * Le contenu de la version `base`, tel que le compte le range : ce qui permettra de dire quel côté
@@ -59,12 +69,15 @@ export interface WatchlistEntry extends SyncedEntry<WatchlistItem> {
    *
    * Le même champ a changé ici et ailleurs, différemment : la fusion ne choisit pas, et ce chart
    * n'est pas envoyé tant que l'utilisateur n'a pas dit lequel garder. Il repose déjà sur la version
-   * du compte (`base`, `baseDocument`) et montre ce qui a été fait ici ; `reference` est la dernière
-   * version commune **d'avant** le conflit. Avec ces trois contenus, la fusion se refait à tout
-   * moment, et nomme chaque conflit (`chartConflictsOf`) — y compris après un geste qui en a réglé
-   * un.
+   * du compte (`base`, `baseDocument`) et montre ce qui a été fait ici ; `fields` nomme les champs
+   * que la fusion n'a pas tranchés, et eux seuls. Un geste peut en régler un avant le choix : ce qui
+   * attend encore se lit par `chartConflictsOf`.
+   *
+   * Depuis le 2026-12-22. L'entrée rangeait avant la version commune d'avant le conflit, et la fusion
+   * était refaite à chaque lecture : un indicateur arrivé du compte, puis retiré ici pendant
+   * l'attente, revenait en gardant le compte ; masqué, il devenait un conflit de plus.
    */
-  conflict: { reference: WatchlistItem | null } | null;
+  conflict: { fields: ConflictField[] } | null;
 }
 
 /** La watchlist d'un wallet, telle qu'elle est rangée. */
@@ -380,7 +393,7 @@ function readEntry(
       ? null
       : readDocumentOf(entry['baseDocument'], index);
   // Seul le format 4 en écrit ; plus ancien, il n'y en a jamais.
-  const conflict = readConflict(entry['conflict'], index);
+  const conflict = readConflict(entry['conflict']);
 
   // Le contenu de référence est celui de la version `base` : il n'existe qu'à partir de la 1. Un
   // conflit n'attend que sur une écriture qui repose sur une version du compte.
@@ -396,13 +409,34 @@ function readEntry(
 }
 
 /**
- * Le conflit rangé avec une entrée : `null` s'il n'y en a pas, sa dernière version commune sinon —
- * `null` comprise —, `undefined` s'il ne se lit pas.
+ * Le conflit rangé avec une entrée : `null` s'il n'y en a pas, `undefined` s'il ne se lit pas. Un
+ * champ que ce build ne connaît pas rend le tout illisible : l'ignorer ferait envoyer sa valeur
+ * d'ici sans que personne l'ait choisie.
  */
-function readConflict(raw: unknown, index: number): WatchlistEntry['conflict'] | undefined {
+function readConflict(raw: unknown): WatchlistEntry['conflict'] | undefined {
   if (raw === undefined || raw === null) return null;
-  if (!isRecord(raw) || !('reference' in raw)) return undefined;
-  return { reference: raw['reference'] === null ? null : readDocument(raw['reference'], index) };
+  const fields = isRecord(raw) ? raw['fields'] : undefined;
+  if (!Array.isArray(fields) || fields.length === 0 || !fields.every(isConflictField)) {
+    return undefined;
+  }
+  return { fields };
+}
+
+function isConflictField(raw: unknown): raw is ConflictField {
+  if (!isRecord(raw)) return false;
+  switch (raw['element']) {
+    case 'interval':
+      return true;
+    case 'indicator':
+      return (
+        typeof raw['id'] === 'string' && (raw['field'] === 'settings' || raw['field'] === 'visible')
+      );
+    case 'strategy':
+    case 'expression':
+      return typeof raw['id'] === 'string';
+    default:
+      return false;
+  }
 }
 
 function unreadableState(index: number, document: WatchlistItem): StoredDataError {

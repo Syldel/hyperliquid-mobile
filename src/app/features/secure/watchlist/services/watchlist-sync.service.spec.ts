@@ -248,6 +248,44 @@ describe('WatchlistSyncService', () => {
     });
   });
 
+  /**
+   * Le même intervalle changé ici sans session, et sur un autre appareil : le compte refuse l'envoi,
+   * et le chart attend. On tranche depuis le chart ouvert, là où est le bandeau ; rien ne part avant
+   * sa sortie.
+   */
+  describe('a conflict', () => {
+    it.each([
+      ['device', '4h'],
+      ['account', '1d'],
+    ] as const)(
+      'holds the chart back until the choice (%s), then sends it at its exit',
+      async (side, interval) => {
+        await joinedWith(at(chart('BTC'), 1));
+        await watchlist.update('BTC', { interval: '4h', activeIndicators: [ema] });
+        api.writeElsewhere(chart('BTC', {}, '1d'));
+        await signIn();
+        expect((await stored())[0].conflict).toEqual({ fields: [{ element: 'interval' }] });
+
+        order.length = 0;
+        await sync.refresh();
+        expect(order).toEqual(['strategies', 'GET']);
+
+        order.length = 0;
+        sync.chartOpened('BTC');
+        await watchlist.resolveConflict('BTC', side);
+        await settle();
+        expect(order).toEqual([]);
+
+        sync.chartClosed('BTC');
+        await settle();
+        expect(order).toEqual(['PUT BTC']);
+        expect(api.records[0]).toMatchObject({ interval, version: 3 });
+        expect(api.records[0].layout.activeIndicators).toEqual([ema]);
+        expect((await stored())[0]).toMatchObject({ pending: 'none', conflict: null });
+      },
+    );
+  });
+
   describe('the return to the foreground', () => {
     beforeEach(async () => {
       await joinedWith(at(chart('BTC'), 1));

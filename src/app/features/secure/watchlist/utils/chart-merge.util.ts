@@ -9,7 +9,7 @@ import {
   type StrategyRef,
   type WatchlistItem,
 } from '../models/watchlist-item.model';
-import { isNewerThanThisBuild } from './watchlist-store.util';
+import { isNewerThanThisBuild, type ConflictField } from './watchlist-store.util';
 
 /**
  * ============================================================================
@@ -28,7 +28,7 @@ import { isNewerThanThisBuild } from './watchlist-store.util';
  * et passé à 21 ailleurs garde les deux changements.
  *
  * Quand les deux côtés changent le même champ différemment, **la fusion ne
- * choisit pas** : elle prend la valeur du côté qu'on lui dit de préférer, et
+ * choisit pas** : elle garde la valeur d'ici, celle que l'utilisateur regarde, et
  * nomme le conflit avec ses deux valeurs (`MergeNote`). Décidé le 2026-12-17 :
  * un conflit n'existe que si un appareil a modifié une version périmée, et selon
  * l'ordre des gestes, c'est tantôt ici, tantôt le compte qui a la décision la
@@ -41,16 +41,15 @@ import { isNewerThanThisBuild } from './watchlist-store.util';
  */
 
 /**
- * Un côté d'un chart : celui de cet appareil, ou celui que le compte range. Ce que la fusion
- * préfère sur un conflit, et ce que l'utilisateur garde — à la première jonction comme sur un
- * conflit.
+ * Un côté d'un chart : celui de cet appareil, ou celui que le compte range. Ce que l'utilisateur
+ * garde, à la première jonction comme sur un conflit.
  */
 export type ChartSide = 'device' | 'account';
 
 /** Un élément d'un chart, tel que le journal le nomme. */
 export type MergedElement =
   | { kind: 'interval' }
-  | { kind: 'indicator'; label: string }
+  | { kind: 'indicator'; id: string; label: string }
   | { kind: 'strategy'; strategyId: string }
   | { kind: 'expression'; id: string };
 
@@ -85,9 +84,130 @@ export function conflictsAmong(notes: readonly MergeNote[]): ChartConflict[] {
   return notes.filter((note): note is ChartConflict => note.kind === 'changed-on-both');
 }
 
+/** Ce qu'une entrée range d'un conflit : le champ, sans ses valeurs. */
+export function conflictFieldOf({ element, field }: ChartConflict): ConflictField {
+  switch (element.kind) {
+    case 'interval':
+      return { element: 'interval' };
+    case 'indicator':
+      return {
+        element: 'indicator',
+        id: element.id,
+        field: field === 'settings' ? 'settings' : 'visible',
+      };
+    case 'strategy':
+      return { element: 'strategy', id: element.strategyId };
+    case 'expression':
+      return { element: 'expression', id: element.id };
+  }
+}
+
+/**
+ * Ce champ entre le chart d'ici et celui du compte, avec ses deux valeurs, ou `null` s'il n'y a plus
+ * rien à choisir : les deux côtés disent la même chose, ou l'élément a été retiré.
+ */
+export function conflictOn(
+  field: ConflictField,
+  here: WatchlistItem,
+  account: WatchlistItem,
+): ChartConflict | null {
+  const [mine, theirs] = [here.layout, account.layout];
+  switch (field.element) {
+    case 'interval':
+      return here.interval === account.interval
+        ? null
+        : {
+            kind: 'changed-on-both',
+            element: { kind: 'interval' },
+            field: 'interval',
+            here: here.interval,
+            account: account.interval,
+          };
+    case 'indicator':
+      return conflictInList(
+        mine.activeIndicators,
+        theirs.activeIndicators,
+        INDICATORS,
+        field.id,
+        field.field,
+      );
+    case 'strategy':
+      return conflictInList(
+        mine.strategyRefs,
+        theirs.strategyRefs,
+        STRATEGY_REFS,
+        field.id,
+        'visible',
+      );
+    case 'expression':
+      return conflictInList(
+        mine.expressionRefs,
+        theirs.expressionRefs,
+        EXPRESSION_REFS,
+        field.id,
+        'visible',
+      );
+  }
+}
+
+/** Le chart d'ici, avec la valeur du compte pour ce seul champ. */
+export function withAccountValue(
+  here: WatchlistItem,
+  account: WatchlistItem,
+  field: ConflictField,
+): WatchlistItem {
+  const [mine, theirs] = [here.layout, account.layout];
+  switch (field.element) {
+    case 'interval':
+      return { ...here, interval: account.interval };
+    case 'indicator':
+      return {
+        ...here,
+        layout: {
+          ...mine,
+          activeIndicators: withValueFrom(
+            mine.activeIndicators,
+            theirs.activeIndicators,
+            INDICATORS,
+            field.id,
+            field.field,
+          ),
+        },
+      };
+    case 'strategy':
+      return {
+        ...here,
+        layout: {
+          ...mine,
+          strategyRefs: withValueFrom(
+            mine.strategyRefs,
+            theirs.strategyRefs,
+            STRATEGY_REFS,
+            field.id,
+            'visible',
+          ),
+        },
+      };
+    case 'expression':
+      return {
+        ...here,
+        layout: {
+          ...mine,
+          expressionRefs: withValueFrom(
+            mine.expressionRefs,
+            theirs.expressionRefs,
+            EXPRESSION_REFS,
+            field.id,
+            'visible',
+          ),
+        },
+      };
+  }
+}
+
 /**
  * Fusionne la version d'ici et celle du compte, contre `reference`, la dernière version commune.
- * Un conflit prend la valeur de `prefer`, et se nomme dans les notes.
+ * Un conflit garde la valeur d'ici, et se nomme dans les notes.
  *
  * - **`reference` à `null`** — deux appareils ont créé la même paire sans s'être vus : rien n'est
  *   commun, tout est « ajouté de chaque côté ». Deux indicateurs différents sont gardés tous les
@@ -105,7 +225,6 @@ export function mergeChart(
   reference: WatchlistItem | null,
   here: WatchlistItem,
   account: WatchlistItem,
-  prefer: ChartSide,
 ): MergedChart {
   if (isNewerThanThisBuild(here) || isNewerThanThisBuild(account)) {
     throw new Error(
@@ -119,7 +238,6 @@ export function mergeChart(
     common ? { value: common.interval } : null,
     here.interval,
     account.interval,
-    prefer,
     (mine, theirs) => {
       notes.push({
         kind: 'changed-on-both',
@@ -131,28 +249,27 @@ export function mergeChart(
     },
   );
 
-  const lists = { prefer, notes };
   const layout = {
     activeIndicators: mergeList(
       common?.layout.activeIndicators ?? null,
       here.layout.activeIndicators,
       account.layout.activeIndicators,
       INDICATORS,
-      lists,
+      notes,
     ),
     strategyRefs: mergeList(
       common?.layout.strategyRefs ?? null,
       here.layout.strategyRefs,
       account.layout.strategyRefs,
       STRATEGY_REFS,
-      lists,
+      notes,
     ),
     expressionRefs: mergeList(
       common?.layout.expressionRefs ?? null,
       here.layout.expressionRefs,
       account.layout.expressionRefs,
       EXPRESSION_REFS,
-      lists,
+      notes,
     ),
   };
 
@@ -169,16 +286,20 @@ export function mergeChart(
   };
 }
 
+/** Le nom d'un élément par son identifiant, ou `undefined` s'il est inconnu ici. */
+export type ElementName = (id: string) => string | undefined;
+
 /**
  * Une note de fusion en quelques mots, pour le journal et pour l'écran qui demande le choix.
- * `strategyName` nomme une stratégie attachée par son `strategyId` ; inconnue de la bibliothèque,
- * elle est nommée par son identifiant.
+ * `strategyName` nomme une stratégie attachée par son `strategyId`, `expressionName` une expression
+ * par son `id` ; inconnues, elles sont nommées par leur identifiant.
  */
 export function describeMergeNote(
   note: MergeNote,
-  strategyName: (strategyId: string) => string | undefined,
+  strategyName: ElementName,
+  expressionName: ElementName = () => undefined,
 ): string {
-  const element = elementLabel(note.element, strategyName);
+  const element = elementLabel(note.element, strategyName, expressionName);
   switch (note.kind) {
     case 'removed-here-changed-elsewhere':
       return `${element} removed here but changed on another device: kept`;
@@ -191,7 +312,11 @@ export function describeMergeNote(
       if (note.field === 'visible') {
         return `${element}: ${shown(note.here)} here, ${shown(note.account)} on the account`;
       }
-      return `${element}: settings changed here and on the account`;
+      return describeSettings(
+        element,
+        note.here as IndicatorSettings,
+        note.account as IndicatorSettings,
+      );
   }
 }
 
@@ -208,11 +333,8 @@ interface ListRules<T> {
   element(item: T): MergedElement;
 }
 
-/** Ce qui vaut pour toutes les listes d'une fusion : le côté préféré, et les notes à compléter. */
-interface ListMerge {
-  prefer: ChartSide;
-  notes: MergeNote[];
-}
+/** Les réglages d'un indicateur : tout, sauf son état affiché ou masqué. */
+type IndicatorSettings = Omit<ActiveIndicator, 'visible'>;
 
 /** Un indicateur : ses réglages d'un côté, son état affiché ou masqué de l'autre. */
 const INDICATORS: ListRules<ActiveIndicator> = {
@@ -220,10 +342,14 @@ const INDICATORS: ListRules<ActiveIndicator> = {
   fieldsOf: ({ visible, ...settings }) => ({ settings, visible }),
   rebuild: (_key, fields) =>
     ({
-      ...(fields['settings'] as Omit<ActiveIndicator, 'visible'>),
+      ...(fields['settings'] as IndicatorSettings),
       visible: fields['visible'],
     }) as ActiveIndicator,
-  element: (indicator) => ({ kind: 'indicator', label: formatIndicatorLabel(indicator.request) }),
+  element: (indicator) => ({
+    kind: 'indicator',
+    id: indicator.id,
+    label: formatIndicatorLabel(indicator.request),
+  }),
 };
 
 const STRATEGY_REFS: ListRules<StrategyRef> = {
@@ -256,7 +382,7 @@ function mergeList<T>(
   here: readonly T[],
   account: readonly T[],
   rules: ListRules<T>,
-  merge: ListMerge,
+  notes: MergeNote[],
 ): T[] {
   const byKey = (items: readonly T[] | null) =>
     new Map((items ?? []).map((item) => [rules.keyOf(item), item]));
@@ -270,11 +396,11 @@ function mergeList<T>(
     const base = common.get(key);
     const local = mine.get(key);
     if (local !== undefined) {
-      merged.push(mergeElement(base ?? null, local, item, rules, merge));
+      merged.push(mergeElement(base ?? null, local, item, rules, notes));
     } else if (base === undefined) {
       merged.push(item);
     } else if (!same(item, base)) {
-      merge.notes.push({ kind: 'removed-here-changed-elsewhere', element: rules.element(item) });
+      notes.push({ kind: 'removed-here-changed-elsewhere', element: rules.element(item) });
       merged.push(item);
     }
   }
@@ -286,7 +412,7 @@ function mergeList<T>(
     if (base === undefined) {
       merged.push(item);
     } else if (!same(item, base)) {
-      merge.notes.push({ kind: 'removed-elsewhere-changed-here', element: rules.element(item) });
+      notes.push({ kind: 'removed-elsewhere-changed-here', element: rules.element(item) });
       merged.push(item);
     }
   }
@@ -300,7 +426,7 @@ function mergeElement<T>(
   here: T,
   account: T,
   rules: ListRules<T>,
-  merge: ListMerge,
+  notes: MergeNote[],
 ): T {
   const common = reference === null ? null : rules.fieldsOf(reference);
   const mine = rules.fieldsOf(here);
@@ -311,9 +437,8 @@ function mergeElement<T>(
       common === null ? null : { value: common[name] },
       mine[name],
       theirs[name],
-      merge.prefer,
       (hereValue, accountValue) => {
-        merge.notes.push({
+        notes.push({
           kind: 'changed-on-both',
           element: rules.element(account),
           field: name as 'settings' | 'visible',
@@ -326,23 +451,63 @@ function mergeElement<T>(
   return rules.rebuild(rules.keyOf(account), fields);
 }
 
+/** Un champ d'un élément, comparé entre les deux côtés. Voir `conflictOn`. */
+function conflictInList<T>(
+  here: readonly T[],
+  account: readonly T[],
+  rules: ListRules<T>,
+  key: string,
+  field: 'settings' | 'visible',
+): ChartConflict | null {
+  const mine = here.find((item) => rules.keyOf(item) === key);
+  const theirs = account.find((item) => rules.keyOf(item) === key);
+  if (mine === undefined || theirs === undefined) return null;
+  const [hereValue, accountValue] = [rules.fieldsOf(mine)[field], rules.fieldsOf(theirs)[field]];
+  if (same(hereValue, accountValue)) return null;
+  return {
+    kind: 'changed-on-both',
+    element: rules.element(theirs),
+    field,
+    here: hereValue,
+    account: accountValue,
+  };
+}
+
+/** La liste d'ici, un seul champ d'un seul élément prenant la valeur du compte. */
+function withValueFrom<T>(
+  here: readonly T[],
+  account: readonly T[],
+  rules: ListRules<T>,
+  key: string,
+  field: 'settings' | 'visible',
+): T[] {
+  const theirs = account.find((item) => rules.keyOf(item) === key);
+  return here.map((item) =>
+    theirs === undefined || rules.keyOf(item) !== key
+      ? item
+      : rules.rebuild(key, {
+          ...rules.fieldsOf(item),
+          [field]: rules.fieldsOf(theirs)[field],
+        }),
+  );
+}
+
 /**
  * Un champ fusionné : celui du côté qui l'a changé depuis la référence. Changé des deux côtés à
- * l'identique, ce contenu ; différemment, celui de `prefer`, et `onConflict` le fait dire. Sans
- * référence, deux valeurs différentes sont un changement des deux côtés.
+ * l'identique, ce contenu ; différemment, celui d'ici, et `onConflict` le fait dire. Sans référence,
+ * deux valeurs différentes sont un changement des deux côtés.
  */
 function mergeField<T>(
   reference: { value: T } | null,
   here: T,
   account: T,
-  prefer: ChartSide,
   onConflict: (here: T, account: T) => void,
 ): T {
   if (reference !== null && same(here, reference.value)) return account;
   if (reference !== null && same(account, reference.value)) return here;
   if (same(here, account)) return account;
   onConflict(here, account);
-  return prefer === 'device' ? here : account;
+  return here;
 }
 
 function same(a: unknown, b: unknown): boolean {
@@ -351,7 +516,8 @@ function same(a: unknown, b: unknown): boolean {
 
 function elementLabel(
   element: MergedElement,
-  strategyName: (strategyId: string) => string | undefined,
+  strategyName: ElementName,
+  expressionName: ElementName,
 ): string {
   switch (element.kind) {
     case 'interval':
@@ -361,8 +527,25 @@ function elementLabel(
     case 'strategy':
       return `strategy “${strategyName(element.strategyId) ?? element.strategyId}”`;
     case 'expression':
-      return `expression ${element.id}`;
+      return `expression ${expressionName(element.id) ?? element.id}`;
   }
+}
+
+/**
+ * Un conflit sur les réglages d'un indicateur. Ses deux noms quand ils diffèrent — « EMA 21 » et
+ * « EMA 50 » disent tout. Au même nom, ce sont les couleurs ou les lignes de niveau, qui ne
+ * s'écrivent pas en deux mots ; à défaut, un réglage que le nom ne porte pas.
+ */
+function describeSettings(
+  element: string,
+  here: IndicatorSettings,
+  account: IndicatorSettings,
+): string {
+  const [mine, theirs] = [here, account].map(({ request }) => formatIndicatorLabel(request));
+  if (mine !== theirs) return `indicator: ${mine} here, ${theirs} on the account`;
+  return same(here.request, account.request)
+    ? `${element}: other colors or lines here than on the account`
+    : `${element}: other settings here than on the account`;
 }
 
 function intervalLabel(interval: unknown): string {

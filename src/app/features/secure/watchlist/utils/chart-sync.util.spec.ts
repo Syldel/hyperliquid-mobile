@@ -25,6 +25,7 @@ import {
   emptyWalletWatchlist,
   withLocalChange,
   withLocalRemoval,
+  type ConflictField,
   type WalletWatchlist,
   type WatchlistEntry,
 } from './watchlist-store.util';
@@ -75,9 +76,9 @@ function entry(
   return { document, base, pending, baseDocument, conflict: null };
 }
 
-/** Une entrée dont le conflit attend un choix, `reference` étant la version commune d'avant. */
-function waiting(entry: WatchlistEntry, reference: WatchlistItem | null): WatchlistEntry {
-  return { ...entry, conflict: { reference } };
+/** Une entrée dont le conflit attend un choix, sur ces champs. */
+function waiting(entry: WatchlistEntry, ...fields: ConflictField[]): WatchlistEntry {
+  return { ...entry, conflict: { fields } };
 }
 
 function watchlist(...entries: WatchlistEntry[]): WalletWatchlist {
@@ -222,7 +223,7 @@ describe('settleChartDisagreement', () => {
               'write',
               theirs,
             ),
-            common,
+            { element: 'interval' },
           ),
         ],
         events: [
@@ -416,7 +417,6 @@ describe('chartRules in the shared pass', () => {
 });
 
 describe('a conflict waiting for a choice', () => {
-  const common = chart('BTC');
   const theirs = chart('BTC', { interval: '1d', updatedAt: 200 });
   /** Ici : BTC passé en 4H et une EMA ajoutée ; ailleurs, en 1D. */
   const conflicted = () =>
@@ -428,7 +428,7 @@ describe('a conflict waiting for a choice', () => {
           'write',
           theirs,
         ),
-        common,
+        { element: 'interval' },
       ),
       entry(chart('ETH'), 2, 'write'),
     );
@@ -454,8 +454,46 @@ describe('a conflict waiting for a choice', () => {
   it('keeps waiting after a change made here to something else', () => {
     const changed = withLocalChange(conflicted(), 'BTC', { activeIndicators: [] }, NOW);
 
-    expect(changed.entries[0].conflict).toEqual({ reference: common });
+    expect(changed.entries[0].conflict).toEqual({ fields: [{ element: 'interval' }] });
     expect(rules.held?.(changed.entries[0])).toBe(true);
+  });
+
+  /**
+   * Ici BTC en 4H ; le compte en 1D, avec un RSI que la fusion a déjà rapporté. Un geste sur ce RSI
+   * porte sur ce que l'utilisateur voit : il n'a rien à choisir, et rien ne doit le défaire.
+   */
+  describe('with an indicator the account brought', () => {
+    const rsi: ActiveIndicator = { ...ema, id: 'rsi-a', request: { name: 'rsi', period: 14 } };
+    const withRsi = () =>
+      watchlist(
+        waiting(
+          entry(
+            chart('BTC', { interval: '4h', activeIndicators: [rsi] }),
+            4,
+            'write',
+            chart('BTC', { interval: '1d', activeIndicators: [rsi] }),
+          ),
+          { element: 'interval' },
+        ),
+      );
+
+    it('does not turn a gesture on it into another conflict', () => {
+      const hidden = { ...rsi, visible: false };
+      const changed = withLocalChange(withRsi(), 'BTC', { activeIndicators: [hidden] }, NOW);
+
+      expect(chartConflictsOf(changed.entries[0]).map(({ field }) => field)).toEqual(['interval']);
+    });
+
+    it('does not bring it back with the account’s value once removed here', () => {
+      const removed = withLocalChange(withRsi(), 'BTC', { activeIndicators: [] }, NOW);
+
+      const settled = resolveChartConflict(removed, 'BTC', 'account', NOW);
+
+      expect(settled.entries[0]).toMatchObject({
+        document: { interval: '1d', layout: { activeIndicators: [] } },
+        pending: 'write',
+      });
+    });
   });
 
   // Donner au champ la valeur du compte, c'est déjà avoir choisi.
@@ -515,12 +553,28 @@ describe('a conflict waiting for a choice', () => {
       ]);
     });
 
+    // Un seul choix pour le chart : il vaut pour chacun de ses conflits.
+    it('settles every conflict of the chart at once', () => {
+      const st1 = (visible: boolean) => ({ strategyId: 'st_1', visible });
+      const account = chart('BTC', { interval: '1d', strategyRefs: [st1(true)] });
+      const list = watchlist(
+        waiting(
+          entry(chart('BTC', { interval: '4h', strategyRefs: [st1(false)] }), 4, 'write', account),
+          { element: 'interval' },
+          { element: 'strategy', id: 'st_1' },
+        ),
+      );
+
+      const settled = resolveChartConflict(list, 'BTC', 'account', NOW);
+
+      expect(settled.entries).toEqual([entry(account, 4, 'none')]);
+    });
+
     it('keeps the account with nothing left to send when the conflict was the only change', () => {
       const alone = watchlist(
-        waiting(
-          entry(chart('BTC', { interval: '4h', updatedAt: 300 }), 4, 'write', theirs),
-          common,
-        ),
+        waiting(entry(chart('BTC', { interval: '4h', updatedAt: 300 }), 4, 'write', theirs), {
+          element: 'interval',
+        }),
       );
 
       const settled = resolveChartConflict(alone, 'BTC', 'account', NOW);

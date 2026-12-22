@@ -761,8 +761,9 @@ Deux fichiers de fonctions pures, dans `watchlist/utils/`, et deux retouches com
 - `chart-merge.util.ts` — **la fusion à trois** (`mergeChart`) : l'intervalle, puis chaque élément
   des trois listes, champ par champ. Un indicateur en a deux, ses réglages et son état affiché ou
   masqué ; une stratégie et une expression attachées, un seul, leur état. Sur un même champ changé
-  différemment des deux côtés, elle prend le côté qu'on lui dit de préférer (`prefer`) et nomme le
-  conflit avec ses deux valeurs (`MergeNote`), en quelques mots par note (`describeMergeNote`) ;
+  différemment des deux côtés, elle garde la valeur d'ici et nomme le conflit avec ses deux valeurs
+  (`MergeNote`), en quelques mots par note (`describeMergeNote`). Elle prenait d'abord un côté à
+  préférer (`prefer`), retiré à l'étape 5e-b ;
 - `chart-sync.util.ts` — **les règles d'un chart pour le passage commun** (`chartRules`), la règle
   d'un désaccord (`settleChartDisagreement`, qui appelle la fusion), **le conflit qui attend**
   (`chartConflictsOf`, `resolveChartConflict`) et **la première jonction** (`planChartJoin`,
@@ -771,9 +772,9 @@ Deux fichiers de fonctions pures, dans `watchlist/utils/`, et deux retouches com
   ne dit pas le passage complet tant que quelque chose attend ; les stratégies ne retiennent jamais
   rien ;
 - **l'entrée rangée d'un chart** garde son conflit (`WatchlistEntry.conflict`) : la dernière version
-  commune d'avant le conflit. Avec le chart d'ici et celui du compte, déjà rangés, la fusion se
-  refait à tout moment : c'est elle qui nomme les conflits encore ouverts, y compris après un geste
-  qui en a réglé un. Le **format passe à 4** : un build qui ne connaît pas ce champ le perdrait en
+  commune d'avant le conflit, la fusion se refaisant à tout moment. ⚠️ **Remplacé à l'étape 5e-b** par
+  la liste des champs en conflit, ce mécanisme faisant revenir un élément retiré : voir
+  [plus bas](#ce-quun-conflit-range-et-pourquoi-ça-a-changé). Le **format passe à 4** : un build qui ne connaît pas ce champ le perdrait en
   relisant, et enverrait alors la version d'ici sans que personne l'ait choisie. Il refuse donc, en
   demandant la mise à jour ; le format 3 se lit toujours, sans conflit.
 
@@ -938,8 +939,8 @@ Les charts touchent le réseau.
   base 0, part à la sortie du chart, prend un `409`, et se fusionne sans ancêtre commun. Un indicateur
   ajouté des deux côtés sous deux identifiants y figurerait alors deux fois. Il faut, pour cela, ouvrir
   un chart pendant la toute première lecture d'un appareil : laissé tel quel ;
-- **un conflit résolu ne recharge pas** la page d'un chart ouvert, et `resolveConflict` n'a pas encore
-  de chemin dans le service : 5e, avec les écrans.
+- ~~**un conflit résolu ne recharge pas** la page d'un chart ouvert, et `resolveConflict` n'a pas encore
+  de chemin dans le service~~ : tenu à l'étape 5e-b.
 
 ## L'étape 5e-a telle qu'elle est faite (2026-12-21)
 
@@ -1007,13 +1008,67 @@ l'utilisateur : voir [Ce qui se voit](#ce-qui-se-voit).
 - la marque « pas encore envoyé » d'une carte de la colonne de droite se trouve à 36 px de la croix de
   sa voisine de gauche. Lisible à l'écran, et sans appui (elle laisse passer les touches) ; à revoir sur
   le téléphone ;
-- le chart lui-même (5e-b) : « Open » y mène, mais rien n'y montre encore le conflit.
+- ~~le chart lui-même : « Open » y mène, mais rien n'y montre encore le conflit~~ : tenu à l'étape 5e-b ;
 - **les relectures au retour au premier plan ne sont pas espacées.** Sur le web, `@capacitor/app` tire
   `appStateChange` de `visibilitychange` : chaque fois que la fenêtre est masquée puis réaffichée, une
   relecture part (`/strategies` puis `/charts`). Mesuré dans le volet le 2026-12-21 : 19 relectures en
   quelques minutes, sans appel en plus vers Hyperliquid (les bougies des cartes sont en cache). Sur le
   téléphone, un retour au premier plan est un vrai retour dans l'app. Un intervalle minimal entre deux
   relectures (30 à 60 s) reste à décider.
+
+## L'étape 5e-b telle qu'elle est faite (2026-12-22)
+
+Un chart en conflit le dit en tête de sa page, avec les deux valeurs de chaque conflit et un seul choix :
+**Keep this device** ou **Keep the account**.
+
+- **`ChartConflictBannerComponent`** (`components/chart-conflict-banner/`) affiche et demande, sans rien
+  décider. Son propre composant : la feuille de style de `watchlist-detail` dépasse déjà son budget. Les
+  phrases viennent de `conflictLinesOf` (`chart-sync-status.util.ts`) : « Interval: 4H here, 1D on the
+  account » ;
+- **un seul choix pour tout le chart**, et pas un par conflit : le cas est rare, et le bandeau reste court.
+  Il ne porte que sur les champs en conflit ; ce que les deux côtés ont changé ailleurs est déjà fusionné ;
+- **`WatchlistService.resolveConflict`** suit le chemin d'un geste (`change`) : le choix se range, s'écrit au
+  journal, et part à la sortie du chart ;
+- **garder le compte redessine le chart** : la page reprend la configuration rangée (`takeStored`, la même
+  qu'à l'ouverture) et recharge. Sans cela, ses listes d'avant, que chaque geste réécrit entières,
+  remettraient au geste suivant les valeurs qu'on vient d'écarter. Garder cet appareil ne recharge rien ;
+- **un geste fait pendant que le choix s'écrit** attend, puis enregistre ce que le chart montre alors ;
+- **une paire du bot ouverte garde son intervalle** à l'écran, comme à l'ouverture de la page ;
+- **un choix qui ne s'enregistre pas** se dit dans un toast, et le bandeau reste.
+
+### Ce qu'un conflit range, et pourquoi ça a changé
+
+`WatchlistEntry.conflict` range **les champs en conflit** (`ConflictField`), et non plus la version commune
+d'avant. Refaire la fusion entière à chaque lecture avait deux défauts, reproduits sur l'ancien code avant
+d'être corrigés : un indicateur **apporté par le compte puis retiré ici** pendant l'attente revenait avec
+« Keep the account », et le masquer comptait comme un conflit de plus. Avec les champs, le choix ne touche
+que ce qui était en conflit, et retirer l'élément, ou lui donner la valeur du compte, règle son conflit.
+
+L'ancienne forme est **refusée** à la lecture (« unreadable sync state ») et non convertie ; le format reste
+4, puisque aucun conflit n'était rangé nulle part.
+
+**Éprouvé.**
+
+- Vérification complète en parties parallèles : typecheck, lint, format, 2 879 tests et build.
+- 35 mutations dans des copies hors du dépôt, toutes attrapées après trois tests ajoutés ou renforcés :
+  un choix qui ne réglait que le premier conflit, un chart repris sans être rechargé, un bouton resté actif
+  pendant l'écriture. Premier spec de `watchlist-detail`, avec le vrai `WatchlistService` sur un stockage
+  simulé.
+- À l'écran, dans le volet, à 360 px, avec `xyz:BRENTOIL` et trois conflits posés dans son stockage (puis
+  remis à l'identique, sans un seul envoi au compte) : « Keep the account » passe le chart de 4H, EMA 9 et
+  RSI affiché à 1D, EMA 50 et RSI masqué, **vu sur une capture du canvas** ; un geste fait juste après garde
+  bien 1D et EMA 50. « Keep this device » retire le bandeau sans toucher au chart.
+
+  | mesuré                     | clair | sombre |
+  | -------------------------- | ----: | -----: |
+  | titre et conflits          | 16,83 |  16,83 |
+  | note                       |  5,24 |   7,75 |
+  | texte et cadre des boutons | 15,84 |   6,80 |
+
+  Les deux boutons tiennent côte à côte (147 × 40 px chacun) ; avec l'interlettrage de Material, ils
+  passaient l'un sous l'autre. Le cadre prend le `shade` du jaune : la base tombait à 1,59:1 en clair.
+
+⚠️ **Non vérifié** : un conflit né de deux appareils réels (5f) ; le bandeau et le redessin sur le téléphone.
 
 ## ⚠️ Ouvert
 

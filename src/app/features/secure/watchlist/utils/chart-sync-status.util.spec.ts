@@ -7,6 +7,7 @@ import {
 import {
   chartMarksOf,
   chartSyncViewOf,
+  conflictLinesOf,
   describeChartSetup,
   describeJoinRest,
   type ChartSyncInput,
@@ -61,7 +62,7 @@ const conflicted = (coin: string): WatchlistEntry => ({
   base: 3,
   pending: 'write',
   baseDocument: chart(coin, { interval: '1d' }),
-  conflict: { reference: chart(coin) },
+  conflict: { fields: [{ element: 'interval' }] },
 });
 
 function joined(...entries: WatchlistEntry[]): WalletWatchlist {
@@ -340,5 +341,52 @@ describe('describeJoinRest', () => {
     if (plan.kind !== 'join-needed') throw new Error('unreachable');
 
     expect(describeJoinRest({ ...plan.plan, local: plan.plan.local.slice(1) })).toBeNull();
+  });
+});
+
+/** Le bandeau du chart : ce qui attend un choix, en toutes lettres. */
+describe('conflictLinesOf', () => {
+  const none = () => undefined;
+
+  it('names each conflict of this chart with its two values, and none of another', () => {
+    const watchlist = joined(synced('ETH'), {
+      document: chart('BTC', {
+        interval: '4h',
+        strategyRefs: [{ strategyId: 'st_1', visible: false }],
+        expressionRefs: [{ id: 'exp_1', visible: true }],
+      }),
+      base: 3,
+      pending: 'write',
+      baseDocument: chart('BTC', {
+        interval: '1d',
+        strategyRefs: [{ strategyId: 'st_1', visible: true }],
+        expressionRefs: [{ id: 'exp_1', visible: false }],
+      }),
+      conflict: {
+        fields: [
+          { element: 'interval' },
+          { element: 'strategy', id: 'st_1' },
+          { element: 'expression', id: 'exp_1' },
+        ],
+      },
+    });
+
+    expect(
+      conflictLinesOf(
+        watchlist,
+        'BTC',
+        (id) => (id === 'st_1' ? 'Breakout' : undefined),
+        (id) => (id === 'exp_1' ? 'EMA(9)' : undefined),
+      ),
+    ).toEqual([
+      'Interval: 4H here, 1D on the account',
+      'Strategy “Breakout”: hidden here, shown on the account',
+      'Expression EMA(9): shown here, hidden on the account',
+    ]);
+    expect(conflictLinesOf(watchlist, 'ETH', none, none)).toEqual([]);
+  });
+
+  it('says nothing of a pair the watchlist does not hold', () => {
+    expect(conflictLinesOf(joined(conflicted('BTC')), 'SOL', none, none)).toEqual([]);
   });
 });

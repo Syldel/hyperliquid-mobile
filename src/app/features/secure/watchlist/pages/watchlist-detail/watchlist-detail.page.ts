@@ -108,6 +108,7 @@ import {
   INTERVAL_LABELS,
   ExpressionRef,
   StrategyRef,
+  WatchlistItem,
 } from '../../models/watchlist-item.model';
 import { StrategyPositionsPaneService } from '../../services/strategy-positions-pane.service';
 import { StrategySignalsOverlayService } from '../../services/strategy-signals-overlay.service';
@@ -136,6 +137,9 @@ import {
   freshReadWasIgnored,
 } from '../../utils/candle-age.util';
 import { overlayFailureReason } from '../../utils/overlay-failure.util';
+import type { ChartSide } from '../../utils/chart-merge.util';
+import { conflictLinesOf } from '../../utils/chart-sync-status.util';
+import { ChartConflictBannerComponent } from '../../components/chart-conflict-banner/chart-conflict-banner.component';
 import { WatchlistSyncService } from '../../services/watchlist-sync.service';
 import { WatchlistService } from '../../services/watchlist.service';
 import {
@@ -223,6 +227,7 @@ type AnalysisStrategyRequest = NonNullable<AnalysisRequest['strategies']>[number
     IonChip,
     IonBadge,
     RefreshableLayoutComponent,
+    ChartConflictBannerComponent,
   ],
   providers: [
     IndicatorOverlayService,
@@ -399,6 +404,27 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
    * temps de la visite, et rien n'est écrit.
    */
   readonly layoutNotSaved = signal<string | null>(null);
+
+  /**
+   * Ce que ce chart et le compte disent différemment, une phrase par conflit : tant qu'il y en a, le
+   * chart n'est pas envoyé, et le bandeau demande lequel garder (étape 5e). Un passage n'écrit pas un
+   * chart ouvert : la liste ne change ici que par un geste, qui peut aussi régler un conflit.
+   */
+  readonly conflicts = computed(() => {
+    const coin = this.coin();
+    const watchlist = this.watchlistService.watchlist();
+    if (coin === null || watchlist === null) return [];
+    return conflictLinesOf(
+      watchlist,
+      coin,
+      (id) => this.strategyLibrary.getById(id)?.name,
+      (id) => this.availableExpressions().find((row) => row.id === id)?.label,
+    );
+  });
+
+  /** Le choix d'un conflit en train de s'écrire, ou `null`. */
+  private readonly settling = signal<Promise<void> | null>(null);
+  readonly settlingConflict = computed(() => this.settling() !== null);
 
   /**
    * La paire, quand l'intervalle affiché n'est pas le sien : elle n'est alors **pas** envoyée. La
@@ -673,10 +699,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
           'shown, and changes made here are not saved. Update the app.',
       );
     } else if (existing) {
-      this.selectedInterval.set(existing.interval);
-      this.activeIndicators.set(existing.layout.activeIndicators);
-      this.strategyRefs.set(existing.layout.strategyRefs);
-      this.expressionRefs.set(existing.layout.expressionRefs);
+      this.takeStored(existing);
     }
 
     // Les références ci-dessus ne veulent rien dire tant que la bibliothèque
@@ -695,6 +718,18 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     this.appReady = true;
 
     this.hlMarket.resolveCoin(coin).subscribe((name) => this.coinTitle.set(name));
+  }
+
+  /**
+   * Prend la configuration rangée de ce chart, à l'ouverture et quand le choix d'un conflit l'a
+   * changée. Chaque geste réécrit ensuite ces listes entières (`persistLayout`) : en garder
+   * d'anciennes effacerait au premier geste ce qui vient d'être rangé.
+   */
+  private takeStored(stored: WatchlistItem): void {
+    this.selectedInterval.set(stored.interval);
+    this.activeIndicators.set(stored.layout.activeIndicators);
+    this.strategyRefs.set(stored.layout.strategyRefs);
+    this.expressionRefs.set(stored.layout.expressionRefs);
   }
 
   /**
@@ -1997,11 +2032,11 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
    * donc annoncé, une seule fois (voir `announceLayoutNotSaved`).
    */
   private persistLayout(): void {
-    this.save({
+    this.save(() => ({
       activeIndicators: this.activeIndicators(),
       strategyRefs: this.strategyRefs(),
       expressionRefs: this.expressionRefs(),
-    });
+    }));
   }
 
   /**
@@ -2010,20 +2045,30 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
    * chart. La période affichée, elle, ne s'enregistre pas (`docs/watchlist/account-sync.md`).
    */
   private persistInterval(): void {
-    this.save({ interval: this.selectedInterval() });
+    this.save(() => ({ interval: this.selectedInterval() }));
   }
 
   /**
    * Une paire hors de la watchlist n'enregistre rien, sans rien en dire : c'est l'usage. Un chart
    * dont la configuration ne s'enregistre pas (`layoutNotSaved`) le dit déjà sous la bande, une fois
    * pour toutes, au lieu d'un toast à chaque geste.
+   *
+   * Un geste fait pendant que le choix d'un conflit s'écrit attend que ce soit fait, et enregistre
+   * ce que le chart montre **alors** : ses listes d'avant remettraient les valeurs qu'on vient
+   * d'écarter. D'où une fonction, et non les valeurs.
    */
-  private save(changes: WatchlistItemChanges): void {
+  private save(changes: () => WatchlistItemChanges): void {
+    const settling = this.settling();
+    if (settling !== null) {
+      void settling.then(() => this.save(changes));
+      return;
+    }
+
     const coin = this.coin();
     if (!coin || !this.watchlistService.getByCoin(coin) || this.layoutNotSaved()) return;
 
     void this.watchlistService
-      .update(coin, changes)
+      .update(coin, changes())
       .then(() => {
         this.announcedSaveFailure = false;
       })
@@ -2041,15 +2086,49 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   private async announceLayoutNotSaved(): Promise<void> {
     if (this.announcedSaveFailure) return;
     this.announcedSaveFailure = true;
+    await this.showSaveToast(
+      'Chart layout not saved — it will be lost when you reopen this chart.',
+    );
+  }
 
+  private async showSaveToast(message: string): Promise<void> {
     await this.dismissSaveToast();
 
-    this.saveToast = await this.toastCtrl.create({
-      message: 'Chart layout not saved — it will be lost when you reopen this chart.',
-      color: 'danger',
-      duration: 6000,
-    });
+    this.saveToast = await this.toastCtrl.create({ message, color: 'danger', duration: 6000 });
     await this.saveToast.present();
+  }
+
+  // ── Conflit avec le compte ─────────────────────────────────────────────────
+
+  /** L'utilisateur dit quel côté garder, pour tous les conflits de ce chart. */
+  keepSide(side: ChartSide): void {
+    const coin = this.coin();
+    if (coin === null || this.settling() !== null) return;
+    this.settling.set(this.settleConflict(coin, side).finally(() => this.settling.set(null)));
+  }
+
+  /**
+   * Range le choix, puis montre ce qu'il a changé. Garder cet appareil ne change rien au chart : il
+   * montre déjà ses valeurs, et seul le bandeau s'en va. Garder le compte change la configuration
+   * rangée : le chart la reprend et se redessine. Ce qui reste à envoyer part à la sortie du chart.
+   */
+  private async settleConflict(coin: string, side: ChartSide): Promise<void> {
+    try {
+      await this.watchlistService.resolveConflict(coin, side);
+    } catch (error) {
+      console.error('[WatchlistDetail] conflict choice not saved', error);
+      const reason = error instanceof Error ? error.message : 'unknown error';
+      void this.showSaveToast(`Your choice was not saved (${reason}). It still has to be made.`);
+      return;
+    }
+
+    const stored = this.watchlistService.getByCoin(coin);
+    if (side !== 'account' || !stored) return;
+    // Une paire du bot ouverte garde son intervalle, comme à l'ouverture de la page.
+    const imposed = this.botPair() === null ? null : this.selectedInterval();
+    this.takeStored(stored);
+    if (imposed !== null) this.selectedInterval.set(imposed);
+    this.loadData();
   }
 
   /** Referme l'annonce en cours — voir `dismissFailureToast` pour le pourquoi. */

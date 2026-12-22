@@ -443,6 +443,51 @@ describe('WatchlistService — names, removal and legacy charts', () => {
     expect((await service.load())[0]).toMatchObject(expected);
   });
 
+  // Trancher un conflit est un geste : il s'écrit ici, sans réseau, et la synchronisation l'apprend.
+  describe('a conflict settled by the user', () => {
+    const inConflict = () =>
+      service.updateWallet(WALLET_A, (watchlist) => ({
+        ...watchlist,
+        entries: [
+          {
+            document: { ...chart('BTC'), interval: '4h' },
+            base: 2,
+            pending: 'write',
+            baseDocument: { ...chart('BTC'), interval: '1d' },
+            conflict: { fields: [{ element: 'interval' }] },
+          },
+        ],
+      }));
+
+    it.each([
+      ['device', '4h', 'write'],
+      ['account', '1d', 'none'],
+    ] as const)(
+      'keeps the side chosen (%s), stores it and announces it',
+      async (side, interval, pending) => {
+        const announced: string[] = [];
+        service.localChanges$.subscribe(({ coin }) => announced.push(coin));
+        await inConflict();
+
+        await service.resolveConflict('BTC', side);
+
+        const [entry] = (await service.readWallet(WALLET_A)).entries;
+        expect(entry).toMatchObject({ document: { interval }, pending, conflict: null });
+        expect(service.getByCoin('BTC')?.interval).toBe(interval);
+        expect(announced).toEqual(['BTC']);
+      },
+    );
+
+    it('fails without changing anything when the storage refuses it', async () => {
+      await inConflict();
+      storage.failOnSet = true;
+
+      await expect(service.resolveConflict('BTC', 'account')).rejects.toThrow('storage full');
+
+      expect(service.getByCoin('BTC')?.interval).toBe('4h');
+    });
+  });
+
   describe('as the store of the sync', () => {
     // La synchronisation décide de ce qui part d'après ces annonces : un geste sans effet n'en fait pas.
     it('announces each gesture that changed a chart, and none that changed nothing', async () => {
