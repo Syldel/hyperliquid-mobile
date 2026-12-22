@@ -692,6 +692,18 @@ constat à l'écran sur une séquence, sans délai mesuré : voir
 l'historique est plafonné (2000 ordres selon la doc, **pas relu en brut**), un vieil ordre
 encore ouvert pourrait être compté dans le badge sans être dessiné.
 
+# Quitter un chart : les surcouches d'abord, le chart ensuite
+
+`chart.remove()` annule le dessin prévu, mais n'empêche pas d'en planifier un autre. Sur un chart **avec axes**, tout
+appel ultérieur (`detach`, `setData`, `setMarkers`, `fitContent`, `applyOptions`) dessine sur un canvas libéré, et
+lightweight-charts 5.2.0 lève « Object is disposed » à l'image suivante, sans rien de l'app dans la pile. Mesuré dans le
+navigateur le 2026-12-22, appel par appel ; un chart **sans axes** (cartes de la watchlist, `mini-chart`) n'y est pas sujet.
+
+`ngOnDestroy` appelait `strategySignals.reset()`, qui détache les marqueurs, après `remove()`. L'erreur ne sortait que si
+aucun dessin n'était en attente à cet instant : un retour simple passait, un chart caché dans la pile puis retiré par le
+menu échouait. L'ordre est donc : surcouches, puis `remove()`. Et la page quittée change de `loadToken` : une réponse en
+route ne repeint plus rien, et un échec du bot ne redemande plus de bougies à Hyperliquid.
+
 # Le canvas séparé
 
 Les ordres et les exécutions de l'utilisateur ne sont pas des séries : ils sont dessinés

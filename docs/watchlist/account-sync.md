@@ -1113,10 +1113,9 @@ synchronisation du volet remises à zéro dans son stockage, contre le vrai comp
 
 - ~~une paire spot n'a aucune bougie~~ : corrigé le même jour (`2dae7ff`). L'app demandait `candleSnapshot` sous
   le nom affiché, et l'API répond `500` à `HYPE/USDC`, les bougies à `@107` ; la carte n'en disait rien ;
-- **« Object is disposed » dans la console de Chrome**, non corrigé, à chacune des cinq dernières sorties de chart : quelque
-  chose fait redessiner `lightweight-charts` après `chart.remove()`. Suspect, non prouvé : `strategySignals.reset()`,
-  appelé après `remove()` dans `ngOnDestroy` alors que son commentaire demande l'inverse. Pas reproduit dans le
-  volet.
+- ~~« Object is disposed » dans la console à la sortie d'un chart~~ : corrigé le même jour. `ngOnDestroy` détruisait le
+  chart avant ses surcouches : voir
+  [chart-overlays.md](chart-overlays.md#quitter-un-chart--les-surcouches-dabord-le-chart-ensuite).
 
 ## ⚠️ Ouvert
 

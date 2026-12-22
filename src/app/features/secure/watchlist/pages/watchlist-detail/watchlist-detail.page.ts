@@ -820,14 +820,17 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       el.removeEventListener('touchend', this.onTouchEnd);
     }
     this.resizeObserver?.disconnect();
-    this.chart?.remove();
+    // Une réponse encore en route est celle d'un chart qu'on a quitté : elle ne le repeint pas, et un échec
+    // du bot ne redemande pas de bougies à Hyperliquid.
+    this.loadToken++;
+    // Les surcouches d'abord, le chart ensuite : détruit, tout appel qui l'atteint redessine un canvas
+    // libéré, et lightweight-charts lève « Object is disposed ». `strategySignals.reset()` en est un.
     this.clearOverlay();
     this.indicatorOverlay.reset();
     this.strategySignals.reset();
-    // Après `chart.remove()` : `reset` oublie les séries sans chercher à les
-    // retirer d'un chart qui n'existe plus.
     this.strategyPositions.reset();
     this.expressionsPane.reset();
+    this.chart?.remove();
     void this.dismissFailureToast();
     void this.dismissSaveToast();
     this.indicatorSeriesCache.clear();
