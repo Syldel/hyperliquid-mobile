@@ -2,9 +2,11 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { AuthService } from '@auth/auth.service';
+import { ModalController } from '@ionic/angular/standalone';
 import { AppLifecycleService } from '@services/app-lifecycle.service';
 import { HyperliquidInfoService } from '@services/hyperliquid-info.service';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
+import type { HLFrontendOpenOrder } from '@syldel/hl-shared-types';
 import { firstValueFrom, Observable, of } from 'rxjs';
 import { OpenOrdersPage } from './open-orders.page';
 
@@ -100,5 +102,64 @@ describe('OpenOrdersPage — reading the open orders', () => {
     page.ionViewWillEnter();
 
     expect(reloadsSinceLastCheck()).toBe(1);
+  });
+});
+
+/**
+ * Sous quel nom la page filtre quand on l'ouvre sur une paire (`?coin=`), depuis son chart ou le détail d'un ordre.
+ *
+ * Les deux passent le nom de l'exchange, et la liste compare par égalité exacte. La page le remettait en
+ * majuscules : ouverte sur `kPEPE`, elle cherchait `KPEPE` et disait « No open order found » avec un ordre
+ * ouvert. Sept perps portent une minuscule (lu dans `allPerpMetas` le 2026-12-22).
+ */
+describe('OpenOrdersPage — opened on one market', () => {
+  const COINS = ['BTC', 'kPEPE', 'xyz:BRENTOIL', '@107', 'PURR/USDC'];
+  const orders = COINS.map(
+    (coin, oid) => ({ coin, oid, side: 'B' }) as unknown as HLFrontendOpenOrder,
+  );
+
+  let page: OpenOrdersPage;
+  /** Le marché que reçoit le formulaire d'un nouvel ordre. */
+  let formCoins: unknown[];
+
+  const openOn = (coin: string) => {
+    formCoins = [];
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: HyperliquidInfoService, useValue: {} },
+        { provide: HyperliquidMarketService, useValue: { resolveCoins: () => of(new Map()) } },
+        { provide: AppLifecycleService, useValue: { foregroundCount: signal(0) } },
+        { provide: ActivatedRoute, useValue: { queryParamMap: of(convertToParamMap({ coin })) } },
+        { provide: AuthService, useValue: {} },
+        { provide: Router, useValue: {} },
+        {
+          provide: ModalController,
+          useValue: {
+            create: async (options: { componentProps: { defaultCoin: unknown } }) => {
+              formCoins.push(options.componentProps.defaultCoin);
+              return { present: async () => {}, onWillDismiss: async () => ({ role: 'cancel' }) };
+            },
+          },
+        },
+      ],
+    });
+    page = TestBed.runInInjectionContext(() => new OpenOrdersPage());
+    page.ngOnInit();
+    page.onDataLoaded(orders);
+  };
+
+  it.each(COINS)('shows the orders of %s, and only those', (coin) => {
+    openOn(coin);
+
+    expect(page.filteredOrders().map((order) => order.coin)).toEqual([coin]);
+  });
+
+  // La grille d'un marché se lit par égalité exacte : sous `KPEPE`, le formulaire le refusait.
+  it('hands that market to the form of a new order as the exchange writes it', async () => {
+    openOn('kPEPE');
+
+    await page.openAddModal();
+
+    expect(formCoins).toEqual(['kPEPE']);
   });
 });

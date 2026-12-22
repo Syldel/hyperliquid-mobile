@@ -89,7 +89,7 @@ describe('readPerpMarketMeta — the market itself, never a neighbour', () => {
     },
   );
 
-  // `normalizeCoin` met en majuscules : `kPEPE` devient `KPEPE`. L'égalité est exacte, la casse comprise :
+  // La liste des ordres mettait les noms en majuscules (retiré le 2026-12-22). L'égalité est exacte, la casse comprise :
   // un nom qui n'est pas celui de l'exchange n'est pas un marché, et se dit.
   it('refuses a name that differs only by its case: it is not the exchange name', () => {
     expect(() => readPerpMarketMeta(meta, 'KPEPE')).toThrow(/no perp market named "KPEPE"/);

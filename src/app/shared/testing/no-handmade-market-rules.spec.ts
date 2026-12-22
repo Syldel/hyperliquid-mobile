@@ -23,13 +23,9 @@ const APP = join(__dirname, '..', '..');
 
 /**
  * Les dérogations, **à la ligne** : `fichier relatif :: ligne telle qu'écrite` → pourquoi. Une ligne exemptée ne
- * rend pas son fichier libre : toute autre occurrence reste refusée.
+ * rend pas son fichier libre : toute autre occurrence reste refusée. Aucune depuis le 2026-12-22.
  */
-const ALLOWED: Record<string, string> = {
-  "features/secure/open-orders/open-orders.page.ts :: const parts = coin.split(':');":
-    '`normalizeCoin` de la liste des ordres : normalisation de saisie, pas une règle spot/dex. Elle met en ' +
-    'majuscules la partie après `dex:` (`kPEPE` devient `KPEPE`). À reprendre à part (docs/roadmap.md).',
-};
+const ALLOWED: Record<string, string> = {};
 
 /**
  * `.includes('/')`, `.includes('-')`, `.includes(':')`, `.indexOf(':')`, `.split(':')`, `.split('-')`,

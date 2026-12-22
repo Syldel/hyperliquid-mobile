@@ -1391,11 +1391,11 @@ la grille illisible. Corrigé (le levier et l'état « connue » sont retirés s
 tombe sans le correctif, puis revu dans le navigateur.
 
 ⚠️ **Ce qui n'est pas établi.** Un ordre n'a pas été envoyé : ce qui partirait vient de `buildOrderDetails()`
-lu sur le composant, pas d'une réponse du gateway. ⚠️ `normalizeCoin` met en
-majuscules le nom que la liste des ordres passe au formulaire (`kPEPE` devient `KPEPE`) : l'égalité étant
-exacte, ces sept marchés en minuscules (`kPEPE`, `kBONK`, `kFLOKI`, `kSHIB`, `kLUNC`, `kNEIRO`, `kDOGS`)
-seraient maintenant **refusés bruyamment** par ce chemin, au lieu d'être rattachés en silence à un voisin.
-Aucune normalisation n'a été ajoutée ; reste à vérifier si ce chemin peut réellement les fournir.
+lu sur le composant, pas d'une réponse du gateway. La liste des ordres mettait
+en majuscules le nom reçu de `?coin=` (`kPEPE` devenait `KPEPE`) : ouverte depuis le chart de l'un des sept marchés
+qui portent une minuscule (`kPEPE`, `kBONK`, `kFLOKI`, `kSHIB`, `kLUNC`, `kNEIRO`, `kDOGS`), elle était vide malgré
+un ordre ouvert, et son formulaire recevait un nom qu'il refuse. Reproduit par un test, puis corrigé le 2026-12-22 :
+le nom est pris tel quel.
 
 Le voisin de même nature — « spot » décidé par cinq règles différentes — est traité dans la section suivante.
 
@@ -1439,9 +1439,9 @@ onze cas concordent — `@107` et `HYPE/USDC` → 10107, `PURR/USDC` → 10000, 
 `ETHFI` → 121, `xyz:XYZ100` → 110000 — et `:BTC`, le nom vide et `@99999` échouent avec leur raison.
 
 ⚠️ **Ce qui n'est pas établi.** L'**annulation** d'un ordre spot `@N` n'a pas été exécutée : ce qui est vu est
-l'identifiant d'actif qu'elle enverrait, pas la réponse du gateway. ⚠️ Le `normalizeCoin` de la liste des ordres
-(majuscules après `:`) reste, dérogé dans le garde-fou : il écrase la casse de `kPEPE`, à reprendre à part en résolvant
-le nom contre la méta. Celui du cache a été retiré le 2026-12-22, au profit du nom de protocole. ⚠️ Les **outcomes** (`#<encodage>`, `+<encodage>`) étaient lus comme des
+l'identifiant d'actif qu'elle enverrait, pas la réponse du gateway. Les deux `normalizeCoin`
+ont été retirés le 2026-12-22, avec leurs dérogations : le cache compare au nom de protocole, la liste des ordres prend
+le nom tel quel. ⚠️ Les **outcomes** (`#<encodage>`, `+<encodage>`) étaient lus comme des
 perps tant que `hl-shared-types` ne les distinguait pas : repris dans la section suivante (types partagés 0.0.28).
 ⚠️ Des résolutions de noms simultanées (`resolveCoins` sur une liste) lancent
 autant de requêtes `spotMeta` identiques que de noms avant la première réponse : le service ne regroupe pas les

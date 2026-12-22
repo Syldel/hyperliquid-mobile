@@ -159,9 +159,10 @@ export class OpenOrdersPage extends MenuBasePage implements OnInit {
 
   ngOnInit(): void {
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
-      const raw = params.get('coin');
-      if (raw) {
-        const coin = this.normalizeCoin(raw);
+      // Le nom de l'exchange, casse comprise : le chart et le détail d'un ordre le passent tel quel, et la
+      // liste compare par égalité exacte. En majuscules, `kPEPE` ouvrait une liste vide (2026-12-22).
+      const coin = params.get('coin');
+      if (coin) {
         this.coinFilter.set(coin);
         // Le dex où se lisent les ordres de ce marché : le sien pour un perp, le dex principal pour un spot
         // (« Spot open orders are only included with the first perp dex »). Un nom que la règle ne classe
@@ -177,14 +178,6 @@ export class OpenOrdersPage extends MenuBasePage implements OnInit {
         this.forcedDex.set(null);
       }
     });
-  }
-
-  private normalizeCoin(coin: string): string {
-    const parts = coin.split(':');
-    if (parts.length === 2) {
-      return `${parts[0]}:${parts[1].toUpperCase()}`;
-    }
-    return coin.toUpperCase();
   }
 
   /**
