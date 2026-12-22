@@ -220,6 +220,11 @@ $dark-text: #feffff;
   // pesait sur le blanc de la carte. Mesures : docs/theming.md.
   --app-card-remove-background: var(--ion-background-color-step-150);
 
+  // Le contour jaune du bandeau de conflit d'un chart. Un contour doit tenir 3:1, pas 4,5:1 : entre la
+  // base (1,59:1, il disparaît sur le blanc) et le `shade`, fait pour du texte, qui à 1 px se lit brun
+  // et non jaune (retour de l'utilisateur, 2026-12-22). Mesures : docs/theming.md.
+  --app-warning-border: #b88a00;
+
   @include stepped-colors($light-background, $light-text);
 }
 
@@ -375,6 +380,7 @@ $dark-text: #feffff;
   --bubble-color: #2f4d40;
   --app-coverage-partial: #ff9f43;
   --app-card-remove-background: var(--ion-background-color-step-250);
+  --app-warning-border: var(--ion-color-warning-shade);
 }
 
 /// Applique un bloc **aux deux chemins** qui mènent au thème sombre.

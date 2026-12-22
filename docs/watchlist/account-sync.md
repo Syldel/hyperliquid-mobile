@@ -1066,7 +1066,8 @@ L'ancienne forme est **refusée** à la lecture (« unreadable sync state ») et
   | texte et cadre des boutons | 15,84 |   6,80 |
 
   Les deux boutons tiennent côte à côte (147 × 40 px chacun) ; avec l'interlettrage de Material, ils
-  passaient l'un sous l'autre. Le cadre prend le `shade` du jaune : la base tombait à 1,59:1 en clair.
+  passaient l'un sous l'autre. Le cadre a son jaune par thème (`--app-warning-border`, 3,14:1 en clair, 8,68:1 en sombre) : voir
+  `docs/theming.md`, « Un contour jaune n'a pas besoin du contraste d'un texte ».
 
 ⚠️ **Non vérifié** : un conflit né de deux appareils réels (5f) ; le bandeau et le redessin sur le téléphone.
 

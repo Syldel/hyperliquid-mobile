@@ -1,8 +1,8 @@
 .conflict {
   margin: 12px 16px 4px;
   padding: 12px;
-  // Le `shade` et non la base : le jaune de base ne se détache pas du blanc (1,59:1, mesuré).
-  border: 1px solid var(--ion-color-warning-shade);
+  // Un jaune par thème (`--app-warning-border`) : celui d'Ionic ne se détache pas du blanc.
+  border: 1px solid var(--app-warning-border);
   border-radius: 8px;
   font-size: 0.85rem;
   line-height: 1.4;

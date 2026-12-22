@@ -406,6 +406,23 @@ tombe sur le fond de page, **4,68:1** s'il tombe sur une carte en `step-50`. Les
 deux passent, mais le second de justesse — c'est la mesure qui trancherait, et
 elle n'a pas été faite.
 
+### Un contour jaune n'a pas besoin du contraste d'un texte
+
+Le bandeau de conflit d'un chart (`chart-conflict-banner`) a d'abord pris la base, qui disparaît sur le
+blanc, puis le `shade`. Celui-ci est fait pour du texte : à 1 px, il se lit **brun** et non jaune (retour
+de l'utilisateur, 2026-12-22). Un contour doit tenir 3:1 (WCAG 1.4.11), pas 4,5:1 ; il a donc sa variable,
+`--app-warning-border`. Comparé à l'écran, sur le bandeau, contre le fond de page clair :
+
+| contour en clair           | contraste | se lit           |
+| -------------------------- | --------: | ---------------- |
+| `#ffc409`, la base         |      1,59 | jaune, trop pâle |
+| **`#b88a00`, retenu**      |  **3,14** | **jaune doré**   |
+| `#9a6700`, celui de Primer |      4,86 | brun             |
+| `#856500`, le `shade`      |      5,43 | brun olive       |
+
+`#b88a00` garde la teinte de la base (45°). La marge est mince : il ne vaut que sur le fond de page, un
+fond teinté le ferait passer sous 3:1. En sombre, la variable reste le `shade` (`#e0b52b`, 8,68:1).
+
 ### Un orange à part, pour un symbole et non pour du texte
 
 Le rond SL d'une position (`coverage-pie`, 2026-11-17) passe du rouge au vert par
