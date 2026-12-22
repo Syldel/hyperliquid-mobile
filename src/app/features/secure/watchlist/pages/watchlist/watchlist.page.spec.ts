@@ -3,7 +3,8 @@ import { Router } from '@angular/router';
 import { ModalController, ToastController } from '@ionic/angular/standalone';
 import { AuthService } from '@auth/auth.service';
 import { AppLifecycleService } from '@services/app-lifecycle.service';
-import { signal } from '@angular/core';
+import { Component, input, signal } from '@angular/core';
+import { HyperliquidCandleService } from '@services/hyperliquid-candle.service';
 import type { SyncPhase } from '@sync/sync-pass.util';
 import { SyncLogModalComponent } from '@shared/components/sync-log-modal/sync-log-modal.component';
 import { ChartJoinModalComponent } from '../../components/chart-join-modal/chart-join-modal.component';
@@ -15,6 +16,8 @@ import type { ChartJoinPlan } from '../../utils/chart-sync.util';
 import { emptyWalletWatchlist, type WalletWatchlist } from '../../utils/watchlist-store.util';
 import { WatchlistSyncService } from '../../services/watchlist-sync.service';
 import { WatchlistService } from '../../services/watchlist.service';
+import { WatchlistCardComponent } from '../../components/watchlist-card/watchlist-card.component';
+import { FORCED_REFRESH_COOLDOWN_MS } from '../../utils/forced-refresh.util';
 import { WatchlistPage } from './watchlist.page';
 
 /**
@@ -55,6 +58,7 @@ describe('WatchlistPage when the watchlist refuses to write', () => {
           },
         },
         { provide: AppLifecycleService, useValue: { foregroundCount: signal(0) } },
+        { provide: HyperliquidCandleService, useValue: { invalidate: () => {} } },
         { provide: Router, useValue: { navigate: () => Promise.resolve(true) } },
         {
           provide: WatchlistSyncService,
@@ -152,6 +156,7 @@ describe('WatchlistPage and the sync with the account', () => {
         },
         { provide: AuthService, useValue: { isLoggedIn: signal(true) } },
         { provide: AppLifecycleService, useValue: { foregroundCount: signal(0) } },
+        { provide: HyperliquidCandleService, useValue: { invalidate: () => {} } },
         { provide: Router, useValue: { navigate: () => Promise.resolve(true) } },
       ],
     });
@@ -241,6 +246,7 @@ describe('WatchlistPage and what it says of the sync', () => {
         },
         { provide: AuthService, useValue: { isLoggedIn: loggedIn } },
         { provide: AppLifecycleService, useValue: { foregroundCount: signal(0) } },
+        { provide: HyperliquidCandleService, useValue: { invalidate: () => {} } },
         {
           provide: Router,
           useValue: {
@@ -325,5 +331,151 @@ describe('WatchlistPage and what it says of the sync', () => {
     expect(created[0].componentProps?.['collection']()).toBe('watchlist');
     expect(created[0].componentProps?.['summary']()).toBe(page.syncView()?.summary);
     expect(calls).toEqual(['journal read']);
+  });
+});
+
+/** La carte réduite à ce que la page lui passe : la vraie dessine sur un canvas, que jsdom n'a pas. */
+@Component({ selector: 'app-watchlist-card', standalone: true, template: '{{ refreshes() }}' })
+class CardStub {
+  readonly item = input<unknown>();
+  readonly mark = input<unknown>();
+  readonly refreshes = input<number>();
+}
+
+/**
+ * Tirer la liste relit les cours. Jusqu'au 2026-12-22, le geste ne relisait que le compte : les cartes gardaient
+ * leurs prix, et rien ne le disait.
+ */
+describe('WatchlistPage and the prices on a pull to refresh', () => {
+  const NOW = 1_800_000_000_000;
+  const chart = (coin: string, interval: WatchlistItem['interval']): WatchlistItem => ({
+    coin,
+    interval,
+    addedAt: 1,
+    updatedAt: 1,
+    schemaVersion: WATCHLIST_ITEM_SCHEMA_VERSION,
+    layout: { activeIndicators: [], strategyRefs: [], expressionRefs: [] },
+  });
+  const items = signal<WatchlistItem[]>([]);
+  let dropped: string[];
+  let toasts: { messages: string[] };
+  let accountRead: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+    items.set([chart('BTC', '4h'), chart('xyz:BRENTOIL', '5m')]);
+    dropped = [];
+    accountRead = vi.fn(async () => undefined);
+    TestBed.configureTestingModule({
+      providers: [
+        {
+          provide: WatchlistService,
+          useValue: { items, watchlist: signal(null), load: async () => items() },
+        },
+        {
+          provide: WatchlistSyncService,
+          useValue: {
+            refresh: accountRead,
+            phase: signal({ kind: 'idle' }),
+            problems: signal(new Map()),
+            missing: signal([]),
+          },
+        },
+        {
+          provide: HyperliquidCandleService,
+          useValue: {
+            invalidate: (coin: string, interval: string) => dropped.push(`${coin} ${interval}`),
+          },
+        },
+        { provide: AuthService, useValue: { isLoggedIn: signal(true) } },
+        { provide: AppLifecycleService, useValue: { foregroundCount: signal(0) } },
+        { provide: Router, useValue: { navigate: () => Promise.resolve(true) } },
+      ],
+    });
+    TestBed.overrideComponent(WatchlistPage, {
+      remove: { imports: [WatchlistCardComponent] },
+      add: { imports: [CardStub] },
+    });
+    toasts = TestBed.inject(ToastController) as unknown as typeof toasts;
+    toasts.messages.length = 0;
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  const create = async () => {
+    const fixture = TestBed.createComponent(WatchlistPage);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return {
+      pull: async () => {
+        await fixture.componentInstance.refreshFn()();
+        fixture.detectChanges();
+      },
+      /** Ce que chaque carte a reçu : elle relit quand ce nombre change. */
+      cards: () =>
+        [...(fixture.nativeElement as HTMLElement).querySelectorAll('app-watchlist-card')].map(
+          (card) => card.textContent,
+        ),
+    };
+  };
+
+  // Un cache servi ne rafraîchirait rien : sur une carte 4h, il vit une heure.
+  it('drops the cached candles of every card, then tells each of them to read again', async () => {
+    const { pull, cards } = await create();
+    expect(cards()).toEqual(['0', '0']);
+
+    await pull();
+
+    expect(dropped).toEqual(['BTC 4h', 'xyz:BRENTOIL 5m']);
+    expect(cards()).toEqual(['1', '1']);
+    expect(toasts.messages).toEqual([]);
+  });
+
+  it('reads the prices without waiting for the account', async () => {
+    let answer = (): void => undefined;
+    accountRead.mockReturnValue(new Promise<void>((resolve) => (answer = resolve)));
+    const { pull } = await create();
+
+    const pulling = pull();
+    expect(dropped).toHaveLength(2);
+
+    answer();
+    await pulling;
+  });
+
+  it('holds back a second pull made too soon, says so, and still reads the account', async () => {
+    const { pull, cards } = await create();
+    await pull();
+
+    vi.setSystemTime(NOW + 4_000);
+    await pull();
+
+    expect(dropped).toHaveLength(2);
+    expect(cards()).toEqual(['1', '1']);
+    expect(toasts.messages).toEqual(['Prices were just requested. Pull again in 6 s.']);
+    expect(accountRead).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads again once the cooldown has passed', async () => {
+    const { pull, cards } = await create();
+    await pull();
+
+    vi.setSystemTime(NOW + FORCED_REFRESH_COOLDOWN_MS);
+    await pull();
+
+    expect(cards()).toEqual(['2', '2']);
+    expect(toasts.messages).toEqual([]);
+  });
+
+  it('waits longer for a long list', async () => {
+    items.set(Array.from({ length: 10 }, (_, i) => chart(`C${i}`, '1h')));
+    const { pull, cards } = await create();
+    await pull();
+
+    vi.setSystemTime(NOW + FORCED_REFRESH_COOLDOWN_MS);
+    await pull();
+
+    expect(cards()[0]).toBe('1');
+    expect(toasts.messages).toEqual(['Prices were just requested. Pull again in 12 s.']);
   });
 });

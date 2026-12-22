@@ -20,6 +20,7 @@ import {
 } from '@ionic/angular/standalone';
 import { AuthService } from '@auth/auth.service';
 import { AppLifecycleService } from '@services/app-lifecycle.service';
+import { HyperliquidCandleService } from '@services/hyperliquid-candle.service';
 import { LoginModalPage } from '@shared/components/login-modal/login-modal.page';
 import { RefreshableLayoutComponent } from '@shared/components/refreshable-layout/refreshable-layout.component';
 import { SyncLogModalComponent } from '@shared/components/sync-log-modal/sync-log-modal.component';
@@ -45,6 +46,7 @@ import {
   type ChartSyncAction,
   type ChartSyncIcon,
 } from '../../utils/chart-sync-status.util';
+import { mayForceRefresh, watchlistRefreshCooldownMs } from '../../utils/forced-refresh.util';
 import type { WatchlistItemChanges } from '../../utils/watchlist-store.util';
 
 /** L'icône de l'en-tête pour chaque état. Sa couleur reste celle de la barre : la forme suffit. */
@@ -80,6 +82,7 @@ export class WatchlistPage {
   private readonly alertCtrl = inject(AlertController);
   private readonly toastCtrl = inject(ToastController);
   private readonly lifecycle = inject(AppLifecycleService);
+  private readonly candles = inject(HyperliquidCandleService);
   private readonly router = inject(Router);
 
   /**
@@ -118,10 +121,22 @@ export class WatchlistPage {
     return watchlist === null ? new Map() : chartMarksOf(watchlist, this.watchlistSync.problems());
   });
 
-  /** Le tirer-pour-rafraîchir relit aussi le compte, les stratégies d'abord. */
-  readonly refreshFn = signal(() =>
-    this.watchlistSync.refresh().then(() => this.watchlistService.load()),
-  );
+  /** Combien de fois la liste a été tirée pour relire les cours : les cartes le suivent. */
+  readonly priceRefreshes = signal(0);
+
+  /** Date de la dernière relecture forcée des cours — voir `watchlistRefreshCooldownMs`. */
+  private lastPriceRefreshAt: number | null = null;
+
+  /**
+   * Le tirer-pour-rafraîchir relit les cours et le compte, les stratégies d'abord. Les cours n'attendent pas le
+   * compte : ils viennent d'ailleurs, et un compte lent à répondre ne doit pas les retenir.
+   *
+   * Jusqu'au 2026-12-22, il ne relisait que le compte : les cartes gardaient leurs prix, sans le dire.
+   */
+  readonly refreshFn = signal(() => {
+    this.refreshPrices();
+    return this.watchlistSync.refresh().then(() => this.watchlistService.load());
+  });
 
   constructor() {
     addIcons({
@@ -293,6 +308,31 @@ export class WatchlistPage {
     if (role === 'destructive') await this.watchlistSync.resolveMissing('remove');
   }
 
+  /**
+   * Relit les bougies de toutes les cartes chez Hyperliquid : leur cache vit jusqu'à un quart d'intervalle, et
+   * le servir ne rafraîchirait rien. Pas trop souvent, une lecture par carte ; un geste retenu se dit.
+   */
+  private refreshPrices(): void {
+    const items = this.items();
+    const now = Date.now();
+    const cooldownMs = watchlistRefreshCooldownMs(items.length);
+
+    // Pas d'exception après un échec, contrairement au chart : sur un 429, dix cartes tirées sans délai
+    // prolongeraient la limite.
+    if (!mayForceRefresh(now, this.lastPriceRefreshAt, false, cooldownMs)) {
+      const waitMs = (this.lastPriceRefreshAt ?? now) + cooldownMs - now;
+      void this.showToast(
+        `Prices were just requested. Pull again in ${Math.ceil(waitMs / 1000)} s.`,
+        'warning',
+      );
+      return;
+    }
+
+    this.lastPriceRefreshAt = now;
+    for (const { coin, interval } of items) this.candles.invalidate(coin, interval);
+    this.priceRefreshes.update((count) => count + 1);
+  }
+
   private buildFetchFn() {
     return async () => {
       await this.watchlistService.load();
@@ -300,7 +340,10 @@ export class WatchlistPage {
     };
   }
 
-  private async showToast(message: string, color: 'success' | 'danger' = 'success'): Promise<void> {
+  private async showToast(
+    message: string,
+    color: 'success' | 'warning' | 'danger' = 'success',
+  ): Promise<void> {
     const toast = await this.toastCtrl.create({
       message,
       duration: color === 'danger' ? 4000 : 2000,

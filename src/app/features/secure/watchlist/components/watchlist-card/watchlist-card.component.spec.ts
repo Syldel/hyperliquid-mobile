@@ -225,6 +225,15 @@ describe('WatchlistCardComponent reading its candles', () => {
     expect(getRecentCandles).toHaveBeenCalledTimes(2);
   });
 
+  it('reads once more each time the list is pulled', () => {
+    const { fixture } = create();
+
+    fixture.componentRef.setInput('refreshes', 1);
+    fixture.detectChanges();
+
+    expect(getRecentCandles).toHaveBeenCalledTimes(2);
+  });
+
   it('reads the candles of its new interval, wherever the change came from', () => {
     const { show } = create();
 

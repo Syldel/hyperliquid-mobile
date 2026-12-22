@@ -591,6 +591,13 @@ ce sont ceux-là qui passent les caches. Établi le 2026-11-15.
 | **écriture au compte** depuis l'app            | non relues            | **relus tout de suite**                                   |
 | **bouton rafraîchir, tirer-pour-rafraîchir**   | **relues sans cache** | **relus tout de suite**                                   |
 
+**Les cartes de la watchlist** suivent la même règle, sur leurs bougies seules : lues à la création, au retour au
+premier plan et quand leur intervalle change, depuis le cache ; relues sans cache quand on **tire la liste**. Une
+lecture par carte (22 de poids au plus) : le délai entre deux relectures forcées s'allonge donc avec la liste, 10 s
+jusqu'à quatre cartes, 22 s pour dix, pour ne jamais prendre plus de la moitié de la limite de l'IP
+(`watchlistRefreshCooldownMs`). Un geste fait trop tôt le dit : « Prices were just requested. Pull again in 6 s. »
+Jusqu'au 2026-12-22, tirer la liste ne relisait que le compte, et les prix restaient, sans un mot.
+
 **Les caches.** Deux caches de bougies, à la même règle — un quart d'intervalle, 15 s au
 moins (15 min en 1H, 6 h en 1D) : celui du mobile (`HyperliquidCandleService`, chart sans
 surcouche) et celui du bot (`HyperliquidApiService.getCandleSnapshot`, derrière

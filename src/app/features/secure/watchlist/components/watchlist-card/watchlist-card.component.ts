@@ -64,6 +64,8 @@ export class WatchlistCardComponent implements OnDestroy {
    * ligne d'état et dans le journal.
    */
   readonly mark = input<ChartMark | null>(null);
+  /** Combien de fois la liste a été tirée pour relire les cours : la carte relit à chaque changement. */
+  readonly refreshes = input(0);
   readonly markLabel = computed(() => {
     switch (this.mark()) {
       case 'conflict':
@@ -121,8 +123,9 @@ export class WatchlistCardComponent implements OnDestroy {
     });
 
     /**
-     * Le **seul** endroit qui lit les bougies : à la création, au retour au premier plan, et quand la paire ou
-     * l'intervalle change, d'où que vienne le changement (la carte, le chart, un autre appareil).
+     * Le **seul** endroit qui lit les bougies : à la création, au retour au premier plan, quand on tire la
+     * liste, et quand la paire ou l'intervalle change, d'où que vienne le changement (la carte, le chart, un
+     * autre appareil).
      *
      * Jusqu'au 2026-12-22, `ngAfterViewInit` lisait aussi : deux requêtes par carte à 2 ms d'écart, donc le
      * double de poids chez Hyperliquid. Et un intervalle changé hors de la carte changeait son étiquette sans
@@ -134,6 +137,7 @@ export class WatchlistCardComponent implements OnDestroy {
     effect((onCleanup) => {
       const el = this.chartEl().nativeElement;
       this.lifecycle.foregroundCount();
+      this.refreshes();
       const coin = this.coin();
       const interval = this.interval();
 
