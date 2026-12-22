@@ -875,7 +875,8 @@ non trouvée : à reconnaître si ça se reproduit.
 ⚠️ **Non fait** :
 
 - ~~rien n'appelle encore le moteur des charts~~ : fait à l'étape 5d ;
-- le `304` et la requête préliminaire retenue, contre le vrai compte puis sur le téléphone : 5f ;
+- ~~la requête préliminaire retenue, contre le vrai compte~~ : mesurée à l'étape 5f dans le navigateur ; le
+  `304` contre le vrai compte, et les deux sur le téléphone, restent à voir ;
 - la ligne d'état des charts dira la phase `sent` (5e).
 
 ## L'étape 5d telle qu'elle est faite (2026-12-21)
@@ -930,8 +931,7 @@ Les charts touchent le réseau.
 
 ⚠️ **Non fait, ou non vérifié** :
 
-- **aucun passage contre le vrai compte** : le volet n'a pas de session, et l'épreuve à deux appareils
-  est l'étape 5f ;
+- ~~aucun passage contre le vrai compte~~ : fait à l'étape 5f ;
 - **rien ne s'affiche encore** (5e). Une jonction qui demande un choix attend sans le dire ; un chart
   refusé par le compte, de même. Une jonction ne pose de question que si une même paire diffère des
   deux côtés : la base `workspace` démarre vide, donc la première n'en pose pas ;
@@ -1003,8 +1003,8 @@ l'utilisateur : voir [Ce qui se voit](#ce-qui-se-voit).
 ⚠️ **Non fait, ou non vérifié** :
 
 - la modale de jonction et la marque « refusé » n'ont été vues qu'avec un état posé à la main dans la
-  mémoire du moteur : le compte de développement ne pouvait pas les produire sans y écrire. Une vraie
-  jonction qui demande un choix viendra à l'épreuve à deux appareils (5f) ;
+  mémoire du moteur : le compte de développement ne pouvait pas les produire sans y écrire. La jonction
+  qui demande un choix a été vue contre le vrai compte à l'étape 5f ; la marque « refusé », non ;
 - la marque « pas encore envoyé » d'une carte de la colonne de droite se trouve à 36 px de la croix de
   sa voisine de gauche. Lisible à l'écran, et sans appui (elle laisse passer les touches) ; à revoir sur
   le téléphone ;
@@ -1069,7 +1069,56 @@ L'ancienne forme est **refusée** à la lecture (« unreadable sync state ») et
   passaient l'un sous l'autre. Le cadre a son jaune par thème (`--app-warning-border`, 3,14:1 en clair, 8,68:1 en sombre) : voir
   `docs/theming.md`, « Un contour jaune n'a pas besoin du contraste d'un texte ».
 
-⚠️ **Non vérifié** : un conflit né de deux appareils réels (5f) ; le bandeau et le redessin sur le téléphone.
+⚠️ **Non vérifié** : ~~un conflit né de deux appareils~~ (fait à l'étape 5f) ; le bandeau et le redessin sur le
+téléphone.
+
+## L'étape 5f, première moitié : deux navigateurs (2026-12-22)
+
+Deux navigateurs séparés, le volet et le Chrome de l'utilisateur, connectés au même compte par le vrai
+`nest-mongo-user` de développement. Paires d'épreuve : `ETH` et `HYPE/USDC`, ajoutées puis retirées. À la fin,
+`BTC` (v1) et `xyz:BRENTOIL` (v2) n'avaient pas changé de version. **Aucun code n'a eu à changer.**
+
+| ce qui a été fait                                      | ce qui s'est passé                                                                            |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| première jonction, une paire différente de chaque côté | chacun reçoit la paire de l'autre, sans question                                              |
+| EMA, RSI et intervalle changés dans une même visite    | un seul `PUT`, à la sortie du chart                                                           |
+| intervalle changé d'un côté, RSI masqué de l'autre     | `409`, fusion, `PUT` accepté : les deux changements sont gardés, sans question                |
+| intervalle changé des deux côtés                       | `409`, rien n'est renvoyé ; ligne d'état, marque de la carte et bandeau avec les deux valeurs |
+| « Keep the account »                                   | le chart se redessine à l'intervalle du compte (vu sur une capture du canvas), aucune requête |
+| « Keep this device »                                   | un `PUT` à la sortie ; l'autre navigateur le reçoit à sa lecture suivante                     |
+| retour au premier plan pendant qu'un chart est ouvert  | aucune requête, chart intact ; la lecture part à sa sortie                                    |
+| paire retirée d'un côté, modifiée de l'autre           | `409`, puis renvoyée et gardée ; le journal le dit                                            |
+| paire retirée d'un côté, intacte de l'autre            | retirée des deux ; le journal le dit                                                          |
+| jonction avec une même paire réglée différemment       | la question est posée ; « This device » envoie un seul `PUT`, l'autre navigateur le reçoit    |
+
+**Sur le réseau du navigateur.** `coin=HYPE/USDC` et `coin=xyz:BRENTOIL` partent sans échappement et sont
+acceptés. La requête préliminaire est bien retenue : une seule `OPTIONS` pour les sept `PUT` de `ETH` partis du
+volet pendant l'épreuve. Elle est retenue **par adresse** : un `DELETE`, qui porte `expectedVersion`, en
+demande une de plus.
+
+**Ce qui a été provoqué plutôt que vécu.** Le retour au premier plan : l'événement `visibilitychange` émis dans
+la page, l'onglet ne pouvant pas être masqué par l'outil. La jonction qui demande un choix : les marques de
+synchronisation du volet remises à zéro dans son stockage, contre le vrai compte.
+
+⚠️ **Non vérifié** :
+
+- le `304` contre le vrai compte : la page reçoit `200` dans les deux cas, et l'outil du volet n'en montre pas
+  plus. À lire dans l'onglet Network de `chrome://inspect`, avec le téléphone ;
+- **la seconde moitié, sur le téléphone** : le bandeau, le redessin, la requête préliminaire et le `304` dans la
+  WebView. Elle demande que le compte joint par le téléphone ait les routes `/charts` ;
+- le tirer-pour-rafraîchir n'est pas parti dans le volet, alors qu'il marche dans Chrome. Sans doute le geste
+  simulé, trop bref : cause non cherchée.
+
+**Trouvé en chemin, hors de la synchronisation, et non corrigé** :
+
+- **une paire spot n'a aucune bougie.** La carte de `HYPE/USDC` reste vide, sans même le
+  « No data » prévu par son gabarit : l'app demande `candleSnapshot` sous
+  le nom affiché, et l'API répond `500`. Mesuré à la main : `HYPE/USDC` donne `500`, `@107` donne les bougies.
+  `HyperliquidMarketService.resolveToProtocolName` fait cette conversion, mais personne ne l'appelle ;
+- **« Object is disposed » dans la console de Chrome**, à chacune des cinq dernières sorties de chart : quelque
+  chose fait redessiner `lightweight-charts` après `chart.remove()`. Suspect, non prouvé : `strategySignals.reset()`,
+  appelé après `remove()` dans `ngOnDestroy` alors que son commentaire demande l'inverse. Pas reproduit dans le
+  volet.
 
 ## ⚠️ Ouvert
 
@@ -1077,6 +1126,6 @@ L'ancienne forme est **refusée** à la lecture (« unreadable sync state ») et
   `xyz:BRENTOIL`, échappées ou non. Lu dans Angular 21 (`standardEncoding` de `HttpParams`) : il
   échappe la valeur, puis y remet `@`, `:`, `/` et quelques autres, que la RFC 3986 permet dans une
   requête ; `HYPE/USDC` part donc tel quel. Éprouvé à l'étape 5d sur la requête qu'Angular construit
-  (`chart-layout-api.service.spec.ts`, `urlWithParams`) ; ce qui passe vraiment le réseau du
-  navigateur reste à voir à l'étape 5f.
+  (`chart-layout-api.service.spec.ts`, `urlWithParams`), et vu sur le réseau du navigateur à
+  l'étape 5f. Reste la WebView du téléphone.
 - **La taille d'un chart** reste estimée, pas mesurée sur la watchlist réelle du téléphone.
