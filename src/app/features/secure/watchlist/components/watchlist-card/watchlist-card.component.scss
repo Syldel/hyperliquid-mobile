@@ -1,6 +1,9 @@
 :host {
   display: block;
   position: relative;
+  // Sans ça, la colonne ne descend pas sous la largeur du canvas : de paysage à portrait, la carte gardait sa
+  // largeur et la grille débordait de 212 px (mesuré à 360 px le 2026-12-22).
+  min-width: 0;
 }
 
 .wl-card {
@@ -149,9 +152,8 @@
   width: 100%;
   height: 100%;
 
-  // Garde sa place, donc ses dimensions : `lightweight-charts` les relit au retour des bougies. Cette
-  // classe est restée sans règle jusqu'au 2026-12-22 : après un échec, le chart de la lecture d'avant
-  // restait affiché.
+  // Garde sa place, donc ses dimensions, que le chart suit (`followSize`). Cette classe est restée sans règle
+  // jusqu'au 2026-12-22 : après un échec, le chart de la lecture d'avant restait affiché.
   &--hidden {
     visibility: hidden;
   }

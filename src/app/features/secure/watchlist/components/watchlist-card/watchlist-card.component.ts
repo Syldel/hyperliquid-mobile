@@ -1,6 +1,5 @@
 import { CommonModule } from '@angular/common';
 import {
-  AfterViewInit,
   Component,
   computed,
   effect,
@@ -44,6 +43,7 @@ import {
   ISeriesApi,
   Time,
 } from 'lightweight-charts';
+import { Subscription } from 'rxjs';
 import { WatchlistItem } from '../../models/watchlist-item.model';
 import type { ChartMark } from '../../utils/chart-sync-status.util';
 import type { WatchlistItemChanges } from '../../utils/watchlist-store.util';
@@ -55,7 +55,7 @@ import type { WatchlistItemChanges } from '../../utils/watchlist-store.util';
   standalone: true,
   imports: [CommonModule, IonCard, IonCardContent, IonIcon, IonSkeletonText, SmartDecimalPipe],
 })
-export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
+export class WatchlistCardComponent implements OnDestroy {
   // ── Inputs / Outputs ────────────────────────────────────────────────────────
   readonly item = input.required<WatchlistItem>();
   /**
@@ -81,7 +81,7 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
   readonly clicked = output<string>();
 
   // ── View query — always in DOM, never inside @if ────────────────────────────
-  readonly chartEl = viewChild<ElementRef<HTMLDivElement>>('chartEl');
+  readonly chartEl = viewChild.required<ElementRef<HTMLDivElement>>('chartEl');
 
   private readonly hlCandle = inject(HyperliquidCandleService);
   private readonly alertCtrl = inject(AlertController);
@@ -90,6 +90,11 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
 
   private chart?: IChartApi;
   private series?: ISeriesApi<'Candlestick'>;
+  private resizeObserver?: ResizeObserver;
+
+  // Des valeurs simples : une synchronisation qui remplace l'élément à l'identique ne relit rien.
+  private readonly coin = computed(() => this.item().coin);
+  private readonly interval = computed(() => this.item().interval);
 
   // ── State signals ───────────────────────────────────────────────────────────
   readonly loading = signal(true);
@@ -115,18 +120,37 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
       gitCompareOutline,
     });
 
-    effect(() => {
+    /**
+     * Le **seul** endroit qui lit les bougies : à la création, au retour au premier plan, et quand la paire ou
+     * l'intervalle change, d'où que vienne le changement (la carte, le chart, un autre appareil).
+     *
+     * Jusqu'au 2026-12-22, `ngAfterViewInit` lisait aussi : deux requêtes par carte à 2 ms d'écart, donc le
+     * double de poids chez Hyperliquid. Et un intervalle changé hors de la carte changeait son étiquette sans
+     * ses bougies.
+     *
+     * Le chart se crée ici, avant la première lecture : des bougies en cache arrivent aussitôt, et n'auraient
+     * sinon rien où se dessiner.
+     */
+    effect((onCleanup) => {
+      const el = this.chartEl().nativeElement;
       this.lifecycle.foregroundCount();
-      untracked(() => this.loadData());
+      const coin = this.coin();
+      const interval = this.interval();
+
+      const reading = untracked(() => {
+        if (!this.resizeObserver) {
+          this.initChart(el);
+          this.followSize(el);
+        }
+        return this.loadCandles(coin, interval);
+      });
+      // La réponse d'une lecture dépassée arriverait sous l'étiquette de la suivante.
+      onCleanup(() => reading.unsubscribe());
     });
   }
 
-  ngAfterViewInit(): void {
-    this.initChart();
-    this.loadData();
-  }
-
   ngOnDestroy(): void {
+    this.resizeObserver?.disconnect();
     this.chart?.remove();
   }
 
@@ -152,10 +176,9 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
     await modal.present();
 
     const { data, role } = await modal.onDidDismiss<{ coin: string; interval: CandleInterval }>();
-    if (role === 'confirm' && data) {
-      this.itemUpdated.emit(data);
-      this.loadDataWith(data.coin, data.interval);
-    }
+    // Les bougies suivent l'élément enregistré : si l'écriture échoue, la carte garde les anciennes sous
+    // l'ancien intervalle.
+    if (role === 'confirm' && data) this.itemUpdated.emit(data);
   }
 
   async confirmRemove(event: Event): Promise<void> {
@@ -176,10 +199,7 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
     await alert.present();
   }
 
-  private initChart(): void {
-    const el = this.chartEl()?.nativeElement;
-    if (!el) return;
-
+  private initChart(el: HTMLDivElement): void {
     this.chart = createChart(el, {
       width: el.clientWidth,
       height: el.clientHeight,
@@ -208,15 +228,27 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
     });
   }
 
-  private loadData(): void {
-    const { coin, interval } = this.item();
-    this.loadDataWith(coin, interval);
+  /**
+   * Le chart suit la taille de son cadre, sans attendre une lecture. La page crée ses cartes avant de les
+   * afficher (`RefreshableLayoutComponent` ne pose son contenu qu'une fois la liste lue) : le chart naît donc
+   * large de 0. Il ne prenait sa taille qu'à l'arrivée des bougies ; arrivées avant l'affichage, il restait vide
+   * sous un prix juste (reproduit le 2026-12-22).
+   */
+  private followSize(el: HTMLDivElement): void {
+    this.resizeObserver = new ResizeObserver(() => {
+      const { clientWidth: width, clientHeight: height } = el;
+      // Liste cachée derrière un chart, ou pas encore affichée : la taille d'avant reste la bonne.
+      if (width === 0 || height === 0) return;
+      this.chart?.applyOptions({ width, height });
+      this.chart?.timeScale().fitContent();
+    });
+    this.resizeObserver.observe(el);
   }
 
-  private loadDataWith(coin: string, interval: CandleInterval): void {
+  private loadCandles(coin: string, interval: CandleInterval): Subscription {
     this.loading.set(true);
     this.failure.set(null);
-    this.hlCandle.getRecentCandles(coin, interval).subscribe({
+    return this.hlCandle.getRecentCandles(coin, interval).subscribe({
       next: (candles: CandleSnapshot[]) => {
         if (!candles.length) {
           this.failure.set('No data');
@@ -233,6 +265,7 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
         }));
 
         this.series?.setData(data);
+        this.chart?.timeScale().fitContent();
 
         const last = candles[candles.length - 1];
         const first = candles[0];
@@ -241,14 +274,6 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
           ((parseFloat(last.c) - parseFloat(first.o)) / parseFloat(first.o)) * 100,
         );
         this.loading.set(false);
-
-        // Container était visibility:hidden — on redonne les vraies dimensions
-        requestAnimationFrame(() => {
-          const el = this.chartEl()?.nativeElement;
-          if (!el) return;
-          this.chart?.applyOptions({ width: el.clientWidth, height: el.clientHeight });
-          this.chart?.timeScale().fitContent();
-        });
       },
       error: () => {
         this.failure.set('Failed to load');
