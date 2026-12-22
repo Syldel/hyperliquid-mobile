@@ -168,7 +168,10 @@ describe('WatchlistDetailPage with a conflict waiting', () => {
         },
         {
           provide: HyperliquidMarketService,
-          useValue: { resolveCoin: (coin: string) => of(coin) },
+          useValue: {
+            resolveCoin: (coin: string) => of(coin),
+            resolveToProtocolName: (coin: string) => of(coin),
+          },
         },
         { provide: HyperliquidCandleService, useValue: {} },
         {

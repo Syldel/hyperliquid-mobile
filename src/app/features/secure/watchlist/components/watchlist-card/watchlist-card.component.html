@@ -27,24 +27,24 @@
     @if (loading()) {
       <ion-skeleton-text animated class="wl-card__price-skeleton" />
     } @else {
-      <div class="wl-card__price">{{ currentPrice() | smartDecimal }}</div>
+      <div class="wl-card__price">{{ (failure() ? null : currentPrice()) | smartDecimal }}</div>
     }
 
     <div class="wl-card__chart-wrap canvas-pointer-events-none">
       <div
         #chartEl
         class="wl-card__chart"
-        [class.wl-card__chart--hidden]="loading() || hasError()"
+        [class.wl-card__chart--hidden]="loading() || failure()"
       ></div>
 
       @if (loading()) {
         <ion-skeleton-text animated class="wl-card__chart-skeleton" />
-      } @else if (hasError()) {
-        <div class="wl-card__error">No data</div>
+      } @else if (failure(); as reason) {
+        <div class="wl-card__error">{{ reason }}</div>
       }
     </div>
 
-    @if (!loading() && !hasError()) {
+    @if (!loading() && !failure()) {
       <div
         class="wl-card__badge"
         [class.wl-card__badge--up]="priceChange() >= 0"

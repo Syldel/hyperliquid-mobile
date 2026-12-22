@@ -15,7 +15,7 @@ import {
   readSpotMarketMeta,
   type MarketMeta,
 } from '@utils/market-meta.util';
-import { forkJoin, map, Observable, of, switchMap, tap, throwError } from 'rxjs';
+import { defer, forkJoin, map, Observable, of, share, switchMap, tap, throwError } from 'rxjs';
 
 const CACHE_DURATION_MS = 24 * 60 * 60 * 1000; // 24h
 
@@ -82,12 +82,20 @@ export class HyperliquidMarketService {
   //  Spot
   // ------------------------------------------------------------------ //
 
+  /**
+   * La lecture de `spotMeta`, partagée par tous ceux qui la demandent avant sa réponse : la watchlist charge
+   * ses cartes ensemble, et chaque carte spot en a besoin pour nommer sa paire. Sans partage, chacune relirait
+   * la même réponse (145 ko, poids 20 sur les 1200 par minute de l'IP) avant que la première soit en cache.
+   * `share` se réarme à la fin de la requête, réussie ou non : un échec n'est donc pas retenu.
+   */
+  private readonly spotMetaRead = defer(() => this.post<HLSpotMeta>({ type: 'spotMeta' })).pipe(
+    tap((data) => this.setCache('spot', data)),
+    share(),
+  );
+
   getSpotMeta(): Observable<HLSpotMeta> {
     const cached = this.getCache('spot');
-    if (cached) return of(cached);
-    return this.post<HLSpotMeta>({ type: 'spotMeta' }).pipe(
-      tap((data) => this.setCache('spot', data)),
-    );
+    return cached ? of(cached) : this.spotMetaRead;
   }
 
   private readonly HYPERUNIT_TOKENS = new Set(['UBTC', 'UETH', 'USOL']);
@@ -162,6 +170,7 @@ export class HyperliquidMarketService {
     return this.getSpotMaps().pipe(map(({ nameMap }) => nameMap.get(coin) ?? coin));
   }
 
+  /** Le nom que l'API attend pour cette paire : `HYPE/USDC` → `@107`. Un perp garde le sien, sans requête. */
   resolveToProtocolName(coin: string): Observable<string> {
     if (!isSpotMarket(coin)) return of(coin);
     return this.getSpotMaps().pipe(map(({ protocolMap }) => protocolMap.get(coin) ?? coin));

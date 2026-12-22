@@ -7,8 +7,9 @@ import {
   CandleSnapshotRequest,
 } from '@syldel/hl-shared-types';
 import { Observable, of } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { map, switchMap } from 'rxjs/operators';
 import { ConfigService } from './config.service';
+import { HyperliquidMarketService } from './hyperliquid-market.service';
 
 interface CacheEntry {
   data: CandleSnapshot[];
@@ -36,6 +37,7 @@ const CACHE_TTL: Record<CandleInterval, number> = Object.fromEntries(
 export class HyperliquidCandleService {
   private readonly config = inject(ConfigService);
   private readonly http = inject(HttpClient);
+  private readonly market = inject(HyperliquidMarketService);
 
   private readonly cache = new Map<string, CacheEntry>();
 
@@ -65,6 +67,15 @@ export class HyperliquidCandleService {
    * `getCandles`, avec l'heure à laquelle ces bougies ont été reçues — qu'elles sortent du cache ou d'une
    * lecture neuve. Le chart l'affiche, derrière une horloge (« 21:45:12 ») : servir le cache est un compromis accepté,
    * le cacher ne l'est pas.
+   *
+   * `req.coin` est le nom que l'app affiche ; la requête part sous le **nom de protocole**. Pour une paire
+   * spot les deux diffèrent, et l'API n'accepte que le second : mesuré le 2026-12-22, `candleSnapshot` rend
+   * `500` pour `HYPE/USDC` et les bougies pour `@107` (`PURR/USDC` est la seule paire qui garde son nom).
+   * La conversion vit ici, une fois pour tous les appelants, et ne coûte rien à un perp : son nom est rendu
+   * tel quel, sans requête.
+   *
+   * Le cache reste rangé sous le nom **demandé** : une bougie en cache se sert sans relire `spotMeta`, et
+   * `invalidate` prend le nom que l'appelant connaît.
    */
   getCandlesWithTime(
     req: CandleSnapshotRequest,
@@ -83,10 +94,10 @@ export class HyperliquidCandleService {
       return of({ candles: entry.data, readAt: entry.fetchedAt });
     }
 
-    return this.post<CandleSnapshot[]>({
-      type: 'candleSnapshot',
-      req,
-    }).pipe(
+    return this.market.resolveToProtocolName(req.coin).pipe(
+      switchMap((coin) =>
+        this.post<CandleSnapshot[]>({ type: 'candleSnapshot', req: { ...req, coin } }),
+      ),
       map((data) => {
         // L'heure de réception, et non celle de l'envoi (`now`) comme jusqu'au 2026-11-15 : c'est elle
         // qui s'affiche. L'écart, la durée de l'appel, ne change rien au TTL.

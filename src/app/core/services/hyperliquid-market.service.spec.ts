@@ -345,8 +345,7 @@ describe('HyperliquidMarketService.getMarketMeta', () => {
 
     it('resolves a raw name to its display name, and leaves anything else alone', () => {
       const resolved: Record<string, string> = {};
-      // La première résolution charge `spotMeta` ; les suivantes la lisent en cache. (Le service ne regroupe
-      // pas les requêtes en vol : des résolutions simultanées en feraient autant que de noms.)
+      // La première résolution charge `spotMeta` ; les suivantes la lisent en cache.
       service.resolveCoinName('@1').subscribe((name) => (resolved['@1'] = name));
       http.expectOne('http://hl.test/info').flush(SPOT_META);
       for (const coin of ['@142', 'PURR/USDC', 'BTC', 'xyz:MU']) {
@@ -379,6 +378,37 @@ describe('HyperliquidMarketService.getMarketMeta', () => {
         BTC: 'BTC',
         'xyz:MU': 'xyz:MU',
       });
+    });
+
+    // La watchlist charge ses cartes ensemble : chaque paire spot demandait sa propre lecture, faute d'une
+    // réponse déjà en cache.
+    it('reads spotMeta once for every pair asked before it answers', () => {
+      const resolved: string[] = [];
+      for (const coin of ['HFUN/USDC', 'BTC/USDC', '@1']) {
+        service.resolveToProtocolName(coin).subscribe((name) => resolved.push(name));
+      }
+
+      // `expectOne` échoue s'il y en a plusieurs.
+      http.expectOne('http://hl.test/info').flush(SPOT_META);
+
+      expect(resolved).toEqual(['@1', '@142', '@1']);
+    });
+
+    // Partager une lecture ne doit pas partager son échec avec les suivantes.
+    it('tells every waiting reader about a failure, then reads again when asked again', () => {
+      const failed: string[] = [];
+      for (const coin of ['HFUN/USDC', 'BTC/USDC']) {
+        service.resolveToProtocolName(coin).subscribe({ error: () => failed.push(coin) });
+      }
+      http
+        .expectOne('http://hl.test/info')
+        .flush('boom', { status: 500, statusText: 'Server Error' });
+      expect(failed).toEqual(['HFUN/USDC', 'BTC/USDC']);
+
+      let name: string | undefined;
+      service.resolveToProtocolName('HFUN/USDC').subscribe((value) => (name = value));
+      http.expectOne('http://hl.test/info').flush(SPOT_META);
+      expect(name).toBe('@1');
     });
 
     it('does not ask the network at all for a name that is not a spot pair', () => {

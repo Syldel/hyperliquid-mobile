@@ -93,7 +93,11 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
 
   // ── State signals ───────────────────────────────────────────────────────────
   readonly loading = signal(true);
-  readonly hasError = signal(false);
+  /**
+   * Pourquoi la carte n'a pas de bougies, ou `null` si elle en a. Une réponse vide et une lecture qui a
+   * échoué ne se disent pas pareil : la première décrit le marché, la seconde le réseau ou l'API.
+   */
+  readonly failure = signal<'No data' | 'Failed to load' | null>(null);
   readonly currentPrice = signal<number>(0);
   readonly priceChange = signal<number>(0);
 
@@ -211,11 +215,11 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
 
   private loadDataWith(coin: string, interval: CandleInterval): void {
     this.loading.set(true);
-    this.hasError.set(false);
+    this.failure.set(null);
     this.hlCandle.getRecentCandles(coin, interval).subscribe({
       next: (candles: CandleSnapshot[]) => {
         if (!candles.length) {
-          this.hasError.set(true);
+          this.failure.set('No data');
           this.loading.set(false);
           return;
         }
@@ -247,7 +251,7 @@ export class WatchlistCardComponent implements AfterViewInit, OnDestroy {
         });
       },
       error: () => {
-        this.hasError.set(true);
+        this.failure.set('Failed to load');
         this.loading.set(false);
       },
     });

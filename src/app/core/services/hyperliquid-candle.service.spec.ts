@@ -116,3 +116,135 @@ describe('HyperliquidCandleService — cache', () => {
     });
   });
 });
+
+/**
+ * Le nom sous lequel une paire part à l'API.
+ *
+ * Mesuré le 2026-12-22 : `candleSnapshot` rend `500` (corps `null`) pour `HYPE/USDC`, et les bougies pour
+ * `@107`. `PURR/USDC` est la seule paire spot qui part sous son nom d'affichage. Le service de marché est
+ * le vrai : c'est lui qui lit `spotMeta`, et le nombre de ses requêtes fait partie de la règle.
+ */
+describe('HyperliquidCandleService — the name sent to the API', () => {
+  let service: HyperliquidCandleService;
+  let httpMock: HttpTestingController;
+
+  const url = 'https://api.test/info';
+  const candles = [{ t: 1, c: '100' }] as unknown as CandleSnapshot[];
+  // Index et noms relevés sur l'API le 2026-12-22, réduits aux paires utiles.
+  const SPOT_META = {
+    tokens: [
+      { index: 0, name: 'USDC', szDecimals: 8 },
+      { index: 1, name: 'PURR', szDecimals: 0 },
+      { index: 150, name: 'HYPE', szDecimals: 2 },
+    ],
+    universe: [
+      { name: 'PURR/USDC', tokens: [1, 0], index: 0, isCanonical: true },
+      { name: '@107', tokens: [150, 0], index: 107, isCanonical: false },
+    ],
+  };
+
+  const request = (coin: string): CandleSnapshotRequest => ({
+    coin,
+    interval: '1h',
+    startTime: 1_800_000_000_000,
+    endTime: 1_800_003_600_000,
+  });
+
+  /** Lit des bougies ; `result` se remplit quand la réponse, ou l'échec, arrive. */
+  const read = (coin: string, options?: { fresh?: boolean }) => {
+    const result: { candles?: CandleSnapshot[]; error?: { status?: number } } = {};
+    service.getCandles(request(coin), options).subscribe({
+      next: (value) => (result.candles = value),
+      error: (error) => (result.error = error),
+    });
+    return result;
+  };
+
+  const expectSpotMeta = () =>
+    httpMock.expectOne((call) => (call.body as { type: string }).type === 'spotMeta');
+  const expectCandles = () =>
+    httpMock.expectOne((call) => (call.body as { type: string }).type === 'candleSnapshot');
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ConfigService, useValue: { hyperliquidPublicUrl: 'https://api.test' } },
+      ],
+    });
+    service = TestBed.inject(HyperliquidCandleService);
+    httpMock = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => httpMock.verify());
+
+  it('asks for a spot pair under its protocol name, and changes nothing else in the request', () => {
+    const result = read('HYPE/USDC');
+    expectSpotMeta().flush(SPOT_META);
+
+    const call = expectCandles();
+    expect(call.request.body).toEqual({
+      type: 'candleSnapshot',
+      req: { ...request('HYPE/USDC'), coin: '@107' },
+    });
+    call.flush(candles);
+
+    expect(result.candles).toBe(candles);
+  });
+
+  it('keeps the name of PURR/USDC, the one pair the API knows by its display name', () => {
+    read('PURR/USDC');
+    expectSpotMeta().flush(SPOT_META);
+
+    const call = expectCandles();
+    expect(call.request.body.req.coin).toBe('PURR/USDC');
+    call.flush(candles);
+  });
+
+  // La carte et le mini-chart passent par là, pas par `getCandles` directement.
+  it('converts the name for the recent candles too', () => {
+    service.getRecentCandles('HYPE/USDC', '1h').subscribe();
+    expectSpotMeta().flush(SPOT_META);
+
+    const call = expectCandles();
+    expect(call.request.body.req.coin).toBe('@107');
+    call.flush(candles);
+  });
+
+  // Un perp est le cas ordinaire : la correction du spot ne doit rien lui coûter.
+  it.each(['BTC', 'xyz:BRENTOIL'])('sends %s as it is, in a single request', (coin) => {
+    const result = read(coin);
+
+    // `expectOne` sur l'adresse, sans regarder le type : une lecture de `spotMeta` en plus échouerait ici.
+    const call = httpMock.expectOne(url);
+    expect(call.request.body).toEqual({ type: 'candleSnapshot', req: request(coin) });
+    call.flush(candles);
+
+    expect(result.candles).toBe(candles);
+  });
+
+  it('serves a spot pair from the cache under the name it was asked for', () => {
+    read('HYPE/USDC');
+    expectSpotMeta().flush(SPOT_META);
+    expectCandles().flush(candles);
+
+    const second = read('HYPE/USDC');
+    httpMock.expectNone(url);
+    expect(second.candles).toBe(candles);
+
+    // `invalidate` reçoit le nom que l'appelant connaît : celui de l'app, pas `@107`.
+    service.invalidate('HYPE/USDC');
+    read('HYPE/USDC');
+    expectCandles().flush(candles);
+  });
+
+  // Une carte dont on n'a pas pu lire le nom ne doit ni rester en chargement, ni demander un nom douteux.
+  it('fails, without asking for candles, when the spot names cannot be read', () => {
+    const result = read('HYPE/USDC');
+    expectSpotMeta().flush('boom', { status: 500, statusText: 'Server Error' });
+
+    httpMock.expectNone(url);
+    expect(result.error).toMatchObject({ status: 500 });
+  });
+});

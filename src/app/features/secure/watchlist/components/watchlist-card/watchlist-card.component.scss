@@ -148,6 +148,13 @@
 .wl-card__chart {
   width: 100%;
   height: 100%;
+
+  // Garde sa place, donc ses dimensions : `lightweight-charts` les relit au retour des bougies. Cette
+  // classe est restée sans règle jusqu'au 2026-12-22 : après un échec, le chart de la lecture d'avant
+  // restait affiché.
+  &--hidden {
+    visibility: hidden;
+  }
 }
 
 .wl-card__chart-skeleton {
@@ -158,8 +165,12 @@
   margin: 0;
 }
 
+// Par-dessus le chart, comme le squelette. Dans le flux, il se rangeait sous le chart, à 151 px d'une carte
+// haute de 136, et le `contain: content` d'`ion-card` rogne ce qui dépasse : l'échec ne se voyait pas du
+// tout (mesuré à 360 px le 2026-12-22).
 .wl-card__error {
-  height: 64px;
+  position: absolute;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;

@@ -913,8 +913,13 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       return;
     }
 
+    // Le bot transmet `symbol` tel quel à Hyperliquid, qui ne connaît une paire spot que sous son nom de
+    // protocole : sous `HYPE/USDC`, la lecture échoue et le bot la relance deux fois à 60 s d'écart. Hors du
+    // `try` : un nom qu'on n'a pas pu lire n'est pas une panne du service d'analyse.
+    const symbol = await firstValueFrom(this.hlMarket.resolveToProtocolName(coin));
+
     const request: AnalysisRequest = {
-      symbol: coin,
+      symbol,
       interval: chartInterval,
       // Début de la fenêtre à AFFICHER, jamais une valeur pré-paddée : le
       // serveur recule lui-même `startTime` du warm-up nécessaire
