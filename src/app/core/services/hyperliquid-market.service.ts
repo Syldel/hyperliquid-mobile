@@ -170,10 +170,21 @@ export class HyperliquidMarketService {
     return this.getSpotMaps().pipe(map(({ nameMap }) => nameMap.get(coin) ?? coin));
   }
 
-  /** Le nom que l'API attend pour cette paire : `HYPE/USDC` → `@107`. Un perp garde le sien, sans requête. */
-  resolveToProtocolName(coin: string): Observable<string> {
+  /**
+   * Le nom que l'API donne à cette paire : `HYPE/USDC` → `@107`. Un perp garde le sien, sans requête.
+   * `null` pour une paire spot que `spotMeta` ne liste pas.
+   */
+  findProtocolName(coin: string): Observable<string | null> {
     if (!isSpotMarket(coin)) return of(coin);
-    return this.getSpotMaps().pipe(map(({ protocolMap }) => protocolMap.get(coin) ?? coin));
+    return this.getSpotMaps().pipe(map(({ protocolMap }) => protocolMap.get(coin) ?? null));
+  }
+
+  /**
+   * `findProtocolName` pour une requête à envoyer : une paire inconnue part sous le nom demandé, et l'API la
+   * refuse. Pour comparer des noms, prendre `findProtocolName` : rien ne refuserait celui-là.
+   */
+  resolveToProtocolName(coin: string): Observable<string> {
+    return this.findProtocolName(coin).pipe(map((name) => name ?? coin));
   }
 
   private resolvedCoins = new Map<string, string>();

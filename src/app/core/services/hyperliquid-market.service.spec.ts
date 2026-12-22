@@ -380,6 +380,24 @@ describe('HyperliquidMarketService.getMarketMeta', () => {
       });
     });
 
+    // `resolveToProtocolName` rend alors le nom demandé, ce qui ne dit pas qu'il est inconnu.
+    it('tells a spot pair the exchange does not list from one it does', () => {
+      const found: Record<string, string | null> = {};
+      service.findProtocolName('GONE/USDC').subscribe((name) => (found['GONE/USDC'] = name));
+      http.expectOne('http://hl.test/info').flush(SPOT_META);
+      for (const coin of ['HFUN/USDC', '@1', 'BTC', 'xyz:MU']) {
+        service.findProtocolName(coin).subscribe((name) => (found[coin] = name));
+      }
+
+      expect(found).toEqual({
+        'GONE/USDC': null,
+        'HFUN/USDC': '@1',
+        '@1': '@1',
+        BTC: 'BTC',
+        'xyz:MU': 'xyz:MU',
+      });
+    });
+
     // La watchlist charge ses cartes ensemble : chaque paire spot demandait sa propre lecture, faute d'une
     // réponse déjà en cache.
     it('reads spotMeta once for every pair asked before it answers', () => {

@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { signal } from '@angular/core';
+import { signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '@auth/auth.service';
@@ -8,7 +8,7 @@ import { ToastController } from '@ionic/angular/standalone';
 import { AppLifecycleService } from '@services/app-lifecycle.service';
 import { BotService } from '@services/bot.service';
 import { ConfigService } from '@services/config.service';
-import { HyperliquidCacheService } from '@services/hyperliquid-cache.service';
+import { type HLCacheSource, HyperliquidCacheService } from '@services/hyperliquid-cache.service';
 import { UserService } from '@services/user.service';
 import type { ActiveIndicator } from '@shared/components/indicator-picker/models/indicator.model';
 import { IndicatorOverlayService } from '@shared/components/indicator-picker/services/indicator-overlay.service';
@@ -48,14 +48,19 @@ describe('WatchlistDetailPage — the market name it asks for', () => {
   let http: HttpTestingController;
   let page: WatchlistDetailPage;
   let toasts: string[];
+  /** Les paramètres de chaque ouverture de la liste des ordres. */
+  let listed: unknown[];
+  let failures: WritableSignal<HLCacheSource[]>;
 
   /** Les requêtes suivent des promesses : on leur laisse le temps de partir. */
   const settle = async () => {
     for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   };
 
-  /** Ouvre le chart de `coin` avec une EMA visible, et lance son chargement sans l'attendre. */
-  const load = async (coin: string): Promise<void> => {
+  /** Crée la page du chart de `coin`, avec une EMA visible, sans rien charger. */
+  const create = (coin: string): void => {
+    listed = [];
+    failures = signal<HLCacheSource[]>([]);
     const overlay = { reset: () => {}, clear: () => {}, render: () => {}, remove: () => {} };
     TestBed.configureTestingModule({
       providers: [
@@ -78,12 +83,20 @@ describe('WatchlistDetailPage — the market name it asks for', () => {
           provide: ActivatedRoute,
           useValue: { snapshot: { paramMap: new Map(), queryParamMap: new Map() } },
         },
-        { provide: Router, useValue: {} },
+        {
+          provide: Router,
+          useValue: {
+            navigate: async (path: string[], extras: { queryParams: unknown }) => {
+              if (path[0] === '/secure/open-orders') listed.push(extras.queryParams);
+              return true;
+            },
+          },
+        },
         { provide: AppLifecycleService, useValue: { foregroundCount: signal(0) } },
         { provide: WatchlistSyncService, useValue: {} },
         {
           provide: HyperliquidCacheService,
-          useValue: { coinSnapshot: signal(null), failures: signal([]), reloadAll: () => {} },
+          useValue: { coinSnapshot: signal(null), failures, reloadAll: () => {} },
         },
         { provide: BotService, useValue: { indicators: () => [], transforms: () => [] } },
         { provide: UserService, useValue: {} },
@@ -98,6 +111,11 @@ describe('WatchlistDetailPage — the market name it asks for', () => {
     page = TestBed.runInInjectionContext(() => new WatchlistDetailPage());
     page.coin.set(coin);
     page.activeIndicators.set([ema]);
+  };
+
+  /** Lance le chargement du chart de `coin` sans l'attendre. */
+  const load = async (coin: string): Promise<void> => {
+    create(coin);
     page.loadData();
     void page.fetchFn()();
     await settle();
@@ -147,5 +165,49 @@ describe('WatchlistDetailPage — the market name it asks for', () => {
     expect(page.hasError()).toBe(true);
     expect(page.loading()).toBe(false);
     expect(toasts).toEqual([]);
+  });
+
+  // La liste des ordres range par le nom de l'exchange : filtrée sur `HYPE/USDC`, elle s'ouvrait vide.
+  describe('opening the list of open orders', () => {
+    it('filters it on the protocol name of a spot pair', async () => {
+      create('HYPE/USDC');
+      page.navigateToOpenOrders();
+      http.expectOne(HL).flush(SPOT_META);
+      await settle();
+
+      expect(listed).toEqual([{ coin: '@107' }]);
+    });
+
+    it.each(['BTC', 'xyz:BRENTOIL'])(
+      'filters it on %s as it is, and asks nothing',
+      async (coin) => {
+        create(coin);
+        page.navigateToOpenOrders();
+        await settle();
+
+        http.expectNone(HL);
+        expect(listed).toEqual([{ coin }]);
+      },
+    );
+
+    // Une liste entière se lit ; une liste vide sous un nom qu'elle ne connaît pas dirait « aucun ordre ».
+    it('opens it unfiltered when the name cannot be read', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      create('HYPE/USDC');
+      page.navigateToOpenOrders();
+      http.expectOne(HL).flush('boom', { status: 500, statusText: 'Server Error' });
+      await settle();
+
+      expect(listed).toEqual([{}]);
+      expect(consoleError).toHaveBeenCalled();
+      consoleError.mockRestore();
+    });
+  });
+
+  it('says on the chart that the orders could not be matched to the pair', () => {
+    create('HYPE/USDC');
+    failures.set(['protocolName']);
+
+    expect(page.accountReadFailures()).toBe('the name Hyperliquid gives this pair');
   });
 });

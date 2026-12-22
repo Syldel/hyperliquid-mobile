@@ -189,6 +189,7 @@ const ACCOUNT_SOURCE_LABELS: Record<HLCacheSource, string> = {
   openOrders: 'open orders',
   historicalOrders: 'order lines',
   fills: 'fills',
+  protocolName: 'the name Hyperliquid gives this pair',
 };
 
 /** Une stratégie backtestée sur la fenêtre courante : ses marqueurs, plus son rapport. */
@@ -283,7 +284,25 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   selectedPreset = signal<DatePreset>(DATE_PRESETS[1]);
   coinTitle = signal<string>('—');
 
-  readonly coinSnapshot = this.hlCache.coinSnapshot;
+  /**
+   * Les ordres et les exécutions de **cette** paire, ou `null`. Le cache ne sélectionne qu'une paire, et
+   * plusieurs charts vivent dans la pile Ionic : ce qu'il rend peut être à un autre, et ne se dessine pas ici.
+   */
+  readonly coinSnapshot = computed(() => {
+    const snapshot = this.hlCache.coinSnapshot();
+    return snapshot?.coin === this.coin() ? snapshot : null;
+  });
+
+  /** La page a demandé sa paire au cache au moins une fois : avant, l'absence d'ordres n'est qu'une attente. */
+  private readonly accountPairAsked = signal(false);
+
+  /**
+   * Le cache ne tient pas la paire de ce chart : il refuse celle dont il ne sait pas où lire les ordres (un
+   * outcome). Un chart sans ordres se lit « aucun ordre » : le manque se dit.
+   */
+  readonly accountPairNotRead = computed(
+    () => this.accountPairAsked() && this.coinSnapshot() === null,
+  );
 
   /**
    * Les lectures du compte en échec, nommées. Sans elles le chart reste sans lignes d'ordres ni points
@@ -329,6 +348,8 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   private readonly onTouchEnd = () => this.scheduleOverlayDraw();
 
   private appReady = false;
+  /** La page est quittée : restée dans la pile, ou bientôt détruite. */
+  private offScreen = false;
 
   // ── Chart internals ────────────────────────────────────────────────────────
   private chart?: IChartApi;
@@ -649,7 +670,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
 
     // Redessine l'overlay quand le snapshot change (nouvel ordre, fill exécuté…)
     effect(() => {
-      this.hlCache.coinSnapshot();
+      this.coinSnapshot();
       untracked(() => this.scheduleOverlayDraw());
     });
   }
@@ -711,8 +732,9 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     const botPairExchange = this.route.snapshot.queryParamMap.get('botPair');
     if (botPairExchange) await this.openBotPair(botPairExchange, coin);
 
-    this.hlCache.selectCoinWithConfig(coin, { fillsLookbackDays: this.selectedPreset().days });
-    this.hlCache.reloadAll();
+    // Quittée pendant les attentes ci-dessus, la page prendrait la place du chart qu'on regarde : elle
+    // demandera sa paire en revenant.
+    if (!this.offScreen) this.readAccountPair(coin);
 
     this.fetchFn.set(this.buildFetchFn());
     this.appReady = true;
@@ -764,10 +786,29 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
    * ordres que le chart doit aussi montrer. Les écritures faites depuis l'app ont déjà fait relire
    * (`AccountActivityService`) ; celle-ci rattrape le reste, au plus une fois par minute. Les bougies ne
    * sont pas relues : rien de ce qu'on fait ailleurs ne les change.
+   *
+   * `ngOnInit` ne rejoue pas : sans redemander sa paire ici, le chart portait les ordres et le badge du
+   * dernier chart ouvert (2026-12-22).
    */
   ionViewWillEnter(): void {
-    if (!this.appReady) return;
+    this.offScreen = false;
+    const coin = this.coin();
+    if (!this.appReady || coin === null) return;
+    this.readAccountPair(coin);
+  }
+
+  ionViewWillLeave(): void {
+    this.offScreen = true;
+  }
+
+  /**
+   * Fait de `coin` la paire du cache, avec le dex et la période d'exécutions de ce chart. Une source n'est
+   * relue que si l'un des deux change, ou si la dernière lecture a plus d'une minute.
+   */
+  private readAccountPair(coin: string): void {
+    this.hlCache.selectCoinWithConfig(coin, { fillsLookbackDays: this.selectedPreset().days });
     this.hlCache.reloadAll();
+    this.accountPairAsked.set(true);
   }
 
   ngOnDestroy(): void {
@@ -1477,7 +1518,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
 
   private drawOverlay(): void {
     const ctx = this.overlayCtx;
-    const snap = this.hlCache.coinSnapshot();
+    const snap = this.coinSnapshot();
 
     if (!ctx || !this.candleSeries || !this.chart) return;
 
@@ -1952,9 +1993,23 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     return this.priceChange() >= 0 ? '+' : '';
   }
 
-  navigateToOpenOrders(): void {
-    this.router.navigate(['/secure/open-orders'], {
-      queryParams: { coin: this.coin() },
+  /**
+   * La liste des ordres compare au nom de l'exchange : filtrée sur `HYPE/USDC`, elle serait vide. Si ce nom
+   * ne peut pas être lu, elle s'ouvre sans filtre, plutôt que vide sous un nom qu'elle ne connaît pas.
+   */
+  async navigateToOpenOrders(): Promise<void> {
+    const coin = this.coin();
+    let name: string | null = null;
+    try {
+      if (coin !== null) name = await firstValueFrom(this.hlMarket.findProtocolName(coin));
+    } catch (error) {
+      console.error(
+        `[WatchlistDetail] protocol name of ${coin} not read, orders unfiltered`,
+        error,
+      );
+    }
+    await this.router.navigate(['/secure/open-orders'], {
+      queryParams: name === null ? {} : { coin: name },
     });
   }
 

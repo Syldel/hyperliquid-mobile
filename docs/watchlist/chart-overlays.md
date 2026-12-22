@@ -584,12 +584,12 @@ Ce chart est l'écran le plus visité de l'app : la plupart de ses chargements s
 caches, au prix de données un peu anciennes. Deux moments seulement exigent l'état réel, et
 ce sont ceux-là qui passent les caches. Établi le 2026-11-15.
 
-| Moment                                         | Bougies               | Ordres et fills du compte                        |
-| ---------------------------------------------- | --------------------- | ------------------------------------------------ |
-| ouverture, changement d'intervalle ou de plage | caches                | lus à la construction du cache, puis ≤ 1/min     |
-| retour sur la page (pile Ionic), premier plan  | non relues / caches   | relus si la dernière lecture a plus d'une minute |
-| **écriture au compte** depuis l'app            | non relues            | **relus tout de suite**                          |
-| **bouton rafraîchir, tirer-pour-rafraîchir**   | **relues sans cache** | **relus tout de suite**                          |
+| Moment                                         | Bougies               | Ordres et fills du compte                                 |
+| ---------------------------------------------- | --------------------- | --------------------------------------------------------- |
+| ouverture, changement d'intervalle ou de plage | caches                | lus à la construction du cache, puis ≤ 1/min              |
+| retour sur la page (pile Ionic), premier plan  | non relues / caches   | relus après une minute, ou si le dex ou la période change |
+| **écriture au compte** depuis l'app            | non relues            | **relus tout de suite**                                   |
+| **bouton rafraîchir, tirer-pour-rafraîchir**   | **relues sans cache** | **relus tout de suite**                                   |
 
 **Les caches.** Deux caches de bougies, à la même règle — un quart d'intervalle, 15 s au
 moins (15 min en 1H, 6 h en 1D) : celui du mobile (`HyperliquidCandleService`, chart sans
@@ -663,6 +663,24 @@ sans débordement.
 
 **Le compte fait partie de la clé** des lectures : en changeant de compte puis en rouvrant un
 chart dans la minute, le chart du compte B portait les ordres et fills du compte A.
+
+**Une paire spot se cherche sous le nom de l'exchange.** Mesuré le 2026-12-22 sur des comptes publics :
+`frontendOpenOrders`, `historicalOrders` et `userFills` rendent `@107`, jamais `HYPE/USDC` (`PURR/USDC` est la
+seule paire qui garde son nom). Le cache comparait les deux noms tels quels, et le chart d'une paire spot ouvert
+depuis la watchlist n'avait ni ordre ni exécution, sans le dire. Il lit désormais le nom de protocole
+(`HyperliquidMarketService.findProtocolName`, sans requête pour un perp) et compare par **égalité exacte**. Un nom
+illisible, ou une paire que `spotMeta` ne liste pas, se dit au même endroit : « Could not load the name
+Hyperliquid gives this pair… ». Le bouton des ordres ouverts passe ce même nom à la liste, qui s'ouvrait vide sous
+`HYPE/USDC` ; s'il ne peut pas être lu, elle s'ouvre sans filtre.
+
+**Le cache ne sélectionne qu'une paire, la pile Ionic garde plusieurs charts.** `ngOnInit` ne rejoue pas quand on
+retrouve un chart resté dans la pile, par un retour ou en y repassant par une liste. Constaté dans l'app le
+2026-12-22 : le chart `xyz:BRENTOIL` retrouvé après celui de `BTC` avait perdu ses 9 exécutions, et son badge
+comptait les ordres de `BTC`. La page redemande donc sa paire à chaque entrée (`ionViewWillEnter`), avec son dex et
+sa période d'exécutions, et ne dessine un snapshot que s'il porte **sa** paire. Un retour ne relit que ce qui
+change : rien entre deux paires du même dex et de même période, les ordres ouverts seuls si le dex change, les
+exécutions seules si la période change ; les trois passé la minute. Une paire que le cache refuse (un outcome) se
+dit : « Your orders and fills on this pair are not shown… ».
 
 **La relecture n'arrive pas trop tôt** : `historicalOrders` reflète déjà l'action quand
 `/exchange` a répondu. Éprouvé en réel le 2026-11-15 — un ordre limite posé, modifié puis

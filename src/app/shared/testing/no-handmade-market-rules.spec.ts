@@ -26,12 +26,9 @@ const APP = join(__dirname, '..', '..');
  * rend pas son fichier libre : toute autre occurrence reste refusée.
  */
 const ALLOWED: Record<string, string> = {
-  "core/services/hyperliquid-cache.service.ts :: return coin.toUpperCase().split('-')[0];":
-    '`normalizeCoin` : normalisation de saisie, pas une règle spot/dex. Elle met en majuscules (`kPEPE` devient ' +
-    "`KPEPE`) et coupe après un `-` ; les deux côtés d'une comparaison passent par elle, donc elle concorde avec " +
-    'elle-même. À reprendre à part, en résolvant le nom contre la méta (docs/roadmap.md).',
   "features/secure/open-orders/open-orders.page.ts :: const parts = coin.split(':');":
-    '`normalizeCoin` de la liste des ordres : met en majuscules la partie après `dex:`. Même sujet, même reprise à part.',
+    '`normalizeCoin` de la liste des ordres : normalisation de saisie, pas une règle spot/dex. Elle met en ' +
+    'majuscules la partie après `dex:` (`kPEPE` devient `KPEPE`). À reprendre à part (docs/roadmap.md).',
 };
 
 /**

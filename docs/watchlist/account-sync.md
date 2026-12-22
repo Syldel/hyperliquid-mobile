@@ -1109,13 +1109,11 @@ synchronisation du volet remises à zéro dans son stockage, contre le vrai comp
 - le tirer-pour-rafraîchir n'est pas parti dans le volet, alors qu'il marche dans Chrome. Sans doute le geste
   simulé, trop bref : cause non cherchée.
 
-**Trouvé en chemin, hors de la synchronisation, et non corrigé** :
+**Trouvé en chemin, hors de la synchronisation** :
 
-- **une paire spot n'a aucune bougie.** La carte de `HYPE/USDC` reste vide, sans même le
-  « No data » prévu par son gabarit : l'app demande `candleSnapshot` sous
-  le nom affiché, et l'API répond `500`. Mesuré à la main : `HYPE/USDC` donne `500`, `@107` donne les bougies.
-  `HyperliquidMarketService.resolveToProtocolName` fait cette conversion, mais personne ne l'appelle ;
-- **« Object is disposed » dans la console de Chrome**, à chacune des cinq dernières sorties de chart : quelque
+- ~~une paire spot n'a aucune bougie~~ : corrigé le même jour (`2dae7ff`). L'app demandait `candleSnapshot` sous
+  le nom affiché, et l'API répond `500` à `HYPE/USDC`, les bougies à `@107` ; la carte n'en disait rien ;
+- **« Object is disposed » dans la console de Chrome**, non corrigé, à chacune des cinq dernières sorties de chart : quelque
   chose fait redessiner `lightweight-charts` après `chart.remove()`. Suspect, non prouvé : `strategySignals.reset()`,
   appelé après `remove()` dans `ngOnDestroy` alors que son commentaire demande l'inverse. Pas reproduit dans le
   volet.

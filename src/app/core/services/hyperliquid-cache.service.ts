@@ -21,6 +21,7 @@ import {
 import { marketKindLabel, openOrdersDexOf } from '@utils/market-kind.util';
 import { AccountActivityService } from './account-activity.service';
 import { HyperliquidInfoService } from './hyperliquid-info.service';
+import { HyperliquidMarketService } from './hyperliquid-market.service';
 
 // ─── Types publics ────────────────────────────────────────────────────────────
 
@@ -38,8 +39,11 @@ export interface HLCacheConfig {
   dex?: string;
 }
 
-/** Ce qu'une lecture du compte nourrit à l'écran — pour dire lequel manque, pas seulement qu'il manque. */
-export type HLCacheSource = 'openOrders' | 'historicalOrders' | 'fills';
+/**
+ * Ce qu'une lecture nourrit à l'écran — pour dire lequel manque, pas seulement qu'il manque. `protocolName`
+ * n'est pas une lecture du compte, mais sans lui les trois autres ne se rattachent pas à une paire spot.
+ */
+export type HLCacheSource = 'openOrders' | 'historicalOrders' | 'fills' | 'protocolName';
 
 /**
  * Délai minimal entre deux relectures **non forcées** — un retour au premier plan, une page qui
@@ -53,7 +57,7 @@ export const ACCOUNT_RELOAD_THROTTLE_MS = 60_000;
 /**
  * Les ordres et les fills du compte, tels que le chart de watchlist-detail les dessine.
  *
- * Trois règles, chacune tirée d'un défaut constaté le 2026-11-15 :
+ * Quatre règles, chacune tirée d'un défaut constaté, les trois premières le 2026-11-15 :
  *
  * - **le compte fait partie de la clé.** Les lectures prennent l'adresse au moment de l'appel, mais rien
  *   ne les relançait quand elle changeait : en changeant de compte puis en rouvrant un chart dans la
@@ -63,11 +67,15 @@ export const ACCOUNT_RELOAD_THROTTLE_MS = 60_000;
  *   pile Ionic pendant qu'on modifie un ordre ailleurs ;
  * - **une lecture en échec se dit** (`failures`). `resource.value()` **lève** sur une erreur : le
  *   `computed` qui le lisait levait à son tour dans le gabarit, et le chart restait sans lignes — ce qui se
- *   lit « aucun ordre ».
+ *   lit « aucun ordre » ;
+ * - **les ordres se cherchent sous le nom de l'exchange** (`protocolNameResource`). Il ne nomme une paire
+ *   spot que `@107`, l'app l'affiche `HYPE/USDC` : comparés tels quels, le chart d'une paire spot n'avait
+ *   jamais ni ordre ni exécution, sans le dire (2026-12-22).
  */
 @Injectable({ providedIn: 'root' })
 export class HyperliquidCacheService {
   private readonly hlInfo = inject(HyperliquidInfoService);
+  private readonly market = inject(HyperliquidMarketService);
   private readonly auth = inject(AuthService);
   private readonly activity = inject(AccountActivityService);
 
@@ -143,10 +151,31 @@ export class HyperliquidCacheService {
     },
   });
 
+  /**
+   * Le nom de protocole de la paire sélectionnée, relu si elle change. Un perp garde le sien, sans requête :
+   * c'est `findProtocolName` qui en décide, et lui seul.
+   *
+   * Une paire que l'exchange ne liste pas est un échec, pas un nom : aucun ordre ne lui correspondrait, et le
+   * chart se lirait « aucun ordre ».
+   */
+  readonly protocolNameResource = resource({
+    params: () => this.selectedCoin() ?? undefined,
+    loader: async ({ params: coin }) => {
+      const name = await firstValueFrom(this.market.findProtocolName(coin));
+      if (name === null) {
+        const reason = `[HyperliquidCacheService] "${coin}" is not a spot pair Hyperliquid lists: its orders and fills cannot be told apart.`;
+        console.error(reason);
+        throw new Error(reason);
+      }
+      return name;
+    },
+  });
+
   private readonly resources: Record<HLCacheSource, ResourceRef<unknown>> = {
     openOrders: this.openOrdersResource,
     historicalOrders: this.historicalOrdersResource,
     fills: this.fillsResource,
+    protocolName: this.protocolNameResource,
   };
 
   // ── Computed dérivés ──────────────────────────────────────────────────────
@@ -176,7 +205,8 @@ export class HyperliquidCacheService {
 
   /**
    * Snapshot complet filtré sur le coin sélectionné.
-   * Recalculé automatiquement dès que openOrders / fills / selectedCoin changent.
+   * Recalculé automatiquement dès que openOrders / fills / selectedCoin changent, ou que son nom de
+   * protocole arrive.
    */
   readonly coinSnapshot = computed<HLCoinSnapshot | null>(() => {
     const coin = this.selectedCoin();
@@ -223,7 +253,8 @@ export class HyperliquidCacheService {
   }
 
   /**
-   * Relit les trois sources. Sans `force`, pas plus d'une fois par `ACCOUNT_RELOAD_THROTTLE_MS` : c'est
+   * Relit toutes les sources — le nom de protocole compris, que `HyperliquidMarketService` rend sans requête
+   * une fois `spotMeta` lu. Sans `force`, pas plus d'une fois par `ACCOUNT_RELOAD_THROTTLE_MS` : c'est
    * le chemin des retours sur la page ou au premier plan, qui peuvent s'enchaîner.
    *
    * `force` est réservé à ce qui sait que l'état a changé ou que l'utilisateur le demande : une écriture
@@ -242,22 +273,25 @@ export class HyperliquidCacheService {
 
   // ── Privé ─────────────────────────────────────────────────────────────────
 
+  /**
+   * L'égalité est exacte, casse comprise : c'est le nom de l'exchange des deux côtés.
+   *
+   * Tant que le nom de protocole n'est pas lu — ou s'il ne peut pas l'être, ce que `failures` dit —, c'est le
+   * nom demandé qui sert. Il est juste pour un perp et pour `@107` ; `HYPE/USDC` ne correspond à rien, et ne
+   * peut pas désigner une autre paire.
+   */
   private buildSnapshot(coin: string): HLCoinSnapshot {
-    const nc = normalizeCoin(coin);
+    const name = this.protocolNameResource.hasValue() ? this.protocolNameResource.value() : coin;
     return {
       coin,
-      openOrders: this.openOrders().filter((o) => normalizeCoin(o.coin) === nc),
-      historicalOrders: this.historicalOrders().filter((o) => normalizeCoin(o.order.coin) === nc),
-      fills: this.fills().filter((f) => normalizeCoin(f.coin) === nc),
+      openOrders: this.openOrders().filter((o) => o.coin === name),
+      historicalOrders: this.historicalOrders().filter((o) => o.order.coin === name),
+      fills: this.fills().filter((f) => f.coin === name),
     };
   }
 }
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
-
-function normalizeCoin(coin: string): string {
-  return coin.toUpperCase().split('-')[0];
-}
 
 /**
  * Le dex où lire les ordres du coin sélectionné (`openOrdersDexOf` : le sien pour un perp, le dex principal

@@ -158,6 +158,13 @@
   </p>
   }
 
+  <!-- Le cache refuse une paire dont il ne sait pas où lire les ordres. Voir `accountPairNotRead`. -->
+  @if (accountPairNotRead()) {
+  <p class="strip-note" role="alert">
+    Your orders and fills on this pair are not shown: this app cannot read them.
+  </p>
+  }
+
   <!-- Une heure de bougies inconnue, ou un rafraîchissement forcé servi depuis un cache : sans ce message,
        des bougies anciennes se liraient comme neuves. Voir `showCandlesReadAt`. -->
   @if (candlesAgeNotice()) {

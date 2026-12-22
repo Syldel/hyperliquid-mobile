@@ -1439,9 +1439,9 @@ onze cas concordent — `@107` et `HYPE/USDC` → 10107, `PURR/USDC` → 10000, 
 `ETHFI` → 121, `xyz:XYZ100` → 110000 — et `:BTC`, le nom vide et `@99999` échouent avec leur raison.
 
 ⚠️ **Ce qui n'est pas établi.** L'**annulation** d'un ordre spot `@N` n'a pas été exécutée : ce qui est vu est
-l'identifiant d'actif qu'elle enverrait, pas la réponse du gateway. ⚠️ Les deux `normalizeCoin` (majuscules, coupe après
-`-` ou `:`) restent, dérogés dans le garde-fou : ils écrasent la casse de `kPEPE`, à reprendre à part en résolvant
-le nom contre la méta. ⚠️ Les **outcomes** (`#<encodage>`, `+<encodage>`) étaient lus comme des
+l'identifiant d'actif qu'elle enverrait, pas la réponse du gateway. ⚠️ Le `normalizeCoin` de la liste des ordres
+(majuscules après `:`) reste, dérogé dans le garde-fou : il écrase la casse de `kPEPE`, à reprendre à part en résolvant
+le nom contre la méta. Celui du cache a été retiré le 2026-12-22, au profit du nom de protocole. ⚠️ Les **outcomes** (`#<encodage>`, `+<encodage>`) étaient lus comme des
 perps tant que `hl-shared-types` ne les distinguait pas : repris dans la section suivante (types partagés 0.0.28).
 ⚠️ Des résolutions de noms simultanées (`resolveCoins` sur une liste) lancent
 autant de requêtes `spotMeta` identiques que de noms avant la première réponse : le service ne regroupe pas les
