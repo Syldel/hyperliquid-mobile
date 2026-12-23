@@ -474,6 +474,24 @@ Teinter la carte sur une page blanche a été essayé et écarté : le même éc
 qu'elle porte perd en contraste. Une autre page de cartes prend ce fond en posant `--page-background` sur son
 `app-refreshable-layout`.
 
+### La variation du cours suit le thème, les bougies non
+
+Le pourcentage des cartes de la watchlist et de l'en-tête du chart portait en dur le vert et le rouge des bougies
+(`#2dd36f`, `#eb445a`). Une bougie est un dessin, un pourcentage est un texte : il lui faut 4,5:1. Il prend
+`success` et `danger` depuis le 2026-12-23, mesuré à l'écran à 360 px :
+
+| texte                     | clair avant | clair | sombre avant | sombre |
+| ------------------------- | ----------: | ----: | -----------: | -----: |
+| badge de la carte, hausse |        1,76 |  5,41 |         5,22 |   7,21 |
+| badge de la carte, baisse |        3,13 |  5,15 |         3,12 |   5,31 |
+| en-tête du chart, hausse  |        1,97 |  6,26 |         8,56 |   8,65 |
+| en-tête du chart, baisse  |        3,81 |  6,20 |         4,42 |   6,11 |
+
+La teinte du badge se pose sur le **fond de page** et non sur la carte : sur la carte sombre, plus claire que la page,
+`danger` sur sa propre teinte tombait à 4,34. La variation absolue du chart, `(+176.3)`, a perdu son `opacity: 0.7`,
+qui l'aurait laissée à 3,32 (hausse) et 4,15 (baisse) en clair, 3,63 (baisse) en sombre ; sa taille et sa graisse
+suffisent à la mettre en retrait.
+
 ## Ce qui reste
 
 - **`danger` plein reste à 4,39:1 en sombre** sur une puce — la seule des douze
@@ -496,8 +514,8 @@ qu'elle porte perd en contraste. Une autre page de cartes prend ce fond en posan
   et elle n'a pas été prise.
 
 - Les `opacity` restantes n'ont pas pu être mesurées, faute de données :
-  `.expression-placement` (11 px à 0,6), `&__abs` (12 px à 0,7) et
-  `.expression-gaps` (0,75) vivent dans la watchlist, vide ; `.unsupported`
+  `.expression-placement` (11 px à 0,6) et `.expression-gaps` (0,75) vivent
+  dans la watchlist, vide ; `.unsupported`
   (0,7) et `.dimmed` (0,5) dans le constructeur de règles, sans stratégie
   enregistrée. Ces deux dernières signalent un **état**, comme un contrôle
   désactivé — à trancher plutôt qu'à corriger d'office.

@@ -189,19 +189,23 @@
   padding: 2px 6px;
   border-radius: 6px;
   align-self: flex-start;
+  // La teinte se pose sur le fond de page, pas sur la carte : sur la carte sombre, plus claire, le rouge du thème
+  // tombait à 4,34:1. Les couleurs étaient en dur, à 1,76:1 pour une hausse en clair. Mesures : docs/theming.md.
+  background: linear-gradient(rgba(var(--badge-rgb), 0.1), rgba(var(--badge-rgb), 0.1))
+    var(--ion-background-color);
 
   ion-icon {
     font-size: 12px;
   }
 
   &--up {
-    background: rgba(45, 211, 111, 0.15);
-    color: #2dd36f;
+    --badge-rgb: var(--ion-color-success-rgb);
+    color: var(--ion-color-success);
   }
 
   &--down {
-    background: rgba(235, 68, 90, 0.15);
-    color: #eb445a;
+    --badge-rgb: var(--ion-color-danger-rgb);
+    color: var(--ion-color-danger);
   }
 }
 

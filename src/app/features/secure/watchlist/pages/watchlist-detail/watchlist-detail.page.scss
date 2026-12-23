@@ -67,16 +67,16 @@
     font-weight: 600;
 
     &--up {
-      color: #2dd36f;
+      color: var(--ion-color-success);
     }
     &--down {
-      color: #eb445a;
+      color: var(--ion-color-danger);
     }
   }
 
+  // Discrète par sa taille et sa graisse, pas par une `opacity` : à 0,7, elle tombait à 3,32:1.
   &__abs {
     font-weight: 400;
-    opacity: 0.7;
     font-size: 12px;
   }
 
