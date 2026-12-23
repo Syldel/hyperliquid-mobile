@@ -101,7 +101,7 @@ combats de spécificité contre `:root:not(.dark-theme):not(.light-theme)` et
 rend des chiffres faux. Recoupement : la reconstitution retrouve à l'identique
 les 1,10 et 2,09 relevés en début de séance, avant toute modification.
 
-## Neuf pièges de couleur, et ce qu'ils ont coûté
+## Les pièges de couleur, et ce qu'ils ont coûté
 
 ### Le `shade` d'Ionic va dans le mauvais sens en thème sombre
 
@@ -457,6 +457,22 @@ Le clair a d'abord pris le même palier 250 (9,95:1, disque à 1,69:1). Mesuré,
 plus proche du sombre ; mais un disque gris sur le blanc d'une carte pèse plus à l'œil qu'un gris foncé
 sur une carte sombre, et l'utilisateur l'a trouvé trop foncé (2026-12-22). Le disque se détache peu de
 la carte ; c'est le glyphe qui identifie le contrôle, et l'ombre portée dessine le bord.
+
+### Une carte se détache en étant plus claire que sa page
+
+En clair, les cartes de la watchlist étaient du blanc de la page : seule leur ombre les dessinait (relevé par
+l'utilisateur le 2026-12-23). En sombre, la carte est un cran **plus claire** que la page. En clair elle est déjà au
+plus clair, donc c'est la page qui descend, au palier 50 (`--app-cards-page-background`).
+
+| fond de page → carte          | contraste | prix sur la carte |
+| ----------------------------- | --------: | ----------------: |
+| sombre, `#1d1d1d` → `#2d2d2d` |      1,22 |             13,75 |
+| clair avant, tout en blanc    |      1,00 |             16,83 |
+| clair, palier 50 → blanc      |      1,10 |             16,83 |
+
+Teinter la carte sur une page blanche a été essayé et écarté : le même écart, mais la carte semble enfoncée et tout ce
+qu'elle porte perd en contraste. Une autre page de cartes prend ce fond en posant `--page-background` sur son
+`app-refreshable-layout`.
 
 ## Ce qui reste
 

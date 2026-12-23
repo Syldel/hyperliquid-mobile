@@ -4,6 +4,12 @@
   height: 100%;
 }
 
+// Une page choisit le fond de sa zone défilante en posant `--page-background` sur ce composant. Sans elle, le fond
+// habituel : `--ion-background-color`, celui qu'Ionic donne à un `ion-content`.
+ion-content {
+  --background: var(--page-background, var(--ion-background-color));
+}
+
 .sticky-filters {
   position: sticky;
   top: 0;
