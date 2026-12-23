@@ -84,6 +84,8 @@ export class ProtectiveOrderFormComponent implements OnInit {
   mainSz = '';
   szDecimals = 3;
   isSpotAsset = false;
+  /** Ce que les protections déjà ajoutées laissent à protéger, par type, en % (`remainingPercent`). */
+  remaining: Record<ProtectiveOrderKind, number> = { tp: 100, sl: 100 };
 
   kind = signal<ProtectiveOrderKind>('sl');
   isMarket = signal(true);
@@ -97,6 +99,8 @@ export class ProtectiveOrderFormComponent implements OnInit {
   private readonly offsetPercent = signal(0);
   sizePercentText = signal('100');
   sz = signal('');
+  /** La part saisie, telle que saisie : changer de type la reprend, bornée à ce qui reste pour lui. */
+  private typedPercent: number | null = null;
 
   triggerPx = signal('');
   priceOffsetPercent = signal('');
@@ -107,6 +111,11 @@ export class ProtectiveOrderFormComponent implements OnInit {
   mainSzNum = computed(() => parseFloat(this.mainSz) || 0);
   mainLimitPxNum = computed(() => parseFloat(this.mainLimitPx) || 0);
   maxSz = computed(() => parseFloat(roundSize(this.mainSzNum(), this.szDecimals)));
+
+  /** Ce qui reste à protéger pour le type choisi : ce que la modale propose, et ce qu'elle accepte au plus. */
+  availablePercent = computed(() => this.remaining[this.kind()]);
+  availableSz = computed(() => parseFloat(this.sizeOf(this.availablePercent())));
+  isCovered = computed(() => this.maxSz() > 0 && this.availableSz() === 0);
 
   closingSideLabel = computed(() => {
     if (this.isSpotAsset) {
@@ -144,7 +153,12 @@ export class ProtectiveOrderFormComponent implements OnInit {
   isSizeValid = computed(() => {
     const szNum = parseFloat(this.sz());
     if (isNaN(szNum) || szNum <= 0) return false;
-    return szNum <= this.maxSz() + 1e-9;
+    return szNum <= this.availableSz() + 1e-9;
+  });
+
+  sizeRefusal = computed(() => {
+    if (!(parseFloat(this.sz()) > this.availableSz() + 1e-9)) return null;
+    return this.availablePercent() < 100 ? 'Exceeds what is left' : 'Exceeds position size';
   });
 
   sizeClass = computed(() => (this.sz() && !this.isSizeValid() ? 'diff--danger' : ''));
@@ -175,6 +189,13 @@ export class ProtectiveOrderFormComponent implements OnInit {
     return protectiveMinimumRefusal(order);
   });
 
+  /** Pourquoi rien ne peut s'ajouter, sous les champs. */
+  refusal = computed(() => {
+    if (!this.isCovered()) return this.minimumRefusal();
+    const covering = this.kind() === 'tp' ? 'Take profits' : 'Stop losses';
+    return `${covering} already cover the whole order.`;
+  });
+
   isFormInvalid = computed(() => {
     if (!this.isSizeValid()) return true;
     if (!this.isTriggerValid()) return true;
@@ -186,26 +207,54 @@ export class ProtectiveOrderFormComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.sizePercent.set(100);
-    this.sz.set(roundSize(this.maxSz(), this.szDecimals));
+    // Le stop d'abord, sauf s'il ne reste que des take profits à ajouter.
+    if (this.remaining.sl === 0 && this.remaining.tp > 0) this.kind.set('tp');
+    this.proposeSize();
+  }
+
+  private sizeOf(percent: number): string {
+    return roundSize((this.maxSz() * percent) / 100, this.szDecimals);
+  }
+
+  /** Garde une part, bornée à ce qui reste pour le type choisi, et montre la taille qu'elle fait. */
+  private keepSizePercent(percent: number): void {
+    this.sizePercent.set(Math.min(percent, this.availablePercent()));
+    this.sz.set(this.sizeOf(this.sizePercent()));
+  }
+
+  private proposeSize(): void {
+    this.keepSizePercent(this.typedPercent ?? this.availablePercent());
+    this.showSizePercent();
   }
 
   onKindChange(value: SegmentValue | undefined): void {
     const kind = String(value);
     if (kind === 'tp' || kind === 'sl') {
       this.kind.set(kind);
+      this.proposeSize();
     }
   }
 
+  /**
+   * Un pourcentage saisi décide de la valeur d'à côté, et les deux disent la même chose : 150 % gardait 150 en
+   * montrant la taille entière, et un écart vidé gardait 0 — un stop au prix d'entrée — en montrant l'ancien prix.
+   * Borné à ce qui reste, et vidé, il vide son voisin : la modale refuse alors d'ajouter.
+   */
   onSizePercentInput(value: string): void {
     this.sizePercentText.set(value);
-    this.sizePercent.set(parseFloat(value) || 0);
+    const pct = Math.max(0, parseFloat(value));
+    this.typedPercent = isNaN(pct) ? null : pct;
+    this.keepSizePercent(pct || 0);
+    if (isNaN(pct)) this.sz.set('');
+  }
 
-    const pct = parseFloat(value);
-    const max = this.maxSz();
-    if (!isNaN(pct) && max) {
-      this.sz.set(roundSize((max * Math.min(100, Math.max(0, pct))) / 100, this.szDecimals));
-    }
+  /** On quitte le champ : il montre le pourcentage gardé. */
+  settleSizePercent(): void {
+    if (this.sizePercentText() !== '') this.showSizePercent();
+  }
+
+  private showSizePercent(): void {
+    this.sizePercentText.set(String(Number(this.sizePercent().toFixed(2))));
   }
 
   onSizeInput(value: string): void {
@@ -215,8 +264,10 @@ export class ProtectiveOrderFormComponent implements OnInit {
     const max = this.maxSz();
     if (!isNaN(szNum) && max) {
       const pct = (szNum / max) * 100;
-      this.sizePercent.set(pct);
-      this.sizePercentText.set(String(Number(pct.toFixed(2))));
+      this.typedPercent = pct;
+      // La taille restante est arrondie : elle peut valoir un peu plus que la part restante. Au-delà, c'est refusé.
+      this.sizePercent.set(this.sizeRefusal() ? pct : Math.min(pct, this.availablePercent()));
+      this.showSizePercent();
     }
   }
 
@@ -240,8 +291,7 @@ export class ProtectiveOrderFormComponent implements OnInit {
     this.priceOffsetPercent.set(value);
     const pct = parseFloat(value);
     this.offsetPercent.set(pct || 0);
-    if (isNaN(pct)) return;
-    this.triggerPx.set(this.triggerFromOffset());
+    this.triggerPx.set(isNaN(pct) ? '' : this.triggerFromOffset());
   }
 
   /** On quitte le champ : il montre le prix que donne le pourcentage, celui qui partira. */

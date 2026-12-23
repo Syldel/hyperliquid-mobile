@@ -1,6 +1,7 @@
 import {
   buildProtectiveOrderDetails,
   computeProtectiveTriggerPx,
+  remainingPercent,
   type MainOrderContext,
   type ProtectiveOrderParams,
 } from './protective-order.utils';
@@ -105,6 +106,30 @@ describe('buildProtectiveOrderDetails — the limit price of the closing order',
     const trigger = Number(computeProtectiveTriggerPx(LONG, protective({ kind: 'sl' })));
 
     expect(Math.abs(Number(order.limitPx) - trigger) / trigger).toBeGreaterThan(0.05);
+  });
+});
+
+describe('remainingPercent', () => {
+  const tp = (sizePercent: number) => ({ kind: 'tp' as const, sizePercent });
+  const sl = (sizePercent: number) => ({ kind: 'sl' as const, sizePercent });
+
+  it('counts the stops and the take profits apart: each may cover the whole order', () => {
+    const list = [tp(40), sl(40), tp(60)];
+
+    expect(remainingPercent(list, 'tp')).toBe(0);
+    expect(remainingPercent(list, 'sl')).toBe(60);
+    expect(remainingPercent([], 'sl')).toBe(100);
+  });
+
+  // Trois tailles de 0,03 sur un ordre de 0,09 laissaient 1,4e-14 en flottant : une part que rien ne peut remplir.
+  it('leaves exactly nothing once the shares add up, whatever their decimals', () => {
+    const third = sl((0.03 / 0.09) * 100);
+
+    expect(remainingPercent([third, third, third], 'sl')).toBe(0);
+  });
+
+  it('never goes below zero', () => {
+    expect(remainingPercent([sl(60), sl(60)], 'sl')).toBe(0);
   });
 });
 

@@ -59,6 +59,7 @@ import { MIN_ORDER_VALUE_USD, protectiveMinimumRefusal } from '@utils/order-mini
 import {
   buildProtectiveOrderDetails,
   computeProtectiveTriggerPx,
+  remainingPercent,
 } from '@utils/protective-order.utils';
 import { addIcons } from 'ionicons';
 import {
@@ -1108,6 +1109,10 @@ export class OrderFormComponent implements OnInit {
         mainSz: this.sz(),
         szDecimals: this.szDecimals(),
         isSpotAsset: this.isSpot(),
+        remaining: {
+          tp: remainingPercent(this.protectiveOrders(), 'tp'),
+          sl: remainingPercent(this.protectiveOrders(), 'sl'),
+        },
       },
       breakpoints: [0, 1],
       initialBreakpoint: 1,

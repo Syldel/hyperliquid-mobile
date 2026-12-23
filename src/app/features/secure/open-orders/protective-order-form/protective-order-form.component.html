@@ -36,21 +36,27 @@
 
   <div class="two-col section-block">
     <ion-item lines="full">
-      <ion-label position="stacked">Size %</ion-label>
+      <ion-label position="stacked">
+        <div>Size %</div>
+        @if (availablePercent() < 100) {
+          <span class="current-price-hint">{{ availablePercent() | number: '1.0-2' }}% left</span>
+        }
+      </ion-label>
       <ion-input
         type="number"
         inputmode="decimal"
-        max="100"
+        [max]="availablePercent()"
         min="0"
         [value]="sizePercentText()"
         (ionInput)="onSizePercentInput($event.detail.value ?? '')"
+        (ionBlur)="settleSizePercent()"
       />
     </ion-item>
     <ion-item lines="full">
       <ion-label position="stacked">
         <div>Size</div>
-        @if (sz() && !isSizeValid()) {
-          <span class="diff diff--danger">Exceeds position size</span>
+        @if (sizeRefusal(); as refusal) {
+          <span class="diff diff--danger">{{ refusal }}</span>
         }
         @if (usdEquivalent(); as usd) {
           <span class="current-price-hint">≈ {{ usd | number: '1.2-2' }} $</span>
@@ -98,7 +104,7 @@
     <span></span>
     <p class="entry-price-hint">Entry (limit) price: {{ mainLimitPx | number: '1.2-6' }}</p>
   </div>
-  @if (minimumRefusal(); as refusal) {
+  @if (refusal(); as refusal) {
     <p class="minimum-refusal" role="alert">{{ refusal }}</p>
   }
 </ion-content>

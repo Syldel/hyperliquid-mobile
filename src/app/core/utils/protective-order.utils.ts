@@ -21,6 +21,22 @@ export interface ProtectiveOrderParams {
 }
 
 /**
+ * La part de l'ordre, en %, que les protections d'un type laissent encore à protéger. Les SL et les TP se comptent à
+ * part : 100 % de chaque côté est le cas normal. Au-delà, la dernière à se déclencher serait plus grosse que ce qui
+ * reste à fermer ; l'éditeur des stratégies du bot borne de même (`protection-list.form.ts`).
+ */
+export function remainingPercent(
+  protections: readonly Pick<ProtectiveOrderParams, 'kind' | 'sizePercent'>[],
+  kind: ProtectiveOrderKind,
+): number {
+  const taken = protections
+    .filter((p) => p.kind === kind)
+    .reduce((sum, p) => sum + p.sizePercent, 0);
+  // Des parts gardées entières, comme trois tiers, ne somment pas toujours à 100 pile en flottant.
+  return Math.max(0, Number((100 - taken).toFixed(6)));
+}
+
+/**
  * Calcule le trigger price absolu à partir du % d'offset et du contexte live de l'ordre principal.
  * TP: au-dessus du limit si long, en-dessous si short. SL: l'inverse.
  */

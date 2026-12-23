@@ -359,7 +359,12 @@ saisie, et l'arrondi de l'exchange ne change pas une décision. Les messages qui
 
 **Une protection garde un pourcentage, jamais un prix : c'est voulu.** Elle suit ainsi l'ordre principal quand on change
 son prix ou sa taille. Le pourcentage se garde entier et ne se coupe qu'à l'affichage : coupé à deux décimales, un stop
-saisi à 45000 pour une entrée BTC à 47162 partait à 45002.
+saisi à 45000 pour une entrée BTC à 47162 partait à 45002. Un pourcentage vidé fait refuser la protection : il valait
+0 %, donc un stop au prix d'entrée, sous l'ancien prix encore affiché.
+
+**Le total d'un type ne dépasse pas l'ordre**, SL et TP comptés à part (`remainingPercent`), comme dans l'éditeur des
+stratégies du bot. La modale propose ce qui reste : après un SL à 40 %, le suivant s'ouvre à 60 %. Chaque part s'arrondit
+seule à la précision du marché : un 50/50 peut couvrir un cran de plus ou de moins que l'ordre, un 40/60 jamais.
 
 ## Fait : la somme que vaut le ratio, dans « Edit Pair » (2026-12-12)
 

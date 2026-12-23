@@ -20,7 +20,7 @@ describe('ProtectiveOrderFormComponent — the 10 $ minimum at the trigger', () 
   let dismiss: ReturnType<typeof vi.fn>;
 
   /** Un long ETH de 0,0056 entré à 1 975,2 (≈ 11,06 $), comme la position mesurée. */
-  function open(mainSz = '0.0056'): void {
+  function open(mainSz = '0.0056', context: Partial<ProtectiveOrderFormComponent> = {}): void {
     dismiss = vi.fn(() => Promise.resolve(true));
     TestBed.configureTestingModule({
       providers: [{ provide: ModalController, useValue: { dismiss } }],
@@ -37,6 +37,7 @@ describe('ProtectiveOrderFormComponent — the 10 $ minimum at the trigger', () 
       mainSz,
       szDecimals: 4,
       isSpotAsset: false,
+      ...context,
     });
     fixture.detectChanges();
   }
@@ -125,6 +126,51 @@ describe('ProtectiveOrderFormComponent — the 10 $ minimum at the trigger', () 
       expect(sheet.sz()).toBe('0.03010');
     });
 
+    // La taille montrait 0,125 et la protection gardait 150 % : 0,1875 partait.
+    it('never protects more than the order: a size over 100 % is brought back to it', () => {
+      openOnBtc();
+      sheet.onPriceOffsetInput('5');
+      sheet.onSizePercentInput('150');
+
+      expect(sheet.sz()).toBe('0.12500');
+      expect(sheet.sizePercentText()).toBe('150'); // rien ne bouge pendant la frappe.
+      sheet.settleSizePercent();
+      expect(sheet.sizePercentText()).toBe('100');
+      expect(kept().sizePercent).toBe(100);
+    });
+
+    it('keeps a typed size percentage whole, and shows it short once the field is left', () => {
+      openOnBtc();
+      sheet.onPriceOffsetInput('5');
+      sheet.onSizePercentInput('33.333');
+      sheet.settleSizePercent();
+
+      expect(sheet.sizePercentText()).toBe('33.33');
+      expect(kept().sizePercent).toBe(33.333);
+    });
+
+    // L'ancien prix restait affiché, et la protection partait au prix d'entrée.
+    it('refuses an emptied offset, and shows no trigger price for it', () => {
+      openOnBtc();
+      sheet.onPriceOffsetInput('5');
+      sheet.onPriceOffsetInput('');
+
+      expect(sheet.triggerPx()).toBe('');
+      sheet.confirm();
+      expect(dismiss).not.toHaveBeenCalled();
+    });
+
+    it('refuses an emptied size percentage, and leaves both fields empty', () => {
+      openOnBtc();
+      sheet.onPriceOffsetInput('5');
+      sheet.onSizePercentInput('');
+      sheet.settleSizePercent();
+
+      expect([sheet.sizePercentText(), sheet.sz()]).toEqual(['', '']);
+      sheet.confirm();
+      expect(dismiss).not.toHaveBeenCalled();
+    });
+
     it('leaves a price on the wrong side as typed: the sheet refuses it, it does not replace it', () => {
       openOnBtc();
       sheet.onTriggerPriceInput('48000.4');
@@ -132,6 +178,73 @@ describe('ProtectiveOrderFormComponent — the 10 $ minimum at the trigger', () 
 
       expect(sheet.triggerPx()).toBe('48000.4');
       expect(sheet.isFormInvalid()).toBe(true);
+    });
+  });
+
+  /** Les SL et les TP se comptent à part ; la somme d'un type ne dépasse pas l'ordre (demandé le 2026-12-23). */
+  describe('when other protections already take a share', () => {
+    const openWith = (remaining: { tp: number; sl: number }) => open('1', { remaining });
+
+    it('proposes what is left of the kind, stop loss or take profit', () => {
+      openWith({ sl: 60, tp: 100 });
+      expect([sheet.sizePercentText(), sheet.sz()]).toEqual(['60', '0.6000']);
+
+      sheet.onKindChange('tp');
+      expect([sheet.sizePercentText(), sheet.sz()]).toEqual(['100', '1.0000']);
+    });
+
+    it('takes no more than what is left, typed as a percentage', () => {
+      openWith({ sl: 60, tp: 100 });
+      sheet.onPriceOffsetInput('4');
+      sheet.onSizePercentInput('80');
+      expect(sheet.sz()).toBe('0.6000');
+
+      sheet.confirm();
+      expect(dismiss).toHaveBeenCalledWith(expect.objectContaining({ sizePercent: 60 }), 'confirm');
+    });
+
+    it('refuses more than what is left, typed as a size, and says so', () => {
+      openWith({ sl: 60, tp: 100 });
+      sheet.onPriceOffsetInput('4');
+      sheet.onSizeInput('0.8');
+
+      expect(sheet.sizeRefusal()).toBe('Exceeds what is left');
+      sheet.confirm();
+      expect(dismiss).not.toHaveBeenCalled();
+    });
+
+    // Après 0,10 sur 0,15, il reste 33,333333 % ; les 0,05 restants font 33,33333333 %, un cheveu de plus.
+    it('takes the whole rest typed as a size, without going over by its rounding', () => {
+      open('0.15', { szDecimals: 2, remaining: { sl: 33.333333, tp: 100 } });
+      sheet.onSizeInput('0.05');
+
+      expect(sheet.sizeRefusal()).toBeNull();
+      expect(sheet.sizePercent()).toBe(33.333333);
+    });
+
+    it('keeps a typed share when the kind changes, within what is left for it', () => {
+      openWith({ sl: 60, tp: 30 });
+      sheet.onSizePercentInput('40');
+      sheet.onKindChange('tp');
+      expect(sheet.sizePercentText()).toBe('30');
+
+      sheet.onKindChange('sl');
+      expect(sheet.sizePercentText()).toBe('40');
+    });
+
+    it('opens on the take profits once the stops cover the whole order', () => {
+      openWith({ sl: 0, tp: 60 });
+      expect([sheet.kind(), sheet.sizePercentText()]).toEqual(['tp', '60']);
+    });
+
+    it('says a kind is covered, and adds nothing more to it', () => {
+      openWith({ sl: 0, tp: 60 });
+      sheet.onKindChange('sl');
+      sheet.onPriceOffsetInput('4');
+
+      expect(sheet.refusal()).toBe('Stop losses already cover the whole order.');
+      sheet.confirm();
+      expect(dismiss).not.toHaveBeenCalled();
     });
   });
 

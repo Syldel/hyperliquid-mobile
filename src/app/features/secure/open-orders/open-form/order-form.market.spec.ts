@@ -336,6 +336,25 @@ describe('OrderFormComponent — market order', () => {
     expect(dismiss).not.toHaveBeenCalled();
   });
 
+  // Deux stops à 60 % passaient : 120 % de la position (relevé le 2026-12-23).
+  it('tells the sheet what the added protections leave, stops and take profits apart', async () => {
+    startMarketBuy(false);
+    const share = (kind: 'tp' | 'sl', sizePercent: number) => ({
+      id: `${kind}${sizePercent}`,
+      kind,
+      label: kind,
+      sizePercent,
+      priceOffsetPercent: 2,
+      isMarket: true,
+    });
+    form.protectiveOrders.set([share('sl', 40), share('tp', 40), share('tp', 60)]);
+    confirmRole = 'cancel';
+
+    await form.openProtectiveOrderModal();
+
+    expect(modalCreate.mock.calls[0][0].componentProps.remaining).toEqual({ tp: 0, sl: 60 });
+  });
+
   it('does not close on an open position left unprotected, and retries only what failed', async () => {
     startMarketBuy();
     form.protectiveOrders.update((list) => [
