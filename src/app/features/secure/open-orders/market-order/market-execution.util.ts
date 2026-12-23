@@ -78,18 +78,18 @@ export function readBookTop(book: HLL2BookResponse | null | undefined): BookTop 
  * de prix des perps (cinq chiffres significatifs, `6 - szDecimals` décimales). L'arrondi peut
  * déplacer le plafond d'une fraction de tick : c'est la valeur ARRONDIE qui s'affiche et qui part,
  * donc ce qui est vu est ce qui est accepté.
+ *
+ * `null` si la grille ne sait pas écrire ce prix : rien à confirmer. Un mid lu au carnet est sur la grille et le
+ * glissement est borné à 10 %, donc ce cas demanderait la grille d'un autre marché.
  */
 export function worstPrice(
   mid: number,
   isBuy: boolean,
   slippagePct: number,
   szDecimals: number,
-): string {
+): string | null {
   const factor = isBuy ? 1 + slippagePct / 100 : 1 - slippagePct / 100;
-  // `roundPrice` peut rendre des zéros de queue (« 2426.6000 » : `toFixed(20)` de 2426,6 vaut
-  // 2426,5999…, mesuré dans le spec). La valeur est juste, l'écriture non : on la normalise, un prix
-  // perp ayant au plus 6 décimales, `String` ne passe jamais en notation exponentielle ici.
-  return String(Number(roundPrice(mid * factor, szDecimals, false)));
+  return roundPrice(mid * factor, szDecimals, false) || null;
 }
 
 /** Ce que le carnet visible dit d'un ordre de cette taille, sans dépasser le prix plafond. */

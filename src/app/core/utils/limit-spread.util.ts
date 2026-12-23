@@ -1,3 +1,5 @@
+import { priceDecimals } from '@syldel/hl-shared-types';
+
 /**
  * Le prix limite `p` d'un ordre déclencheur : ce que l'exchange en fait dépend de son type.
  *
@@ -79,14 +81,10 @@ export function marketTriggerBound(params: {
   if (units === 0n) return '';
   const scale = frac.length + 1;
 
-  // Les décimales que ce prix a le droit d'avoir : le plus petit de deux plafonds.
-  const digits = units.toString();
-  const integerDigits = digits.length - scale;
-  // Un entier a `integerDigits` chiffres significatifs avant la virgule ; sous 1, les zéros
-  // après la virgule ne comptent pas.
-  const bySignificantFigures = integerDigits > 0 ? 5 - integerDigits : 5 + (scale - digits.length);
-  const byGrid = Math.max((params.isSpot ? 8 : 6) - params.szDecimals, 0);
-  const decimals = Math.min(byGrid, Math.max(bySignificantFigures, 0));
+  // Les décimales que ce prix a le droit d'avoir : la règle partagée, sur le produit écrit exactement.
+  const digits = units.toString().padStart(scale + 1, '0');
+  const product = `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+  const decimals = priceDecimals(product, params.szDecimals, params.isSpot ? 'spot' : 'perp');
 
   // Tronqué ; une vente est ensuite relevée d'un tick (voir plus haut).
   const truncated =

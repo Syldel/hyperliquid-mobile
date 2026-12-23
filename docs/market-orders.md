@@ -7,7 +7,7 @@ d'Hyperliquid pendant une mesure en réel. Le code vit dans
 
 ## Ce qui part, et pourquoi sous cette forme
 
-**Un seul IOC, au prix plafond `mid × (1 ± glissement maximal)`**, arrondi sur la grille des perps.
+**Un seul IOC, au prix plafond `mid × (1 ± glissement maximal)`**, arrondi sur la grille des perps (`roundPrice`).
 C'est la forme du SDK Python officiel (`exchange.py`, `market_open` / `market_close`, lu en brut
 le 2026-11-12) : `_slippage_price` sur `all_mids`, puis `{"limit": {"tif": "Ioc"}}`.
 

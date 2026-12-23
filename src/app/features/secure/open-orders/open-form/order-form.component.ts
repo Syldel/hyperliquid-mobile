@@ -99,6 +99,7 @@ import {
   minimumOrderSize,
   notionalPrice,
   orderPricesReady,
+  unwritablePriceRefusal,
   sentSize,
   stopLimitSpread,
   type OrderKind,
@@ -376,7 +377,7 @@ export class OrderFormComponent implements OnInit {
   );
   sizeUsdClass = computed(() => (this.isSizeInvalid() ? 'diff--danger' : ''));
 
-  /** Les prix que l'ordre exige sont des nombres : sinon `"NaN"` partirait au serveur. */
+  /** Les prix que l'ordre exige sont là : un champ vide ne part pas. */
   private pricesReady = computed(() =>
     orderPricesReady({
       orderKind: this.orderKind(),
@@ -695,7 +696,7 @@ export class OrderFormComponent implements OnInit {
       untracked(() => {
         this.priceDefaulted.set(true);
         if (kind === 'limit') {
-          this.limitPx.set(roundPrice(price, this.szDecimals(), !!this.isSpot()));
+          this.limitPx.set(roundPrice(price, this.szDecimals(), this.isSpot()));
         }
       });
     });
@@ -1241,8 +1242,14 @@ export class OrderFormComponent implements OnInit {
     );
   }
 
+  /**
+   * L'ordre tel qu'il part. Les deux prix saisis passent par la **même** règle (`roundPrice`) : le déclencheur
+   * partait tel que saisi et le gateway le tronquait, quand le limite était arrondi. Deux saisies égales
+   * pouvaient donc partir différentes, le limite du mauvais côté du déclencheur (jusqu'au 2026-12-23).
+   */
   buildOrderDetails(): HLOrderDetails {
     const szDec = this.szDecimals();
+    const isSpot = this.isSpot();
 
     // Un ordre au marché ne part pas d'ici (voir `submitMarket`) : ce qui suit ne sert alors qu'aux
     // contrôles du formulaire, actif et taille.
@@ -1254,7 +1261,7 @@ export class OrderFormComponent implements OnInit {
           : {
               trigger: {
                 isMarket: this.isMarket(),
-                triggerPx: this.triggerPx(),
+                triggerPx: roundPrice(this.triggerPx(), szDec, isSpot),
                 tpsl: this.tpsl(),
               },
             };
@@ -1262,7 +1269,7 @@ export class OrderFormComponent implements OnInit {
     return {
       assetName: this.selectedCoin(),
       isBuy: this.isBuy(),
-      limitPx: roundPrice(parseFloat(this.limitPx()), szDec),
+      limitPx: roundPrice(this.limitPx(), szDec, isSpot),
       sz: roundSize(parseFloat(this.sz()), szDec),
       reduceOnly: this.reduceOnly(),
       orderType,
@@ -1305,6 +1312,18 @@ export class OrderFormComponent implements OnInit {
 
     if (!order.assetName || !order.sz || !this.pricesReady()) {
       this.error.set('Please fill in all required fields.');
+      return;
+    }
+
+    const unwritable = unwritablePriceRefusal({
+      orderKind: this.orderKind(),
+      limitPx: this.limitPx(),
+      triggerPx: this.triggerPx(),
+      szDecimals: this.szDecimals(),
+      isSpot: this.isSpot(),
+    });
+    if (unwritable) {
+      this.error.set(unwritable);
       return;
     }
 

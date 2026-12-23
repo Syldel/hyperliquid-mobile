@@ -42,8 +42,8 @@ describe('readBookTop', () => {
 
 describe('worstPrice', () => {
   it('puts a buy above the mid by the max slippage, on the perp price grid', () => {
-    // 100005 × 1,01 = 101005,05 → cinq chiffres significatifs.
-    expect(worstPrice(100005, true, 1, 5)).toBe('101010');
+    // 100005 × 1,01 = 101005,05 → l'entier le plus proche : au-delà de cinq chiffres, un entier reste permis.
+    expect(worstPrice(100005, true, 1, 5)).toBe('101005');
   });
 
   it('puts a sell below the mid', () => {
@@ -53,6 +53,11 @@ describe('worstPrice', () => {
   it('keeps the decimals a small price needs', () => {
     // ETH-like : 2414,5 × 1,005 = 2426,5725 → 2426,6 (5 chiffres significatifs, 4 décimales permises).
     expect(worstPrice(2414.5, true, 0.5, 2)).toBe('2426.6');
+  });
+
+  // Un plafond à 0 se lirait comme un plancher de vente : tout prix acceptable.
+  it('has no worst price rather than a zero when the grid cannot write it', () => {
+    expect(worstPrice(0.03, false, 1, 5)).toBeNull();
   });
 });
 

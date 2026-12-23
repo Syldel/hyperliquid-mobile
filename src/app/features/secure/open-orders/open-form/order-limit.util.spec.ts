@@ -10,6 +10,7 @@ import {
   minimumOrderSize,
   notionalPrice,
   sentSize,
+  unwritablePriceRefusal,
   type LimitFromTriggerInput,
 } from './order-limit.util';
 
@@ -48,6 +49,14 @@ describe('limitFromTrigger', () => {
 
     it('rounds like the exchange: five significant figures, decimals capped by the size decimals', () => {
       expect(limitFromTrigger(create({ triggerPx: '100', tpsl: 'tp', isBuy: true }))).toBe('101.5');
+    });
+
+    // `String(parseFloat(…))` écrivait 9.5e-7, que le gateway refuse, et « NaN » quand il n'y a pas de prix.
+    it('writes a very small limit in full, and proposes nothing when the grid cannot write it', () => {
+      const spot = { szDecimals: 0, isSpot: true };
+
+      expect(limitFromTrigger(create({ ...spot, triggerPx: '0.000001' }))).toBe('0.00000095');
+      expect(limitFromTrigger(create({ triggerPx: '0.0001', szDecimals: 5 }))).toBe('');
     });
   });
 
@@ -340,6 +349,40 @@ describe('sentSize', () => {
 
   it('is not a number when nothing readable was typed', () => {
     expect(sentSize('', 4)).toBeNaN();
+  });
+});
+
+describe('unwritablePriceRefusal', () => {
+  const typed = {
+    orderKind: 'trigger' as const,
+    limitPx: '84.1',
+    triggerPx: '88.5',
+    szDecimals: 2,
+    isSpot: false,
+  };
+
+  it('says nothing of prices the market can take, even off its grid: those are rounded', () => {
+    expect(unwritablePriceRefusal(typed)).toBeNull();
+    expect(unwritablePriceRefusal({ ...typed, triggerPx: '88.55251' })).toBeNull();
+  });
+
+  it('names the price at fault, as typed, and what the market takes', () => {
+    expect(unwritablePriceRefusal({ ...typed, triggerPx: '0.00001' })).toBe(
+      'The trigger price "0.00001" cannot be sent: this market takes a plain number above zero, with at most 4 decimals.',
+    );
+    expect(unwritablePriceRefusal({ ...typed, limitPx: '1e-5' })).toContain('limit price "1e-5"');
+  });
+
+  it('counts the two more decimals of a spot market', () => {
+    const small = { ...typed, orderKind: 'limit' as const, limitPx: '0.00001' };
+
+    expect(unwritablePriceRefusal(small)).toContain('at most 4 decimals');
+    expect(unwritablePriceRefusal({ ...small, isSpot: true })).toBeNull();
+  });
+
+  it('only judges the prices the order carries', () => {
+    expect(unwritablePriceRefusal({ ...typed, orderKind: 'limit', triggerPx: '' })).toBeNull();
+    expect(unwritablePriceRefusal({ ...typed, orderKind: 'market', limitPx: '' })).toBeNull();
   });
 });
 

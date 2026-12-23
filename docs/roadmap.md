@@ -1249,8 +1249,8 @@ Règles de cohérence, toutes mesurées dans le navigateur le 2026-10-16 :
   le type et TP/SL sont ceux de l'ordre — y compris quand on **remet** le déclencheur à sa valeur
   d'origine après l'avoir changé. Dès qu'ils changent, le limite suit.
 - **Un prix manquant bloque l'envoi.** Avec une taille valable, un limite ou un déclencheur vide
-  laissait le bouton actif et partait avec `limitPx: "NaN"` (`roundPrice(NaN)` rend la chaîne
-  `"NaN"`, truthy) ; c'est le serveur qui refusait. `orderPricesReady` le bloque avant.
+  laissait le bouton actif et partait avec `limitPx: "NaN"` (`roundPrice(NaN)` rendait alors la
+  chaîne `"NaN"`, truthy) ; c'est le serveur qui refusait. `orderPricesReady` le bloque avant.
 
 **Deux régressions attrapées avant de committer.** Le premier garde de modification coupait _tout_
 recalcul, y compris le suivi du limite quand on change le déclencheur (mesuré : il restait à 80000

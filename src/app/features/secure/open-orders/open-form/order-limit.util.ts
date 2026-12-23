@@ -1,3 +1,4 @@
+import { MAX_PRICE_DECIMALS } from '@syldel/hl-shared-types';
 import { roundPrice, roundSize } from '@utils/hl-rounding.utils';
 import { limitSpread, marketTriggerBound, type TriggerKind } from '@utils/limit-spread.util';
 import { MIN_ORDER_VALUE_USD } from '@utils/order-minimum.utils';
@@ -74,7 +75,7 @@ export function limitFromTrigger(input: LimitFromTriggerInput): string | null {
 
   const spread = limitSpread(input.tpsl);
   const factor = input.isBuy ? 1 + spread : 1 - spread;
-  return String(parseFloat(roundPrice(trigger * factor, input.szDecimals, input.isSpot)));
+  return roundPrice(trigger * factor, input.szDecimals, input.isSpot);
 }
 
 /** Un prix saisi est exploitable : un nombre strictement positif. */
@@ -84,10 +85,9 @@ export function isPositivePrice(text: string): boolean {
 }
 
 /**
- * Les prix dont l'ordre a besoin sont là. Sans ce contrôle, `roundPrice(parseFloat(''))`
- * rend la chaîne `"NaN"` — qui est truthy : le bouton restait actif et l'ordre partait avec
- * `limitPx: "NaN"` (mesuré le 2026-10-16), c'est le serveur qui le refusait. Un ordre
- * déclencheur a besoin des DEUX : le déclencheur, et le limite qui en est dérivé ou saisi.
+ * Les prix dont l'ordre a besoin sont là. Sans ce contrôle, le bouton restait actif sur un champ vide
+ * et l'ordre partait avec `limitPx: "NaN"` (mesuré le 2026-10-16), c'est le serveur qui le refusait. Un
+ * ordre déclencheur a besoin des DEUX : le déclencheur, et le limite qui en est dérivé ou saisi.
  */
 export function orderPricesReady(input: {
   orderKind: OrderKind;
@@ -99,6 +99,29 @@ export function orderPricesReady(input: {
   if (input.orderKind === 'market') return true;
   if (!isPositivePrice(input.limitPx)) return false;
   return input.orderKind !== 'trigger' || isPositivePrice(input.triggerPx);
+}
+
+/**
+ * Un prix saisi que la grille du marché ne sait pas écrire, dit avant l'envoi, ou `null`. Il partait à 0
+ * jusqu'au 2026-12-23, et c'est le gateway qui le refusait. Un ordre au marché n'a pas de prix saisi.
+ */
+export function unwritablePriceRefusal(input: {
+  orderKind: OrderKind;
+  limitPx: string;
+  triggerPx: string;
+  szDecimals: number;
+  isSpot: boolean;
+}): string | null {
+  const { orderKind, limitPx, triggerPx, szDecimals, isSpot } = input;
+  if (orderKind === 'market') return null;
+
+  const typed: Array<[string, string]> = [['limit', limitPx]];
+  if (orderKind === 'trigger') typed.unshift(['trigger', triggerPx]);
+  const refused = typed.find(([, price]) => roundPrice(price, szDecimals, isSpot) === '');
+  if (!refused) return null;
+
+  const decimals = Math.max(MAX_PRICE_DECIMALS[isSpot ? 'spot' : 'perp'] - szDecimals, 0);
+  return `The ${refused[0]} price "${refused[1]}" cannot be sent: this market takes a plain number above zero, with at most ${decimals} decimals.`;
 }
 
 /**

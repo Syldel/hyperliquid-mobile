@@ -698,6 +698,67 @@ describe('OrderFormComponent — price wiring', () => {
     });
   });
 
+  // Ce qui part est déjà sur la grille du marché : le gateway tronque le reste sans le dire.
+  describe('the prices it sends', () => {
+    const BRENTOIL = { universe: [{ name: 'xyz:BRENTOIL', szDecimals: 2, maxLeverage: 20 }] };
+    const placeOrder = vi.fn(() => of({ status: 'ok' }));
+
+    beforeEach(() => {
+      placeOrder.mockClear();
+      metaFor = (coin) =>
+        coin === 'PURR/USDC'
+          ? of({ kind: 'spot', szDecimals: 2 } as MarketMeta)
+          : of(readPerpMarketMeta(BRENTOIL as never, coin));
+    });
+
+    function open(coin: string): void {
+      create((component) => (component.defaultCoin = coin));
+      (form as unknown as { hlGateway: { placeOrder: unknown } }).hlGateway.placeOrder = placeOrder;
+      form.sz.set('1');
+    }
+
+    // Le déclencheur partait tel que saisi, tronqué à 88.552 ; le limite, arrondi à 88.553 : une vente dont le
+    // limite est au-dessus du déclencheur peut se déclencher sans s'exécuter.
+    it('sends a limit and a trigger typed equal as the same price', () => {
+      open('xyz:BRENTOIL');
+      form.orderKind.set('trigger');
+      form.isMarket.set(false);
+      settle();
+      form.triggerPx.set('88.5525');
+      settle();
+      form.onLimitInput('88.5525');
+      settle();
+
+      const order = form.buildOrderDetails();
+
+      expect(order.limitPx).toBe('88.553');
+      expect(order.orderType).toMatchObject({ trigger: { triggerPx: '88.553' } });
+    });
+
+    it('keeps the decimals of a spot price', () => {
+      open('PURR/USDC');
+      form.limitPx.set('0.12346');
+
+      expect(form.buildOrderDetails().limitPx).toBe('0.12346');
+    });
+
+    it('sends nothing for a price the market cannot take, and says which one', () => {
+      open('xyz:BRENTOIL');
+      form.limitPx.set('0.00001');
+      settle();
+
+      form.submit();
+
+      expect(placeOrder).not.toHaveBeenCalled();
+      expect(form.error()).toContain('limit price "0.00001" cannot be sent');
+
+      form.limitPx.set('88.5');
+      form.submit();
+
+      expect(placeOrder).toHaveBeenCalledTimes(1);
+    });
+  });
+
   /**
    * Un refus d'ensemble de l'exchange (HTTP 200, `status: 'err'`), relayé tel quel par le gateway :
    * la forme mesurée le 2026-10-29 pour un agent que Hyperliquid ne connaît pas.
