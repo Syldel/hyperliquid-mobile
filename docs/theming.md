@@ -458,6 +458,10 @@ plus proche du sombre ; mais un disque gris sur le blanc d'une carte pèse plus 
 sur une carte sombre, et l'utilisateur l'a trouvé trop foncé (2026-12-22). Le disque se détache peu de
 la carte ; c'est le glyphe qui identifie le contrôle, et l'ombre portée dessine le bord.
 
+Même défaut sur l'intervalle choisi au-dessus du chart (`.iv-btn--active`) : un `white` en dur sur `primary`, 15,87:1
+en clair et **2,48:1** en sombre, signalé à l'œil par l'utilisateur le 2026-12-23. Un texte posé sur une couleur
+d'Ionic prend le `-contrast` de cette couleur, qui s'inverse avec elle : 8,47:1 en sombre, le clair inchangé.
+
 ### Une carte se détache en étant plus claire que sa page
 
 En clair, les cartes de la watchlist étaient du blanc de la page : seule leur ombre les dessinait (relevé par

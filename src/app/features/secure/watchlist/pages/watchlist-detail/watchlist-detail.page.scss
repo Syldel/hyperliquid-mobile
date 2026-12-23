@@ -170,9 +170,11 @@
     background 0.15s,
     color 0.15s;
 
+  // Le texte vient du thème avec son fond : `primary` est foncé en clair et clair en sombre, où un blanc fixe
+  // tombait à 2,48:1.
   &--active {
     background: var(--ion-color-primary);
-    color: white;
+    color: var(--ion-color-primary-contrast);
     font-weight: 700;
   }
 }
