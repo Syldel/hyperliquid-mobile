@@ -9,9 +9,7 @@
 
 <ion-content class="ion-padding">
   <p class="window">
-    <span class="side" [style.background]="sideColor()">
-      {{ position().side === 'LONG' ? 'Long' : 'Short' }}
-    </span>
+    <app-side-badge [badge]="sideBadge(position().side)" />
     {{ position().entryTime | date: 'MMM d, HH:mm' }} →
     @if (lastExitTime(); as exitTime) {
       {{ exitTime | date: 'MMM d, HH:mm' }}

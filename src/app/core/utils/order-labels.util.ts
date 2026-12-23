@@ -1,3 +1,4 @@
+import type { PositionSide } from '@syldel/trading-shared-types';
 import { isPerpMarket } from './market-kind.util';
 
 /**
@@ -57,6 +58,15 @@ export function orderSideBadge(coin: string, isBuy: boolean): SideBadge {
 /** Le badge d'une **position** : son côté. */
 export function positionSideBadge(coin: string, isLong: boolean): SideBadge {
   return sideOf(coin, isLong);
+}
+
+/**
+ * Le badge d'une position de **backtest** : le côté que le bot écrit dans son rapport, LONG ou SHORT. Le
+ * genre du marché n'y entre pas : la simulation ne connaît que ces deux côtés, et les tableaux du rapport
+ * les nomment de même.
+ */
+export function backtestSideBadge(side: PositionSide): SideBadge {
+  return { text: side, tone: side === 'LONG' ? 'success' : 'danger' };
 }
 
 const FILL_DIR = /^(?:Open|Close) (?:Long|Short)$/;

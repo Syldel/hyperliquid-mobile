@@ -31,8 +31,10 @@ import type {
   IExchangeStrategy,
   PositionSide,
 } from '@syldel/trading-shared-types';
+import { backtestSideBadge } from '@utils/order-labels.util';
 import { addIcons } from 'ionicons';
 import { locateOutline } from 'ionicons/icons';
+import { SideBadgeComponent } from '@shared/components/side-badge/side-badge.component';
 import { POSITION_COLORS } from '../../services/strategy-positions-pane.service';
 import {
   backtestLimits,
@@ -137,6 +139,7 @@ const HOLD_LABEL = 'Buy and hold';
     IonIcon,
     IonText,
     EquityCurveComponent,
+    SideBadgeComponent,
   ],
   templateUrl: './backtest-report-modal.component.html',
   styleUrls: ['./backtest-report-modal.component.scss'],
@@ -182,9 +185,9 @@ export class BacktestReportModalComponent implements OnInit {
   readonly formatDuration = formatDuration;
   readonly formatPriceForDisplay = formatPriceForDisplay;
   readonly percentTone = percentTone;
+  /** L'en-tête d'un tableau, en casse ordinaire comme ses colonnes ; une position porte la pastille. */
   readonly sideLabel = (side: PositionSide) => SIDE_LABELS[side];
-  readonly sideColor = (side: PositionSide) =>
-    side === 'LONG' ? POSITION_COLORS.long : POSITION_COLORS.short;
+  readonly sideBadge = backtestSideBadge;
 
   // Calculés une fois : une entrée de modale ne change pas de sa vie, et un
   // `computed` qui n'en dépendrait que d'elle ne se recalculerait jamais —

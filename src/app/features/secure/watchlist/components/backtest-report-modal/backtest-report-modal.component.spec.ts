@@ -148,6 +148,9 @@ function report(overrides: Partial<BacktestReport> = {}): BacktestReport {
   };
 }
 
+const badgesIn = (host: HTMLElement) =>
+  [...host.querySelectorAll('app-side-badge ion-badge')].map((badge) => badge.textContent?.trim());
+
 describe('BacktestReportModalComponent', () => {
   let fixture: ComponentFixture<BacktestReportModalComponent>;
   let modalCtrl: {
@@ -405,6 +408,36 @@ describe('BacktestReportModalComponent', () => {
    * ne peut pas être moins profond que les clôtures, et le courant distingue un
    * creux refermé d'un creux ouvert.
    */
+  // Trois listes, trois gabarits : une pastille écrite à part dans l'une d'elles se lirait « Long »
+  // quand Open Orders et Trade History disent « LONG ».
+  it('writes the side of a position with the badge of the order lists, in its three lists', () => {
+    const host = mount(
+      report({
+        trades: [trade(2 * H, 3 * H, 101, { gross: 1, net: 1 })],
+        openPositions: [
+          {
+            side: 'SHORT',
+            entryTime: 8 * H,
+            entryPrice: 100,
+            entryKind: 'signal',
+            entryCause: { kind: 'signal', branches: null },
+            size: 1,
+            exits: [],
+            remaining: 1,
+            markTime: 10 * H,
+            markPrice: 99,
+            unrealizedGrossPercent: 1,
+            unrealizedNetPercent: 1,
+          },
+        ],
+        carriedIn: [
+          { side: 'LONG', entryTime: H, entryPrice: 100, exitTime: 2 * H, exitPrice: 101 },
+        ],
+      }),
+    );
+    expect(badgesIn(host)).toEqual(['SHORT', 'LONG', 'LONG']);
+  });
+
   it('puts the three drawdown readings side by side', () => {
     const host = mount(
       report({

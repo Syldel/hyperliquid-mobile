@@ -1,4 +1,5 @@
 import {
+  backtestSideBadge,
   fillSideBadge,
   orderSideBadge,
   positionSideBadge,
@@ -26,6 +27,13 @@ describe('positionSideBadge', () => {
   it('says the side of the position', () => {
     expect(positionSideBadge('xyz:NVDA', false)).toEqual({ text: 'SHORT', tone: 'danger' });
     expect(positionSideBadge('ETH', true)).toEqual({ text: 'LONG', tone: 'success' });
+  });
+});
+
+describe('backtestSideBadge', () => {
+  it('looks like the badge of an order on a perp', () => {
+    expect(backtestSideBadge('LONG')).toEqual(orderSideBadge('ETH', true));
+    expect(backtestSideBadge('SHORT')).toEqual(orderSideBadge('ETH', false));
   });
 });
 

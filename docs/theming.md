@@ -462,6 +462,10 @@ Même défaut sur l'intervalle choisi au-dessus du chart (`.iv-btn--active`) : u
 en clair et **2,48:1** en sombre, signalé à l'œil par l'utilisateur le 2026-12-23. Un texte posé sur une couleur
 d'Ionic prend le `-contrast` de cette couleur, qui s'inverse avec elle : 8,47:1 en sombre, le clair inchangé.
 
+Et sur les pastilles de côté du rapport de backtest et de l'explication d'un trade : un blanc en dur sur le vert et le
+rouge des bougies, 1,97:1 et 3,81:1. Elles prennent `app-side-badge`, la pastille d'Open Orders et de Trade History,
+dont le texte suit le thème (décidé par l'utilisateur le 2026-12-23).
+
 ### Une carte se détache en étant plus claire que sa page
 
 En clair, les cartes de la watchlist étaient du blanc de la page : seule leur ombre les dessinait (relevé par

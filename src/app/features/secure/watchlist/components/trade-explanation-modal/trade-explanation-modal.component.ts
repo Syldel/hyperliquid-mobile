@@ -27,8 +27,9 @@ import type {
   RuleVerdict,
 } from '@syldel/trading-shared-types';
 import { extractErrorMessage } from '@utils/hl-error.utils';
+import { backtestSideBadge } from '@utils/order-labels.util';
 import { firstValueFrom } from 'rxjs';
-import { POSITION_COLORS } from '../../services/strategy-positions-pane.service';
+import { SideBadgeComponent } from '@shared/components/side-badge/side-badge.component';
 import { explanationSections, type ExplanationSection } from '../../utils/trade-explanation.util';
 
 const VERDICT_GLYPHS: Record<'true' | 'false' | 'unknown', string> = {
@@ -59,7 +60,16 @@ const VERDICT_NAMES: Record<'true' | 'false' | 'unknown', string> = {
   selector: 'app-trade-explanation-modal',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, IonHeader, IonToolbar, IonTitle, IonButtons, IonButton, IonContent],
+  imports: [
+    DatePipe,
+    IonHeader,
+    IonToolbar,
+    IonTitle,
+    IonButtons,
+    IonButton,
+    IonContent,
+    SideBadgeComponent,
+  ],
   templateUrl: './trade-explanation-modal.component.html',
   styleUrls: ['./trade-explanation-modal.component.scss'],
 })
@@ -81,8 +91,7 @@ export class TradeExplanationModalComponent implements OnInit {
   readonly error = signal<string | null>(null);
   readonly sections = signal<ExplanationSection[]>([]);
 
-  readonly sideColor = () =>
-    this.position().side === 'LONG' ? POSITION_COLORS.long : POSITION_COLORS.short;
+  readonly sideBadge = backtestSideBadge;
   readonly lastExitTime = () => this.position().exits.at(-1)?.time ?? null;
 
   async ngOnInit(): Promise<void> {

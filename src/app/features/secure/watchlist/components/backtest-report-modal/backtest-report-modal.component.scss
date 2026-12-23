@@ -141,16 +141,11 @@ ion-note.down {
   }
 }
 
-// Mêmes couleurs que la bande de positions (`POSITION_COLORS`), passées en style
-// depuis le composant : une seule source pour le vert du long et le rouge du short.
+// La colonne du badge de côté (`app-side-badge`). LONG est plus court que SHORT : sans largeur commune, les dates ne
+// s'alignaient pas d'une ligne à l'autre. La boîte est ici parce que l'hôte du badge est en `display: contents`.
 .side {
+  display: inline-flex;
   min-width: 44px;
-  padding: 2px 6px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  text-align: center;
-  color: #fff;
 }
 
 // Le bouton qui recentre le chart : la cible de 44 px qu'un pouce atteint sans toucher la ligne.

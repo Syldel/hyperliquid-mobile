@@ -339,8 +339,8 @@
     <ion-list inset>
       @for (position of report().openPositions; track position.entryTime + position.side) {
         <ion-item button detail="false" (click)="explain(position)">
-          <span slot="start" class="side" [style.background]="sideColor(position.side)">
-            {{ sideLabel(position.side) }}
+          <span slot="start" class="side">
+            <app-side-badge [badge]="sideBadge(position.side)" />
           </span>
           <ion-label>
             <h3>Since {{ position.entryTime | date: 'MMM d, HH:mm' }}</h3>
@@ -389,8 +389,8 @@
           detail="false"
           (click)="focus({ entryTime: position.entryTime, exitTime: position.exitTime })"
         >
-          <span slot="start" class="side" [style.background]="sideColor(position.side)">
-            {{ sideLabel(position.side) }}
+          <span slot="start" class="side">
+            <app-side-badge [badge]="sideBadge(position.side)" />
           </span>
           <ion-label>
             <h3>
@@ -473,9 +473,7 @@
     <ion-list inset>
       @for (trade of tradesNewestFirst(); track trade.entryTime + trade.side) {
         <ion-item button detail="false" (click)="explain(trade)">
-          <span slot="start" class="side" [style.background]="sideColor(trade.side)">
-            {{ sideLabel(trade.side) }}
-          </span>
+          <span slot="start" class="side"><app-side-badge [badge]="sideBadge(trade.side)" /></span>
           <ion-label>
             <h3>
               {{ trade.entryTime | date: 'MMM d, HH:mm' }} →

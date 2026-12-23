@@ -96,13 +96,13 @@ describe('TradeExplanationModalComponent', () => {
   let sent: TradeExplanationRequest[];
   let answer: () => Observable<TradeExplanation>;
 
-  async function mount(): Promise<HTMLElement> {
+  async function mount(position: ExplainedPosition = POSITION): Promise<HTMLElement> {
     fixture = TestBed.createComponent(TradeExplanationModalComponent);
     fixture.componentRef.setInput('name', 'EMA cross');
     fixture.componentRef.setInput('strategyId', 's1');
     fixture.componentRef.setInput('strategy', STRATEGY);
     fixture.componentRef.setInput('request', REQUEST);
-    fixture.componentRef.setInput('position', POSITION);
+    fixture.componentRef.setInput('position', position);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -127,6 +127,14 @@ describe('TradeExplanationModalComponent', () => {
         { provide: BotService, useValue: { ruleBuilderGrammar: signal(null) } },
       ],
     });
+  });
+
+  // La même pastille que la ligne du rapport qu'on vient de toucher.
+  it('writes the side with the badge of the order lists', async () => {
+    const side = (host: HTMLElement) =>
+      host.querySelector('app-side-badge ion-badge')?.textContent?.trim();
+    expect(side(await mount())).toBe('LONG');
+    expect(side(await mount({ ...POSITION, side: 'SHORT' }))).toBe('SHORT');
   });
 
   it('sends the request of the report as it was, with the position and its strategy', async () => {
