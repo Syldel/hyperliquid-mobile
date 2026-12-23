@@ -589,7 +589,7 @@ describe('OrderFormComponent — market order', () => {
     });
 
     // Relevé le 2026-11-13 : la saisie valait 10 $, la taille envoyée, arrondie, moins.
-    it('judges the 10 $ minimum on the rounded size, and says what will be sent', () => {
+    it('judges the 10 $ minimum on the rounded size, and shows it once the field is left', () => {
       create();
       form.currentPrice.set(71000);
       settle(); // la taille par défaut d'abord : elle écraserait la saisie.
@@ -598,14 +598,10 @@ describe('OrderFormComponent — market order', () => {
       settle();
       expect(form.sizeUsd()).toBeCloseTo(9.94, 10);
       expect(form.isSizeInvalid()).toBe(true);
-      expect(form.sizeRoundingNote()).toBe('Sent as 0.00014: 5 decimals on this pair.');
-    });
+      expect(form.sz()).toBe('0.000144'); // rien ne bouge pendant la frappe.
 
-    it('says nothing about rounding when the size fits the pair precision', () => {
-      create();
-      form.sz.set('0.00015');
-      settle();
-      expect(form.sizeRoundingNote()).toBeNull();
+      form.settle('sz');
+      expect(form.sz()).toBe('0.00014');
     });
   });
 

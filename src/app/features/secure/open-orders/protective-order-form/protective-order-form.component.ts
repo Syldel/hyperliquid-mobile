@@ -28,6 +28,7 @@ import {
   SegmentValue,
 } from '@ionic/angular/standalone';
 import { roundSize } from '@utils/hl-rounding.utils';
+import { settledSize } from '../open-form/order-limit.util';
 import { protectiveMinimumRefusal } from '@utils/order-minimum.utils';
 import {
   buildProtectiveOrderDetails,
@@ -87,7 +88,14 @@ export class ProtectiveOrderFormComponent implements OnInit {
   kind = signal<ProtectiveOrderKind>('sl');
   isMarket = signal(true);
 
+  /**
+   * Ce que garde la protection, taille et prix : un pourcentage de l'ordre principal, pour qu'elle suive celui-ci
+   * quand on change son prix ou sa taille ensuite. Entier de sa précision, et seulement **affiché** à deux
+   * décimales : coupé, un stop saisi à 45000 partait à 45002 (jusqu'au 2026-12-23).
+   */
   sizePercent = signal(100);
+  private readonly offsetPercent = signal(0);
+  sizePercentText = signal('100');
   sz = signal('');
 
   triggerPx = signal('');
@@ -160,7 +168,7 @@ export class ProtectiveOrderFormComponent implements OnInit {
       {
         kind: this.kind(),
         sizePercent: this.sizePercent(),
-        priceOffsetPercent: parseFloat(this.priceOffsetPercent()) || 0,
+        priceOffsetPercent: this.offsetPercent(),
         isMarket: this.isMarket(),
       },
     );
@@ -190,6 +198,7 @@ export class ProtectiveOrderFormComponent implements OnInit {
   }
 
   onSizePercentInput(value: string): void {
+    this.sizePercentText.set(value);
     this.sizePercent.set(parseFloat(value) || 0);
 
     const pct = parseFloat(value);
@@ -205,8 +214,15 @@ export class ProtectiveOrderFormComponent implements OnInit {
     const szNum = parseFloat(value);
     const max = this.maxSz();
     if (!isNaN(szNum) && max) {
-      this.sizePercent.set(Math.round((szNum / max) * 100));
+      const pct = (szNum / max) * 100;
+      this.sizePercent.set(pct);
+      this.sizePercentText.set(String(Number(pct.toFixed(2))));
     }
+  }
+
+  /** On quitte le champ : il montre la taille qui partira. */
+  settleSize(): void {
+    this.sz.set(settledSize(this.sz(), this.szDecimals));
   }
 
   onTriggerPriceInput(value: string): void {
@@ -215,6 +231,7 @@ export class ProtectiveOrderFormComponent implements OnInit {
     const limit = this.mainLimitPxNum();
     if (!isNaN(price) && limit) {
       const pct = (Math.abs(price - limit) / limit) * 100;
+      this.offsetPercent.set(pct);
       this.priceOffsetPercent.set(pct.toFixed(2));
     }
   }
@@ -222,18 +239,26 @@ export class ProtectiveOrderFormComponent implements OnInit {
   onPriceOffsetInput(value: string): void {
     this.priceOffsetPercent.set(value);
     const pct = parseFloat(value);
+    this.offsetPercent.set(pct || 0);
     if (isNaN(pct)) return;
+    this.triggerPx.set(this.triggerFromOffset());
+  }
 
-    const triggerPx = computeProtectiveTriggerPx(
+  /** On quitte le champ : il montre le prix que donne le pourcentage, celui qui partira. */
+  settleTrigger(): void {
+    if (this.isTriggerValid()) this.triggerPx.set(this.triggerFromOffset() || this.triggerPx());
+  }
+
+  private triggerFromOffset(): string {
+    return computeProtectiveTriggerPx(
       {
         isBuy: this.mainIsBuy,
         limitPx: this.mainLimitPx,
         szDecimals: this.szDecimals,
         isSpot: this.isSpotAsset,
       },
-      { kind: this.kind(), priceOffsetPercent: pct },
+      { kind: this.kind(), priceOffsetPercent: this.offsetPercent() },
     );
-    this.triggerPx.set(triggerPx);
   }
 
   dismiss(): void {
@@ -248,7 +273,7 @@ export class ProtectiveOrderFormComponent implements OnInit {
       kind: this.kind(),
       label: this.kind() === 'tp' ? 'Take Profit' : 'Stop Loss',
       sizePercent: this.sizePercent(),
-      priceOffsetPercent: parseFloat(this.priceOffsetPercent()) || 0,
+      priceOffsetPercent: this.offsetPercent(),
       isMarket: this.isMarket(),
     };
 

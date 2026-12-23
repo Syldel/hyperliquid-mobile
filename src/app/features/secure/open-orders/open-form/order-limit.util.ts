@@ -174,6 +174,25 @@ export function sentSize(sz: string, szDecimals: number): number {
 }
 
 /**
+ * Ce qu'un champ de prix montre quand on le quitte : le prix qui partira. Pas de message d'arrondi à côté : il
+ * alourdissait la saisie sans rien changer à la décision (choix de l'utilisateur, 2026-12-23).
+ *
+ * Un prix qui part tel quel garde son écriture : `limitFromTrigger` reconnaît un ordre existant au texte de son
+ * déclencheur, et réécrire « 80000.0 » en « 80000 » lui ferait remplacer le vrai limite de l'ordre. Un prix que le
+ * marché ne sait pas écrire reste aussi : l'envoi le refuse en le nommant (`unwritablePriceRefusal`).
+ */
+export function settledPrice(typed: string, szDecimals: number, isSpot: boolean): string {
+  const sent = roundPrice(typed, szDecimals, isSpot);
+  return sent === '' || Number(sent) === Number(typed) ? typed : sent;
+}
+
+/** La même chose pour la taille (`sentSize`). Une saisie sous le plus petit pas se lit donc 0. */
+export function settledSize(typed: string, szDecimals: number): string {
+  const sent = sentSize(typed, szDecimals);
+  return Number.isNaN(sent) || sent === Number(typed) ? typed : roundSize(sent, szDecimals);
+}
+
+/**
  * La taille par défaut : la plus petite qui atteint `MIN_ORDER_VALUE_USD` au prix donné, à la
  * précision de la paire, donc arrondie AU-DESSUS. L'ancienne, `(10 / prix).toFixed(6)`, partait
  * arrondie au plus proche et pouvait tomber sous 10 $.

@@ -42,7 +42,7 @@
         inputmode="decimal"
         max="100"
         min="0"
-        [value]="sizePercent()"
+        [value]="sizePercentText()"
         (ionInput)="onSizePercentInput($event.detail.value ?? '')"
       />
     </ion-item>
@@ -61,6 +61,7 @@
         inputmode="decimal"
         [value]="sz()"
         (ionInput)="onSizeInput($event.detail.value ?? '')"
+        (ionBlur)="settleSize()"
       />
     </ion-item>
   </div>
@@ -89,6 +90,7 @@
         placeholder="0.00"
         [value]="triggerPx()"
         (ionInput)="onTriggerPriceInput($event.detail.value ?? '')"
+        (ionBlur)="settleTrigger()"
       />
     </ion-item>
   </div>

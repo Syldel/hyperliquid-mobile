@@ -118,12 +118,10 @@
                  dit pas est une valeur dont on ne sait pas qui l'a choisie. Deux lignes
                  courtes : sur une seule, la colonne (150 px à 360) la tronquait. -->
               @if (limitOrigin(); as origin) {
-                <div class="limit-origin">
-                  <div class="current-price-hint" [class.diff--danger]="isLimitSideInvalid()">
-                    {{ origin.pct >= 0 ? '+' : '' }}{{ origin.pct | number: '1.2-2' }}% from trigger
-                  </div>
-                  <div class="current-price-hint">({{ origin.label }})</div>
+                <div class="current-price-hint" [class.diff--danger]="isLimitSideInvalid()">
+                  {{ origin.pct >= 0 ? '+' : '' }}{{ origin.pct | number: '1.2-2' }}% from trigger
                 </div>
+                <div class="current-price-hint">({{ origin.label }})</div>
               }
             </ion-label>
             <ion-input
@@ -133,15 +131,13 @@
               [value]="limitPx()"
               [disabled]="limitLocked()"
               (ionInput)="onLimitInput($event.detail.value ?? '')"
+              (ionBlur)="settle('limitPx')"
             />
           </ion-item>
         }
         <ion-item lines="full">
           <ion-label position="stacked">
             <div>Size</div>
-            @if (sizeRoundingNote(); as note) {
-              <div class="current-price-hint size-rounding-note">{{ note }}</div>
-            }
             @if (sizeUsd(); as usd) {
               <div class="current-price-hint" [class]="sizeUsdClass()">
                 ≈ {{ usd | number: '1.2-2' }} $
@@ -174,6 +170,7 @@
             placeholder="0.00"
             [value]="sz()"
             (ionInput)="sz.set($event.detail.value ?? '')"
+            (ionBlur)="settle('sz')"
           />
         </ion-item>
       </div>
@@ -232,6 +229,7 @@
             placeholder="0.00"
             [value]="triggerPx()"
             (ionInput)="triggerPx.set($event.detail.value ?? '')"
+            (ionBlur)="settle('triggerPx')"
           />
         </ion-item>
         <ion-item lines="full">
@@ -334,7 +332,7 @@
                 </div>
                 <div class="current-price-hint">
                   {{ getProtectiveSize(p) }}
-                  <span class="sub-hint">({{ p.sizePercent }}% of size)</span>
+                  <span class="sub-hint">({{ p.sizePercent | number: '1.0-2' }}% of size)</span>
                 </div>
                 @if (protectiveRefusals().get(p.id); as refusal) {
                   <div class="protective-refusal" role="alert">{{ refusal }}</div>

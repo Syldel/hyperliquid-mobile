@@ -101,6 +101,8 @@ import {
   orderPricesReady,
   unwritablePriceRefusal,
   sentSize,
+  settledPrice,
+  settledSize,
   stopLimitSpread,
   type OrderKind,
   type OriginalTriggerOrder,
@@ -344,14 +346,6 @@ export class OrderFormComponent implements OnInit {
 
   /** La taille qui partira, arrondie à la précision de la paire (`sentSize`). */
   sentSz = computed(() => sentSize(this.sz(), this.szDecimals()));
-
-  /** La saisie a plus de décimales que la paire n'en prend : dire ce qui partira. */
-  sizeRoundingNote = computed(() => {
-    const typed = parseFloat(this.sz());
-    const sent = this.sentSz();
-    if (Number.isNaN(typed) || Number.isNaN(sent) || Math.abs(typed - sent) < 1e-12) return null;
-    return `Sent as ${roundSize(sent, this.szDecimals())}: ${this.szDecimals()} decimals on this pair.`;
-  });
 
   sizeUsd = computed(() => {
     const sz = this.sentSz();
@@ -657,6 +651,20 @@ export class OrderFormComponent implements OnInit {
     const order = this.existingOrder;
     if (!this.isModify() || !order?.isTrigger) return null;
     return { ...OrderFormComponent.triggerStateOf(order), limitPx: order.limitPx };
+  }
+
+  /**
+   * On quitte un champ : il prend la valeur qui partira, pour que ce qu'on lit soit ce qu'on envoie. Pas avant que
+   * la grille de CE marché soit lue : ce serait celle d'un autre.
+   */
+  settle(field: 'limitPx' | 'triggerPx' | 'sz'): void {
+    if (this.marketMeta() !== 'ok') return;
+    const typed = this[field]();
+    const settled =
+      field === 'sz'
+        ? settledSize(typed, this.szDecimals())
+        : settledPrice(typed, this.szDecimals(), this.isSpot());
+    this[field].set(settled);
   }
 
   /** Saisie manuelle du prix limite. Vider le champ rend la main au prix dérivé. */

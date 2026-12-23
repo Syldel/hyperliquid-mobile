@@ -1,6 +1,11 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ModalController } from '@ionic/angular/standalone';
-import { ProtectiveOrderFormComponent } from './protective-order-form.component';
+import { roundSize } from '@utils/hl-rounding.utils';
+import { computeProtectiveTriggerPx } from '@utils/protective-order.utils';
+import {
+  ProtectiveOrderFormComponent,
+  type ProtectiveOrderResult,
+} from './protective-order-form.component';
 
 /**
  * ============================================================================
@@ -53,6 +58,81 @@ describe('ProtectiveOrderFormComponent — the 10 $ minimum at the trigger', () 
 
     sheet.confirm();
     expect(dismiss).toHaveBeenCalledWith(expect.objectContaining({ kind: 'sl' }), 'confirm');
+  });
+
+  /**
+   * Une protection garde des POURCENTAGES de l'ordre principal, jamais le prix ni la taille saisis : quand on change
+   * ensuite l'ordre, elle le suit. C'est voulu (confirmé le 2026-12-23) ; le prix saisi ne sert qu'à les obtenir.
+   */
+  describe('what it keeps of a typed price and size', () => {
+    const kept = () => {
+      sheet.confirm();
+      return dismiss.mock.calls[0][0] as ProtectiveOrderResult;
+    };
+    const triggerFor = (limitPx: string, p: ProtectiveOrderResult) =>
+      computeProtectiveTriggerPx({ isBuy: true, limitPx, szDecimals: 5, isSpot: false }, p);
+
+    function openOnBtc(): void {
+      open('0.125');
+      Object.assign(sheet, { coin: 'BTC', mainLimitPx: '47162', szDecimals: 5 });
+    }
+
+    // Coupé à deux décimales, 4,58 % rendait 45002.
+    it('gives back the very price that was typed', () => {
+      openOnBtc();
+      sheet.onTriggerPriceInput('45000');
+
+      expect(sheet.priceOffsetPercent()).toBe('4.58');
+      expect(triggerFor('47162', kept())).toBe('45000');
+    });
+
+    it('keeps no price: the protection follows the main order when its price changes', () => {
+      openOnBtc();
+      sheet.onTriggerPriceInput('45000');
+      const protection = kept();
+
+      expect(Object.values(protection)).not.toContain('45000');
+      // 45000 / 47162 = 0,954158… : la même part de 50000 vaut 47707,9.
+      expect(triggerFor('50000', protection)).toBe('47708');
+    });
+
+    it('takes a typed percentage as it is', () => {
+      openOnBtc();
+      sheet.onPriceOffsetInput('5');
+
+      expect(sheet.triggerPx()).toBe('44804'); // 47162 × 0,95 = 44803,9
+      expect(kept().priceOffsetPercent).toBe(5);
+    });
+
+    // Arrondie au pourcent, 0,03 sur 0,125 (24 %) tombait juste, mais 0,0301 (24,08 %) partait à 0,03.
+    it('gives back the very size that was typed, shown as a short percentage', () => {
+      openOnBtc();
+      sheet.onPriceOffsetInput('5');
+      sheet.onSizeInput('0.0301');
+
+      expect(sheet.sizePercentText()).toBe('24.08');
+      expect(roundSize((0.125 * kept().sizePercent) / 100, 5)).toBe('0.03010');
+    });
+
+    it('shows, once a field is left, what will be sent', () => {
+      openOnBtc();
+      sheet.onTriggerPriceInput('45000.4');
+      sheet.settleTrigger();
+      sheet.onSizeInput('0.0301049');
+      sheet.settleSize();
+
+      expect(sheet.triggerPx()).toBe('45000');
+      expect(sheet.sz()).toBe('0.03010');
+    });
+
+    it('leaves a price on the wrong side as typed: the sheet refuses it, it does not replace it', () => {
+      openOnBtc();
+      sheet.onTriggerPriceInput('48000.4');
+      sheet.settleTrigger();
+
+      expect(sheet.triggerPx()).toBe('48000.4');
+      expect(sheet.isFormInvalid()).toBe(true);
+    });
   });
 
   it('counts only the protected share of the size', () => {

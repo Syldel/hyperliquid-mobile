@@ -81,11 +81,12 @@
   }
 }
 
-/* Le libellé empilé d'Ionic est réduit à 75 % : sa boîte de mise en page est plus petite que ce
-   qui est peint, et la dernière ligne venait toucher la valeur saisie (mesuré à 360 px, mode
-   déclencheur, quatre lignes sous « Limit price »). Cette marge rend la place. */
-.limit-origin {
-  margin-bottom: 10px;
+/* Ionic réduit un libellé empilé à 75 % et le descend de 50 % de sa hauteur (`label.md.css`) : il dépasse donc
+   d'un quart de sa hauteur, et un libellé de plusieurs lignes touche puis recouvre la valeur saisie (mesuré à
+   360 px le 2026-12-23 : 9 px à cinq lignes). Descendu de 25 %, son bas suit sa boîte quel que soit le nombre de
+   lignes ; les 9 px gardent l'écart qu'Ionic donne à un libellé de deux lignes. */
+ion-label.md[position='stacked'] {
+  transform: translateY(calc(25% + 9px)) scale(0.75);
 }
 
 .current-price-hint {
@@ -227,13 +228,4 @@
   font-weight: 500;
   white-space: normal;
   margin-top: 2px;
-}
-
-/* « Sent as 0.0050: 4 decimals on this pair. » : la taille envoyée n'est pas celle saisie, à
-   vérifier — un avertissement, dans le jaune « texte » comme `guard-notice--warning`. Une phrase
-   dans une demi-colonne, donc à la ligne. */
-.size-rounding-note {
-  color: var(--ion-color-warning-shade);
-  font-weight: 500;
-  white-space: normal;
 }

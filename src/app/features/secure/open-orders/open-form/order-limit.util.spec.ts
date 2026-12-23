@@ -10,6 +10,8 @@ import {
   minimumOrderSize,
   notionalPrice,
   sentSize,
+  settledPrice,
+  settledSize,
   unwritablePriceRefusal,
   type LimitFromTriggerInput,
 } from './order-limit.util';
@@ -383,6 +385,40 @@ describe('unwritablePriceRefusal', () => {
   it('only judges the prices the order carries', () => {
     expect(unwritablePriceRefusal({ ...typed, orderKind: 'limit', triggerPx: '' })).toBeNull();
     expect(unwritablePriceRefusal({ ...typed, orderKind: 'market', limitPx: '' })).toBeNull();
+  });
+});
+
+describe('settledPrice', () => {
+  it('is the price that will be sent, on the grid of the market', () => {
+    expect(settledPrice('85.5525', 2, false)).toBe('85.553');
+    expect(settledPrice('47162.4', 5, false)).toBe('47162');
+    expect(settledPrice('0.12346', 2, false)).toBe('0.1235');
+    expect(settledPrice('0.12346', 2, true)).toBe('0.12346');
+  });
+
+  // `limitFromTrigger` compare des textes : « 80000 » pour « 80000.0 » passerait pour une saisie.
+  it('keeps the writing of a price that is sent as it is', () => {
+    expect(settledPrice('80000.0', 5, false)).toBe('80000.0');
+    expect(settledPrice('85.50', 2, false)).toBe('85.50');
+  });
+
+  it.each(['', '0.00001', '0', '-3'])(
+    'leaves "%s" alone: there is no price to put there',
+    (typed) => {
+      expect(settledPrice(typed, 2, false)).toBe(typed);
+    },
+  );
+});
+
+describe('settledSize', () => {
+  it('is the size that will be sent, down to a zero that nobody can miss', () => {
+    expect(settledSize('0.1234', 2)).toBe('0.12');
+    expect(settledSize('0.001', 2)).toBe('0.00');
+  });
+
+  it('keeps the writing of a size that is sent as it is, and an empty field empty', () => {
+    expect(settledSize('0.5', 2)).toBe('0.5');
+    expect(settledSize('', 2)).toBe('');
   });
 });
 

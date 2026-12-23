@@ -735,10 +735,69 @@ describe('OrderFormComponent — price wiring', () => {
       expect(order.orderType).toMatchObject({ trigger: { triggerPx: '88.553' } });
     });
 
+    // Ce qu'on lit est ce qui part, sans message à côté.
+    it('shows, once a field is left, the very price it will send', () => {
+      open('xyz:BRENTOIL');
+      form.orderKind.set('trigger');
+      form.isMarket.set(false);
+      settle();
+      form.triggerPx.set('85.5525');
+      form.settle('triggerPx');
+      settle();
+      form.onLimitInput('81.27491');
+      form.settle('limitPx');
+      settle();
+
+      const order = form.buildOrderDetails();
+
+      expect([form.limitPx(), form.triggerPx()]).toEqual(['81.275', '85.553']);
+      expect(order.limitPx).toBe(form.limitPx());
+      expect(order.orderType).toMatchObject({ trigger: { triggerPx: form.triggerPx() } });
+    });
+
+    // Passer sur le déclencheur d'un ordre existant ne doit pas remplacer son vrai limite par le défaut.
+    it('leaves an existing order as it is when its trigger field is only visited', () => {
+      create(
+        (component) =>
+          (component.existingOrder = {
+            oid: 1,
+            coin: 'xyz:BRENTOIL',
+            side: 'A',
+            limitPx: '80.0',
+            triggerPx: '85.50',
+            sz: '1',
+            reduceOnly: true,
+            isTrigger: true,
+            orderType: 'Stop Limit',
+          } as unknown as HLFrontendOpenOrder),
+      );
+
+      form.settle('triggerPx');
+      settle();
+
+      expect(form.limitPx()).toBe('80.0');
+    });
+
+    // La grille en place est alors un défaut, ou celle du marché précédent.
+    it('rewrites nothing while the grid of the market is not read', () => {
+      metaFor = () => new Subject<MarketMeta>();
+      open('xyz:BRENTOIL');
+      form.limitPx.set('88.55251');
+      form.sz.set('0.12345');
+
+      form.settle('limitPx');
+      form.settle('sz');
+
+      expect(form.marketMeta()).toBe('loading');
+      expect([form.limitPx(), form.sz()]).toEqual(['88.55251', '0.12345']);
+    });
+
     it('keeps the decimals of a spot price', () => {
       open('PURR/USDC');
-      form.limitPx.set('0.12346');
+      form.limitPx.set('0.12346'); // cinq décimales : un perp de cette taille n'en prend que quatre.
+      form.settle('limitPx');
 
+      expect(form.limitPx()).toBe('0.12346');
       expect(form.buildOrderDetails().limitPx).toBe('0.12346');
     });
 

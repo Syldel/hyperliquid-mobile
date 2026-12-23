@@ -349,6 +349,18 @@ entrée : il garde celui que le compte a sur la paire. À trancher avant de code
 **valeur de position**, pas une marge (section suivante). Changer le levier ne changerait donc que la
 marge bloquée et le prix de liquidation, pas la somme investie, sauf à redéfinir le ratio.
 
+## Fait : un champ d'ordre prend la valeur qui partira, sans message (2026-12-23)
+
+Prix limite, déclencheur et taille s'arrondissent à la grille du marché **quand on quitte le champ** (`settledPrice`,
+`settledSize`) : 85,5525 devient 85.553 sur `xyz:BRENTOIL`. Rien ne bouge pendant la frappe. Des notes « Sent as … »
+au-dessus des champs ont été essayées puis retirées, choix de l'utilisateur : sur un téléphone elles alourdissent la
+saisie, et l'arrondi de l'exchange ne change pas une décision. Les messages qui en changent une restent (minimum de
+10 $, mauvais côté du marché, paire du bot), et un prix que le marché ne sait pas écrire est toujours refusé à l'envoi.
+
+**Une protection garde un pourcentage, jamais un prix : c'est voulu.** Elle suit ainsi l'ordre principal quand on change
+son prix ou sa taille. Le pourcentage se garde entier et ne se coupe qu'à l'affichage : coupé à deux décimales, un stop
+saisi à 45000 pour une entrée BTC à 47162 partait à 45002.
+
 ## Fait : la somme que vaut le ratio, dans « Edit Pair » (2026-12-12)
 
 Relevé sur une paire réelle (`xyz:BRENTOIL`, ratio de 10 %, 21,38 USDC sur le compte). Le montant existait
@@ -1872,6 +1884,12 @@ Profit Limit"`, `triggerCondition: "Price above 81959"`.
     le gateway du VPS. Piège rencontré en la faisant : dans `historicalOrders`, un ordre rempli ou
     annulé dans la milliseconde de sa pose porte `open` et son état final au **même**
     `statusTimestamp` — laisser gagner `open` comptait 62 ordres ouverts sur un compte qui en avait un.
+
+19. **⚠️ Un prix entier de plus de cinq chiffres.** Au-dessus de 99 999, un BTC part à l'unité près
+    (`123457`), par la règle partagée, depuis le 2026-12-23 ; avant, l'app l'arrondissait à cinq chiffres
+    (`123460`). La doc d'Hyperliquid permet tout prix entier, mais aucun ordre réel ne l'a confirmé
+    (`nest-hyperliquid-gateway/docs/tick-and-lot-size.md`). L'échec serait un refus, visible. À regarder au
+    premier ordre BTC passé au-dessus de ce prix.
 
 ## Précédent
 
