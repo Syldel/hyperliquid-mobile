@@ -1443,9 +1443,8 @@ l'identifiant d'actif qu'elle enverrait, pas la réponse du gateway. Les deux `n
 ont été retirés le 2026-12-22, avec leurs dérogations : le cache compare au nom de protocole, la liste des ordres prend
 le nom tel quel. ⚠️ Les **outcomes** (`#<encodage>`, `+<encodage>`) étaient lus comme des
 perps tant que `hl-shared-types` ne les distinguait pas : repris dans la section suivante (types partagés 0.0.28).
-⚠️ Des résolutions de noms simultanées (`resolveCoins` sur une liste) lancent
-autant de requêtes `spotMeta` identiques que de noms avant la première réponse : le service ne regroupe pas les
-requêtes en vol (existant, non corrigé, poids non chiffré).
+~~Des résolutions de noms simultanées lançaient autant de requêtes `spotMeta` identiques que de noms avant la première
+réponse~~ : corrigé le 2026-12-22 (`2dae7ff`), elles partagent une seule lecture (`spotMetaRead`), et un test le garde.
 
 ## Les outcomes (HIP-4) sont nommés pour ce qu'ils sont, et refusés (2026-10-20)
 

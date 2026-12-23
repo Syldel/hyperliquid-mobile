@@ -26,6 +26,18 @@ Ce document existe pour éviter de les réapprendre.
 Le volume vit sur le pane des bougies mais avec sa propre échelle (`priceScaleId: 'volume'`,
 `scaleMargins: { top: 0.8 }`), ce qui le tasse en bas sans toucher à l'échelle des prix.
 
+**L'axe des prix et le prix en tête montrent les décimales du marché**, lues dans les bougies (`candlePriceFormat`) :
+trois pour `xyz:BRENTOIL`, aucune pour `BTC`. La librairie en montre deux partout si on ne lui dit rien, et 88,618 se
+lisait « 88.62 » jusqu'au 2026-12-23. Le format est posé sur la série de bougies, la première de l'échelle : les
+indicateurs et les expressions tracés sur les prix le suivent.
+
+La règle d'Hyperliquid (`priceDecimals`, dans `hl-shared-types`) donne le même nombre, mesuré le 2026-12-23 sur 11 séries
+de 9 marchés, HIP-3 et spot compris, et un test les confronte. Elle demande le `szDecimals` du marché, donc une lecture
+de plus (20 de poids), qui peut échouer : on s'en passe pour afficher. Pour un prix qui part vers l'exchange, c'est elle.
+
+⚠️ Les panes à part gardent les deux décimales par défaut : un MACD ou un ATR sur une paire à quelques centimes s'y
+lit « 0.00 ». Lu dans le code, non corrigé.
+
 ---
 
 # Ce qui est peint n'est pas ce qui est posé

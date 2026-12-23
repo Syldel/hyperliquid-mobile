@@ -131,6 +131,7 @@ import {
   strategiesSignallingOnFormingCandle,
 } from '../../utils/forming-candle.util';
 import { mayForceRefresh } from '../../utils/forced-refresh.util';
+import { candlePriceFormat } from '../../utils/candle-price-format.util';
 import {
   analysisCandlesReadAt,
   formatCandlesReadAt,
@@ -1355,6 +1356,8 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   // ── Candle rendering ───────────────────────────────────────────────────────
 
   private renderCandles(candles: CandleSnapshot[]): void {
+    // Toute l'échelle suit : les indicateurs posés sur les prix prennent le format de la première série.
+    this.candleSeries?.applyOptions({ priceFormat: candlePriceFormat(candles) });
     this.candleSeries?.setData(
       candles.map((c) => ({
         time: Math.floor(c.t / 1000) as UTCTimestamp,
@@ -1438,14 +1441,11 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     const change = ((last - first) / first) * 100;
     const changeAbs = last - first;
 
+    const { formatter } = candlePriceFormat(candles);
+
     this.priceChange.set(change);
-    this.priceChangeAbs.set(
-      (changeAbs >= 0 ? '+' : '') +
-        (Math.abs(changeAbs) < 1 ? changeAbs.toFixed(6) : changeAbs.toFixed(2)),
-    );
-    this.currentPrice.set(
-      last < 1 ? last.toFixed(6) : last < 100 ? last.toFixed(4) : last.toFixed(2),
-    );
+    this.priceChangeAbs.set((changeAbs >= 0 ? '+' : '') + formatter(changeAbs));
+    this.currentPrice.set(formatter(last));
   }
 
   // ── Canvas overlay ─────────────────────────────────────────────────────────
