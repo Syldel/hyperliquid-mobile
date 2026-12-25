@@ -1,4 +1,4 @@
-import { Component, effect, inject, untracked } from '@angular/core';
+import { Component, effect, inject, untracked, ChangeDetectionStrategy } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { AuthService } from '@auth/auth.service';
 import { Platform } from '@ionic/angular';
@@ -13,6 +13,7 @@ import { WatchlistSyncService } from './features/secure/watchlist/services/watch
   selector: 'app-root',
   imports: [RouterOutlet],
   template: '<router-outlet></router-outlet>',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: true,
 })
 export class AppComponent {

@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, input, output, ChangeDetectionStrategy } from '@angular/core';
 import {
   IonBackButton,
   IonButtons,
@@ -44,6 +44,7 @@ export type StartButtonType = 'menu' | 'back' | 'none';
       </ion-toolbar>
     </ion-header>
   `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./page-header.component.scss'],
 })
 export class PageHeaderComponent {

@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   FormBuilder,
@@ -32,6 +32,7 @@ import { loginErrorMessage } from './login-error-message';
   templateUrl: './login-modal.page.html',
   styleUrls: ['./login-modal.page.scss'],
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     IonToolbar,
     IonButton,

@@ -14,18 +14,18 @@
     "importHelpers": true,
     "target": "ES2022",
     "module": "preserve",
-    "baseUrl": "src",
     "paths": {
-      "@auth/*": ["app/core/auth/*"],
-      "@api/*": ["app/core/api/*"],
-      "@storage/*": ["app/core/storage/*"],
-      "@sync/*": ["app/core/sync/*"],
-      "@models/*": ["app/core/models/*"],
-      "@services/*": ["app/core/services/*"],
-      "@pipes/*": ["app/core/pipes/*"],
-      "@utils/*": ["app/core/utils/*"],
-      "@shared/*": ["app/shared/*"],
-      "@features/*": ["app/features/*"]
+      "@auth/*": ["./src/app/core/auth/*"],
+      "@api/*": ["./src/app/core/api/*"],
+      "@storage/*": ["./src/app/core/storage/*"],
+      "@sync/*": ["./src/app/core/sync/*"],
+      "@models/*": ["./src/app/core/models/*"],
+      "@services/*": ["./src/app/core/services/*"],
+      "@pipes/*": ["./src/app/core/pipes/*"],
+      "@utils/*": ["./src/app/core/utils/*"],
+      "@shared/*": ["./src/app/shared/*"],
+      "@features/*": ["./src/app/features/*"],
+      "environments/*": ["./src/environments/*"]
     }
   },
   "angularCompilerOptions": {

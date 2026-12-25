@@ -1,5 +1,13 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import {
   IonBadge,
   IonItem,
@@ -37,6 +45,7 @@ import { Observable } from 'rxjs';
     DatePipe,
   ],
   templateUrl: './history.page.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./history.page.scss'],
 })
 export class HistoryPage extends MenuBasePage {

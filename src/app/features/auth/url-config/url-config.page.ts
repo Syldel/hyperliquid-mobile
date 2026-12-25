@@ -1,4 +1,4 @@
-import { Component, inject, input, OnInit, output } from '@angular/core';
+import { Component, inject, input, OnInit, output, ChangeDetectionStrategy } from '@angular/core';
 import {
   FormBuilder,
   FormControl,
@@ -44,6 +44,7 @@ type FormConfig = {
     ReactiveFormsModule,
     PageHeaderComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [ModalController],
 })
 export class UrlConfigPage implements OnInit {

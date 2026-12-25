@@ -1,4 +1,4 @@
-import { Component, computed, inject, OnInit } from '@angular/core';
+import { Component, computed, inject, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { AuthService } from '@auth/auth.service';
 import { AgentStatusService } from '@services/agent-status.service';
@@ -53,6 +53,7 @@ import {
     VersionMismatchBannerComponent,
   ],
   templateUrl: './menu.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./menu.component.scss'],
 })
 export class MenuComponent implements OnInit {

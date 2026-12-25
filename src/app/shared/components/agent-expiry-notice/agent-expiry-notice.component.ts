@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, ChangeDetectionStrategy } from '@angular/core';
 import { IonIcon } from '@ionic/angular/standalone';
 import { AgentStatusService } from '@services/agent-status.service';
 import { agentExpirySummary } from '@utils/agent-expiry.util';
@@ -38,6 +38,7 @@ import { alertCircleOutline, warningOutline } from 'ionicons/icons';
       </div>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './agent-expiry-notice.component.scss',
 })
 export class AgentExpiryNoticeComponent {

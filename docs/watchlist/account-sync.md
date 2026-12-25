@@ -1120,9 +1120,11 @@ synchronisation du volet remises à zéro dans son stockage, contre le vrai comp
 ## ⚠️ Ouvert
 
 - **La paire dans la requête est éprouvée côté compte** (étape 4b), avec `HYPE/USDC` et
-  `xyz:BRENTOIL`, échappées ou non. Lu dans Angular 21 (`standardEncoding` de `HttpParams`) : il
-  échappe la valeur, puis y remet `@`, `:`, `/` et quelques autres, que la RFC 3986 permet dans une
-  requête ; `HYPE/USDC` part donc tel quel. Éprouvé à l'étape 5d sur la requête qu'Angular construit
+  `xyz:BRENTOIL`, échappées ou non. Lu dans Angular (`standardEncoding` de `HttpParams`) : la
+  valeur est échappée, sauf `@`, `:`, `/` et quelques autres, que la RFC 3986 permet dans une
+  requête ; `HYPE/USDC` part donc tel quel. Angular 22 a réécrit cette fonction : comparée à celle
+  de la 21 sur ces noms et sur chaque caractère de U+0020 à U+024F, le résultat est le même
+  (2026-12-25). Éprouvé à l'étape 5d sur la requête qu'Angular construit
   (`chart-layout-api.service.spec.ts`, `urlWithParams`), et vu sur le réseau du navigateur à
   l'étape 5f. Reste la WebView du téléphone.
 - **La taille d'un chart** reste estimée, pas mesurée sur la watchlist réelle du téléphone.

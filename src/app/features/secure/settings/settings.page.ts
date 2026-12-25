@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, ChangeDetectionStrategy } from '@angular/core';
 import {
   IonContent,
   IonItem,
@@ -30,6 +30,7 @@ import { PageHeaderComponent } from '@shared/components/page-header/page-header.
     PageHeaderComponent,
     SmartDecimalPipe,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './settings.page.html',
 })
 export class SettingsPage extends MenuBasePage {

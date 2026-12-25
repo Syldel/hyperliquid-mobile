@@ -1,5 +1,13 @@
 import { DecimalPipe, PercentPipe } from '@angular/common';
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { IonButton, IonItem, IonLabel, IonText, ModalController } from '@ionic/angular/standalone';
 import { SmartDecimalPipe } from '@pipes/smart-decimal.pipe';
 import { MiniChartComponent } from '@shared/components/mini-chart/mini-chart.component';
@@ -31,6 +39,7 @@ import { CoveragePieComponent } from '../coverage-pie/coverage-pie.component';
     PercentPipe,
   ],
   templateUrl: './position-item.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./position-item.component.scss'],
 })
 export class PositionItemComponent {

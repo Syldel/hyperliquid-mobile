@@ -11,6 +11,7 @@ import {
   signal,
   TemplateRef,
   untracked,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import { AuthService } from '@auth/auth.service';
 import {
@@ -57,6 +58,7 @@ export interface PageHeaderParams {
     DatePipe,
   ],
   templateUrl: './refreshable-layout.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./refreshable-layout.component.scss'],
 })
 export class RefreshableLayoutComponent<T> implements OnInit {

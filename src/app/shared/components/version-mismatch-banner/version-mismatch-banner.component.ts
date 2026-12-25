@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { IonButton, IonIcon } from '@ionic/angular/standalone';
 import { BotService } from '@services/bot.service';
 import { addIcons } from 'ionicons';
@@ -21,6 +21,7 @@ import { closeOutline, warningOutline } from 'ionicons/icons';
   standalone: true,
   imports: [IonIcon, IonButton],
   templateUrl: './version-mismatch-banner.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./version-mismatch-banner.component.scss'],
 })
 export class VersionMismatchBannerComponent {

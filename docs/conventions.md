@@ -139,9 +139,14 @@ Composants **standalone**, signaux partout : `signal`, `computed`, `input()`. Le
 primitive devant une fonctionnalité nouvelle, l'état exact du dépôt et ce qui y reste
 d'ancien : [angular.md](angular.md).
 
-⚠️ `ChangeDetectionStrategy.OnPush` était annoncé ici comme acquis. Relevé le 2026-09-29 :
-**18 composants applicatifs sur 51** le posent. En zoneless c'est un raffinement de
-performance, pas une question de correction — mais la phrase était fausse.
+`ChangeDetectionStrategy.OnPush` est posé sur **tous** les composants applicatifs depuis le
+passage à Angular 22 (2026-12-25), où c'est aussi le défaut ; le lint refuse `Eager`.
+
+En `OnPush`, un enfant ne se redessine pas quand son parent modifie **sur place** un objet qu'il
+lui a passé (un `FormArray`) : la référence de l'entrée n'a pas changé. Un formulaire réactif y
+échappe pour `touched`, `status` et `pristine`, qui sont des signaux internes d'Angular lus par
+chaque `formControlName` (lu dans `@angular/forms` 22.3.4). La **valeur** d'un contrôle, elle, n'en
+est pas un : la règle du `markForCheck()` ci-dessous reste entière.
 
 Les modales Ionic reçoivent leurs entrées via `componentProps: { x: () => valeur }`.
 Ionic affecte les `componentProps` directement sur l'instance ; une fonction est donc ce
@@ -150,7 +155,7 @@ qu'un `input()` signal peut consommer de façon interchangeable.
 ## Cette app est **zoneless** : rien ne se repeint tout seul
 
 `zone.js` n'est pas une dépendance du projet — pas même transitive. C'est le défaut
-d'Angular 21, et ça change la règle la plus fondamentale de l'affichage : **une valeur
+depuis Angular 21, et ça change la règle la plus fondamentale de l'affichage : **une valeur
 modifiée hors d'un signal ou d'une liaison d'évènement ne provoque aucune détection de
 changement.** Le DOM garde l'ancienne valeur jusqu'à ce qu'autre chose réveille Angular.
 

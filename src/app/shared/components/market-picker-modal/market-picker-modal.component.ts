@@ -1,4 +1,12 @@
-import { Component, computed, inject, input, OnInit, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  inject,
+  input,
+  OnInit,
+  signal,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { ModalController } from '@ionic/angular';
 import {
   IonBadge,
@@ -60,6 +68,7 @@ export type MarketType = 'perp' | 'spot' | 'hip3';
   ],
   providers: [ModalController],
   templateUrl: './market-picker-modal.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./market-picker-modal.component.scss'],
 })
 export class MarketPickerModalComponent implements OnInit {

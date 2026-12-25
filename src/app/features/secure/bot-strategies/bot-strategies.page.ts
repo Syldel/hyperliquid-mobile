@@ -1,5 +1,12 @@
 import { TitleCasePipe, UpperCasePipe } from '@angular/common';
-import { Component, computed, inject, resource, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  inject,
+  resource,
+  signal,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import type { HttpErrorResponse } from '@angular/common/http';
 import {
   AlertController,
@@ -157,6 +164,7 @@ export interface ToggleElement {
     UpperCasePipe,
   ],
   templateUrl: './bot-strategies.page.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./bot-strategies.page.scss'],
 })
 export class BotStrategiesPage extends MenuBasePage {

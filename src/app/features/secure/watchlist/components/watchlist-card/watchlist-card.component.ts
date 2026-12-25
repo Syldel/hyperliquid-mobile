@@ -11,6 +11,7 @@ import {
   signal,
   untracked,
   viewChild,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import {
   AlertController,
@@ -53,6 +54,7 @@ import type { WatchlistItemChanges } from '../../utils/watchlist-store.util';
   templateUrl: './watchlist-card.component.html',
   styleUrls: ['./watchlist-card.component.scss'],
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [CommonModule, IonCard, IonCardContent, IonIcon, IonSkeletonText, SmartDecimalPipe],
 })
 export class WatchlistCardComponent implements OnDestroy {

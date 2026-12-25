@@ -7,6 +7,7 @@ import {
   input,
   output,
   signal,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import {
@@ -114,6 +115,7 @@ const ADVICE_COLORS: Record<ProtectionAdvice['level'], string> = {
     IonToggle,
   ],
   templateUrl: './protection-list-editor.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./protection-list-editor.component.scss'],
 })
 export class ProtectionListEditorComponent {

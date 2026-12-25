@@ -1,4 +1,4 @@
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, input, output, ChangeDetectionStrategy } from '@angular/core';
 import {
   IonIcon,
   IonItem,
@@ -17,6 +17,7 @@ import { LoginWallet } from '../login-wallet.interface';
   standalone: true,
   imports: [IonItemSliding, IonItem, IonLabel, IonIcon, IonItemOptions, IonItemOption],
   templateUrl: './wallet-item.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./wallet-item.component.scss'],
 })
 export class WalletItemComponent {

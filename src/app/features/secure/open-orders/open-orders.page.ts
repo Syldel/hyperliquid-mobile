@@ -8,6 +8,7 @@ import {
   OnInit,
   signal,
   untracked,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
@@ -67,6 +68,7 @@ import { trailingStopSummary, trailingStopView } from './trailing-stop-view.util
     IonFabButton,
   ],
   templateUrl: './open-orders.page.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./open-orders.page.scss'],
 })
 export class OpenOrdersPage extends MenuBasePage implements OnInit {

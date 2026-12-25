@@ -7,6 +7,7 @@ import {
   input,
   output,
   signal,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import {
@@ -81,6 +82,7 @@ import {
     IonToggle,
   ],
   templateUrl: './latent-list-editor.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./latent-list-editor.component.scss'],
 })
 export class LatentListEditorComponent {

@@ -1,10 +1,11 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 
 @Component({
   selector: 'app-liquid-spinner',
   standalone: true,
   imports: [],
   templateUrl: './liquid-spinner.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './liquid-spinner.component.scss',
 })
 export class LiquidSpinnerComponent {

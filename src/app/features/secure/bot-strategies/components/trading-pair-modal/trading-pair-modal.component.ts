@@ -9,6 +9,7 @@ import {
   OnInit,
   resource,
   signal,
+  ChangeDetectionStrategy,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
@@ -173,6 +174,7 @@ export interface TradingPairModalResult {
     IonInput,
   ],
   templateUrl: './trading-pair-modal.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./trading-pair-modal.component.scss'],
 })
 export class TradingPairModalComponent implements OnInit {

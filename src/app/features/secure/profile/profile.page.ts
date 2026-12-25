@@ -1,4 +1,4 @@
-import { Component, computed, inject, OnInit } from '@angular/core';
+import { Component, computed, inject, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import {
   IonButton,
   IonContent,
@@ -33,6 +33,7 @@ import { TokenExpiryComponent } from './components/token-expiry.component';
     TokenExpiryComponent,
     AgentWalletComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './profile.page.html',
 })
 export class ProfilePage extends MenuBasePage implements OnInit {

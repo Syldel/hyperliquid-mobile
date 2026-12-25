@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, ChangeDetectionStrategy } from '@angular/core';
 import { IonBadge, IonItem, IonLabel } from '@ionic/angular/standalone';
 import { AgentStatusService } from '@services/agent-status.service';
 import { agentExpirySummary, formatLikeDashboard } from '@utils/agent-expiry.util';
@@ -18,6 +18,7 @@ import { formatEthereumAddress } from '@utils/ethereum-utils';
   standalone: true,
   imports: [IonItem, IonLabel, IonBadge],
   templateUrl: './agent-wallet.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './agent-wallet.component.scss',
 })
 export class AgentWalletComponent {

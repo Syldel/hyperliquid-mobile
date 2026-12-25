@@ -1,4 +1,4 @@
-import { Component, inject, input, output } from '@angular/core';
+import { Component, inject, input, output, ChangeDetectionStrategy } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import {
   IonButton,
@@ -16,6 +16,7 @@ import { add } from 'ionicons/icons';
   standalone: true,
   imports: [ReactiveFormsModule, IonButton, IonIcon, IonItem, IonLabel, IonInput, IonSpinner],
   templateUrl: 'wallet-form.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./wallet-form.scss'],
 })
 export class WalletFormComponent {

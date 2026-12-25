@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { IonItem, IonLabel, IonList, IonNote } from '@ionic/angular/standalone';
 import { HyperliquidInfoService } from '@services/hyperliquid-info.service';
 import { MenuBasePage } from '@shared/components/base-page/menu-base-page';
@@ -9,6 +9,7 @@ import { HLSpotBalance } from '@syldel/hl-shared-types';
   selector: 'app-balances',
   standalone: true,
   imports: [RefreshableLayoutComponent, IonList, IonItem, IonLabel, IonNote],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './balances.page.html',
 })
 export class BalancesPage extends MenuBasePage {

@@ -1,5 +1,14 @@
 import { DatePipe, DecimalPipe } from '@angular/common';
-import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Component,
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  signal,
+  untracked,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { addIcons } from 'ionicons';
 import { informationCircleOutline } from 'ionicons/icons';
@@ -58,6 +67,7 @@ import { interval, Observable } from 'rxjs';
     IonToolbar,
   ],
   templateUrl: './user-fills.page.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./user-fills.page.scss'],
 })
 export class UserFillsPage extends MenuBasePage {

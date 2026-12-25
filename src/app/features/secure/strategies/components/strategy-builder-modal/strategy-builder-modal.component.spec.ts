@@ -1,5 +1,6 @@
-import { signal } from '@angular/core';
+import { signal, type DebugElement } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { AlertController, ModalController, ToastController } from '@ionic/angular/standalone';
 import { BotService } from '@services/bot.service';
 import type {
@@ -15,7 +16,9 @@ import {
   withBlockRules,
   type StrategyDocument,
 } from '../../models/strategy-document.model';
+import { LatentListEditorComponent } from '../../../bot-strategies/components/latent-list-editor/latent-list-editor.component';
 import { latentEntryGroup } from '../../../bot-strategies/components/latent-list-editor/latent-list.form';
+import { ProtectionListEditorComponent } from '../../../bot-strategies/components/protection-list-editor/protection-list-editor.component';
 import { protectiveEntryGroup } from '../../../bot-strategies/components/protection-list-editor/protection-list.form';
 import type { SaveOutcome } from '../../domain/library-sync.util';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
@@ -221,6 +224,35 @@ describe('StrategyBuilderModalComponent save flow', () => {
       distance: { unit: 'ATR', value: 1 },
       sizePercent: 50,
     });
+  });
+
+  // Le toast dit « marked below » : les champs fautifs doivent se voir. Les éditeurs sont `OnPush`
+  // et leur `FormArray` garde la même référence ; c'est Angular qui les réveille, l'état `touched`
+  // d'un contrôle étant un signal que lit chaque `formControlName` (vérifié dans 22.3.4).
+  it('shows the fields at fault in the list editors when it refuses to save', async () => {
+    mount({ long: { entry: filledGroup } });
+    const latents = fixture.debugElement.query(By.directive(LatentListEditorComponent));
+    const protections = fixture.debugElement.query(By.directive(ProtectionListEditorComponent));
+    const count = (editor: DebugElement, selector: string) =>
+      editor.nativeElement.querySelectorAll(selector).length;
+
+    latents.componentInstance.addEntry();
+    protections.componentInstance.addEntry('sl');
+    component.latents.controls.long.at(0).controls.distanceValue.setValue('');
+    component.protections.controls.long.at(0).controls.distanceValue.setValue('');
+    // Un champ déjà visité : la liste compte alors comme touchée, et n'annonce plus rien.
+    component.latents.controls.long.at(0).controls.sizePercent.markAsTouched();
+    fixture.detectChanges();
+    expect(count(latents, '.entry-card')).toBe(1);
+    expect(count(protections, '.entry-card')).toBe(1);
+    expect(count(latents, '.field-error') + count(protections, '.field-error')).toBe(0);
+
+    await component.save();
+    fixture.detectChanges();
+
+    expect(saved).toHaveLength(0);
+    expect(count(latents, '.field-error')).toBe(1);
+    expect(count(protections, '.field-error')).toBe(1);
   });
 
   // Ensemble, les latents actifs d'un côté n'engagent pas plus que l'allocation : le bot le

@@ -1,9 +1,10 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 
 @Component({
   selector: 'app-bubble-footer',
   standalone: true,
   templateUrl: './bubble-footer.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./bubble-footer.component.scss'],
 })
 export class BubbleFooterComponent {

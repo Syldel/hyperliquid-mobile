@@ -1,4 +1,12 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Component,
+  computed,
+  effect,
+  inject,
+  signal,
+  untracked,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import {
   IonItem,
   IonLabel,
@@ -73,6 +81,7 @@ export interface PositionRow {
     DexSelectorComponent,
   ],
   templateUrl: './perp-summary.page.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./perp-summary.page.scss'],
 })
 export class PerpSummaryPage extends MenuBasePage {

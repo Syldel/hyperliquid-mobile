@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { AuthService } from '@auth/auth.service';
 import { MenuController } from '@ionic/angular';
@@ -7,6 +7,7 @@ import { BasePage } from './base-page';
 @Component({
   template: '',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class: 'ion-page',
   },

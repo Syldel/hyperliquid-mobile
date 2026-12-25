@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, inject, input, ChangeDetectionStrategy } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { IonBadge, IonItem, IonLabel, IonText } from '@ionic/angular/standalone';
 import { AppLifecycleService } from '@services/app-lifecycle.service';
@@ -9,6 +9,7 @@ import { interval } from 'rxjs';
   selector: 'app-token-expiry',
   standalone: true,
   imports: [IonItem, IonLabel, IonText, IonBadge, DatePipe],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './token-expiry.component.html',
 })
 export class TokenExpiryComponent {

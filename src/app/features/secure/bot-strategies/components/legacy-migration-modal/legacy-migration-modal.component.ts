@@ -1,4 +1,4 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, computed, inject, input, ChangeDetectionStrategy } from '@angular/core';
 import {
   IonButton,
   IonButtons,
@@ -60,6 +60,7 @@ export interface LegacyMigrationResult {
     IonNote,
   ],
   templateUrl: './legacy-migration-modal.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrls: ['./legacy-migration-modal.component.scss'],
 })
 export class LegacyMigrationModalComponent {

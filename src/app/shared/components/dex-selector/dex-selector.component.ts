@@ -1,4 +1,12 @@
-import { Component, inject, input, OnInit, output, signal } from '@angular/core';
+import {
+  Component,
+  inject,
+  input,
+  OnInit,
+  output,
+  signal,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { AuthService } from '@auth/auth.service';
 import {
   IonItem,
@@ -21,6 +29,7 @@ type DexSelectionStorage = Record<string, string[]>;
   standalone: true,
   imports: [IonItem, IonLabel, IonSelect, IonSelectOption, IonSkeletonText],
   templateUrl: './dex-selector.component.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './dex-selector.component.scss',
 })
 export class DexSelectorComponent implements OnInit {

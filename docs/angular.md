@@ -1,4 +1,4 @@
-# Angular 21 dans ce projet
+# Angular 22 dans ce projet
 
 ## Le biais par défaut
 
@@ -11,7 +11,7 @@ Ce n'est pas une intention, c'est l'état du code. Compté le 2026-09-29 sur `sr
 
 |                 | moderne                                                     | ancien                                        |
 | --------------- | ----------------------------------------------------------- | --------------------------------------------- |
-| `@angular/core` | **21.2.24**, `zone.js` absent même en transitif             |                                               |
+| `@angular/core` | **22.3.4**, `zone.js` absent même en transitif              |                                               |
 | Composants      | 51, tous standalone                                         | **0 `NgModule`**                              |
 | Gabarits        | 188 `@if`, 80 `@for`, 6 `@let`, 4 `@empty`                  | **0 `*ngIf`, `*ngFor`, `ngClass`, `ngStyle`** |
 | Injection       | 163 `inject()` dans 55 fichiers                             | **0 `constructor(private …)`**                |
@@ -76,9 +76,9 @@ explicite dans ses propres types :
 Une écriture annulée en vol, sur cette app, c'est un ordre dont on ignore l'état. Les
 mutations restent des appels explicites.
 
-⚠️ **`httpResource` est marqué `@experimental 19.2`** dans `@angular/common` 21.2.24
-(vérifié dans `types/http.d.ts`). Il n'est utilisé nulle part ici. L'introduire est une
-décision à prendre avec l'utilisateur, pas un raffinement à glisser dans un correctif.
+**`httpResource` est une API publique depuis Angular 22** (`@publicApi 22.0` dans
+`types/http.d.ts` ; elle était expérimentale en 21). Il n'est utilisé nulle part ici. L'introduire
+est une décision à prendre avec l'utilisateur, pas un raffinement à glisser dans un correctif.
 
 ## Ce qui reste en ancien, et qui a le droit d'y rester
 
@@ -126,10 +126,19 @@ relevé mémoire.
   la modale d'ajout crée son formulaire. ⚠️ Pas de test automatisé pour ces trois-là ;
 - **`standalone: true` écrit 52 fois** alors que c'est le défaut depuis Angular 19. Bruit
   pur, à retirer au fil de l'eau ;
-- **`ChangeDetectionStrategy.OnPush` sur 18 composants applicatifs sur 51.** En zoneless
-  la détection ne part que d'un signal ou d'une liaison d'évènement, donc c'est un
-  raffinement de performance et non une question de correction — mais l'écart mérite
-  d'être comblé plutôt que documenté comme s'il n'existait pas.
+- ~~`ChangeDetectionStrategy.OnPush` sur 18 composants sur 51~~ — **fait le 2026-12-25**, avec
+  Angular 22 : les 67 composants applicatifs le posent. Ce que ça change pour un enfant dont le
+  parent modifie un objet sur place : [conventions.md](conventions.md#angular).
+
+## HTTP : `withXhr()`, et pourquoi il reste
+
+Angular 22 fait de `fetch` le transport par défaut de `HttpClient`. `app.config.ts` garde XHR par
+`withXhr()`, posé par la migration officielle : les ordres passent par ce client, et leur verdict
+(« refusé » ou « peut-être parti ») se lit sur le statut de l'erreur. Changer de transport est donc
+un changement à faire **seul**, et à éprouver sur le téléphone.
+
+Lu dans `fetch.ts` (22.3.4) avant de décider : une connexion coupée, même au milieu de la réponse,
+y donne aussi le statut 0, que l'app lit comme « état inconnu ». ⚠️ Lu, pas mesuré.
 
 ## Un précédent de conversion : l'intercepteur HTTP
 
