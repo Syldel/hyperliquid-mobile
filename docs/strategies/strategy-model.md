@@ -57,9 +57,10 @@ exercé. À l'inverse, une entrée latente porte un `side` explicite.
    développeur publie lui-même, depuis l'app, et un utilisateur sans ce rôle ne publie pas. Juger qu'une stratégie
    mérite d'être publiée reste une décision humaine. Voir [Publier : un rôle et des droits](#publier--un-rôle-et-des-droits).
 7. **Le trailing stop natif d'Hyperliquid reste hors des protections du bot** : non prioritaire, pas exclu.
-8. **Une position ouverte par un latent reste nue jusqu'au passage suivant**, risque accepté le 2026-11-22. Voir
-   `nest-trading-bot/docs/known-gaps.md`, « Une position ouverte par un ordre latent reste nue jusqu'au passage
-   suivant ».
+8. **Un latent part avec un stop dans la même action**, depuis le 2026-12-25 : le niveau le plus éloigné de sa stratégie,
+   jusqu'au passage suivant qui pose les protections exactes. Avant, la position restait nue jusque-là, risque accepté le
+   2026-11-22. Voir `nest-trading-bot/docs/known-gaps.md`, « Une position ouverte par un ordre latent restait nue jusqu'au
+   passage suivant ».
 
 ---
 
