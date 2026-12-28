@@ -260,6 +260,13 @@ muettes aussi côté bot, dont la chaîne d'aiguillage sortait sans `return` ni 
 le signalement ouvre le formulaire sur le sélecteur ; **le choix reste à l'utilisateur** —
 désactiver la paire d'office serait intrusif, et inutile puisqu'elle ne fait déjà rien.
 
+Une stratégie que le bot offre, mais dont il **refuse le contenu**, se corrige ailleurs : toucher
+le signalement ouvre alors le builder sur la copie de la paire, où vivent règles, latents et
+protections. La phrase nomme les protections quand elles sont seules en cause, la stratégie sinon
+(`refusedPart`). Jusqu'au 2026-12-28, une seule protection refusée suffisait à faire écrire « fix
+its protections » sous une règle fautive, et des règles refusées seules ouvraient la fiche de la
+paire avec « pick a strategy the bot offers ».
+
 **Un exchange que le bot ne déclare plus emporte toutes ses paires.** Le statut vaut alors
 `unknown-shortname` — la paire ne tourne pas, la liste la signale — mais la modale dit le
 vrai motif plutôt que d'accuser la stratégie : c'est l'exchange entier qui n'est plus

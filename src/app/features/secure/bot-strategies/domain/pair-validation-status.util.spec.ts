@@ -1,7 +1,7 @@
 import type { PublicStrategyValidationIssue } from '@syldel/trading-shared-types';
 import {
   pairValidationStatus,
-  refusalConcernsProtections,
+  refusalConcernsOnlyProtections,
   refusalSummary,
 } from './pair-validation-status.util';
 
@@ -89,26 +89,37 @@ describe('refusalSummary', () => {
   });
 });
 
-describe('refusalConcernsProtections', () => {
-  it('sends a refusal of the protective entries to the protections', () => {
-    expect(refusalConcernsProtections(LEGACY.issues)).toBe(true);
+describe('refusalConcernsOnlyProtections', () => {
+  const RULE = { ...MISSING_ANCHOR, path: 'strategy.long.signals.entry.conditions[0].right' };
+
+  it('names the protections when nothing else is refused', () => {
+    expect(refusalConcernsOnlyProtections(LEGACY.issues)).toBe(true);
   });
 
-  it('leaves a refusal of the rules to the pair form', () => {
+  // L'essai du 2026-12-24, affiché le 2026-12-28 : 24 anomalies, dont 6 sur les protections, et
+  // « Tap to fix its protections » sous une phrase qui citait une règle.
+  it('does not name them when the rules or the latent entries are refused too', () => {
+    expect(refusalConcernsOnlyProtections([RULE, MISSING_ANCHOR])).toBe(false);
+    expect(refusalConcernsOnlyProtections([MISSING_ANCHOR, RULE])).toBe(false);
     expect(
-      refusalConcernsProtections([
-        { ...MISSING_ANCHOR, path: 'strategy.long.signals.entry.children[0]' },
+      refusalConcernsOnlyProtections([
+        MISSING_ANCHOR,
+        { ...MISSING_ANCHOR, path: 'strategy.long.latent[0].anchor' },
       ]),
     ).toBe(false);
+  });
+
+  it('does not name them when the bot refuses without saying why', () => {
+    expect(refusalConcernsOnlyProtections([])).toBe(false);
   });
 
   // Un mot qui contient « protective » sans en être le segment ne compte pas.
   it('reads the path segment, not any substring', () => {
     expect(
-      refusalConcernsProtections([{ ...MISSING_ANCHOR, path: 'strategy.notprotective.x' }]),
+      refusalConcernsOnlyProtections([{ ...MISSING_ANCHOR, path: 'strategy.notprotective.x' }]),
     ).toBe(false);
-    expect(refusalConcernsProtections([{ ...MISSING_ANCHOR, path: 'strategy.protective' }])).toBe(
-      true,
-    );
+    expect(
+      refusalConcernsOnlyProtections([{ ...MISSING_ANCHOR, path: 'strategy.long.protective' }]),
+    ).toBe(true);
   });
 });

@@ -193,33 +193,55 @@ describe('BotStrategiesPage — a strategy the bot refuses', () => {
     expect(asked).toHaveLength(2);
   });
 
-  // Depuis l'étape 4d, les protections d'une paire s'éditent dans le builder, sur sa copie : la modale Protective
-  // n'existe plus.
-  it('opens the builder on the pair copy for a refusal of its protections', async () => {
+  const RULE_ISSUE = { ...REFUSED.issues[0], path: 'strategy.long.signals.entry' };
+
+  // Depuis l'étape 4d, règles, latents et protections d'une paire s'éditent dans le builder, sur sa
+  // copie. La fiche de la paire ne porte aucun d'eux : y envoyer un refus n'aiderait pas.
+  it.each([
+    ['its protections', REFUSED.issues, 'protections'],
+    ['its rules', [RULE_ISSUE], 'strategy'],
+    ['both', [RULE_ISSUE, ...REFUSED.issues], 'strategy'],
+  ])(
+    'opens the builder on the pair copy for a refusal of %s, and names that part',
+    async (_part, issues, named) => {
+      reply = (strategy) => of(strategy === LEGACY ? { valid: false, issues } : ACCEPTED);
+      await load();
+      const create = vi.spyOn(TestBed.inject(ModalController), 'create');
+
+      expect(page.refusedPart('hyperliquid', pair('BTC'))).toBe(named);
+      page.fixPair('hyperliquid', pair('BTC'), new Event('click'));
+      await vi.waitFor(() => expect(create).toHaveBeenCalled());
+
+      const options = create.mock.calls[0][0] as {
+        component: unknown;
+        componentProps: { pairCopy: () => { pairName: string } };
+      };
+      expect(options.component).toBe(StrategyBuilderModalComponent);
+      expect(options.componentProps.pairCopy().pairName).toBe('BTC');
+    },
+  );
+
+  it('names no part of a strategy the bot accepts', async () => {
     await load();
-    const create = vi.spyOn(TestBed.inject(ModalController), 'create');
 
-    page.fixPair('hyperliquid', pair('BTC'), new Event('click'));
-    await vi.waitFor(() => expect(create).toHaveBeenCalled());
-
-    const options = create.mock.calls[0][0] as {
-      component: unknown;
-      componentProps: { pairCopy: () => { pairName: string } };
-    };
-    expect(options.component).toBe(StrategyBuilderModalComponent);
-    expect(options.componentProps.pairCopy().pairName).toBe('BTC');
+    expect(page.refusedPart('hyperliquid', pair('SOL'))).toBeNull();
   });
 
-  it('opens the pair form for a refusal of its rules', async () => {
-    reply = () =>
-      of({
-        valid: false,
-        issues: [{ ...REFUSED.issues[0], path: 'strategy.long.signals.entry' }],
-      });
+  it('names no part of a strategy the bot could not judge', async () => {
+    reply = () => throwError(() => new Error('connection refused'));
+    await load();
+
+    expect(page.refusedPart('hyperliquid', pair('BTC'))).toBeNull();
+  });
+
+  // Aucune copie à corriger : c'est la stratégie elle-même qui n'est plus offerte.
+  it('opens the pair form for a strategy the bot no longer offers, whatever it says of it', async () => {
     await load();
     const create = vi.spyOn(TestBed.inject(ModalController), 'create');
+    const retired = { ...pair('BTC'), strategy: { ...LEGACY, shortname: 'retired-strategy' } };
 
-    page.fixPair('hyperliquid', pair('BTC'), new Event('click'));
+    expect(page.refusedPart('hyperliquid', retired)).toBeNull();
+    page.fixPair('hyperliquid', retired, new Event('click'));
 
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({ component: TradingPairModalComponent }),

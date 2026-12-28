@@ -158,6 +158,9 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
+  /* Le chemin d'une anomalie (`strategy.long.signals.entry.conditions[0].right`) est un mot plus
+     large que l'encadré : sans ça, il l'élargit au lieu d'être coupé (11,7 px de trop à 360 px). */
+  min-width: 0;
   /* `ion-label` tronque par défaut : sans ça, l'explication tient sur une
      ligne coupée, ce qui la rend illisible au moment où elle compte. */
   white-space: normal;

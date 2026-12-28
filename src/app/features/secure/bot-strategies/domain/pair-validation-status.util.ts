@@ -72,11 +72,14 @@ export function refusalSummary(issues: readonly PublicStrategyValidationIssue[])
 }
 
 /**
- * `true` si au moins une anomalie porte sur les protections : la correction se fait alors dans la modale des
- * protections, pas dans celle de la paire. Lu sur le chemin que rend le bot (`strategy.long.protective[0].anchor` depuis 0.36.0).
+ * `true` si toutes les anomalies portent sur les protections : ce sont alors elles qu'on nomme. Une seule règle refusée
+ * suffit pour que « fix its protections » envoie chercher au mauvais endroit. Lu sur le chemin que rend le bot
+ * (`strategy.long.protective[0].anchor` depuis 0.36.0).
  */
-export function refusalConcernsProtections(
+export function refusalConcernsOnlyProtections(
   issues: readonly PublicStrategyValidationIssue[],
 ): boolean {
-  return issues.some((issue) => /(^|\.)protective(\.|\[|$)/.test(issue.path ?? ''));
+  return (
+    issues.length > 0 && issues.every((issue) => /(^|\.)protective(\.|\[|$)/.test(issue.path ?? ''))
+  );
 }

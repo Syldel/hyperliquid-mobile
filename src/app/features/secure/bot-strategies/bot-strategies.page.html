@@ -44,9 +44,8 @@
       @for (pair of entry.value.pairs; track pair.id) { @let status = strategyStatus(entry.key,
       pair); @let notRunning = notRunnable(entry.key, pair); @let market = marketStatus(pair); @let
       deadMarket = market === 'delisted' || market === 'unknown-market'; @let dexName =
-      marketDexLabel(pair); @let verdict = validationStatus(entry.key, pair); @let fixesProtections
-      = !deadMarket && status !== 'missing-shortname' && status !== 'unknown-shortname' &&
-      refusalIsProtective(entry.key, pair);
+      marketDexLabel(pair); @let verdict = validationStatus(entry.key, pair); @let refused =
+      refusedPart(entry.key, pair);
       <ion-item-sliding>
         <ion-item [class.pair--stalled]="notRunning">
           <ion-label>
@@ -88,7 +87,7 @@
               type="button"
               class="stalled"
               (click)="fixPair(entry.key, pair, $event)"
-              [attr.aria-label]="(deadMarket ? 'Fix the market of ' : fixesProtections ? 'Fix the protections of ' : 'Fix the strategy of ') + pair.name"
+              [attr.aria-label]="(deadMarket ? 'Fix the market of ' : 'Fix the ' + (refused ?? 'strategy') + ' of ') + pair.name"
             >
               <ion-icon name="alert-circle-outline" aria-hidden="true" />
               <span class="stalled__text">
@@ -117,8 +116,8 @@
                   skipped on every cycle — no entry, no exit, no signal. }
                 </span>
                 <span class="stalled__cta">
-                  {{ deadMarket ? 'Tap to change the pair or remove it' : fixesProtections ? 'Tap to
-                  fix its protections' : 'Tap to pick a strategy the bot offers' }}
+                  {{ deadMarket ? 'Tap to change the pair or remove it' : refused ? 'Tap to fix its
+                  ' + refused : 'Tap to pick a strategy the bot offers' }}
                 </span>
               </span>
             </button>

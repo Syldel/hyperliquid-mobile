@@ -115,7 +115,7 @@ import {
 } from './domain/pair-strategy-status.util';
 import {
   pairValidationStatus,
-  refusalConcernsProtections,
+  refusalConcernsOnlyProtections,
   refusalSummary,
   type PairValidationStatus,
 } from './domain/pair-validation-status.util';
@@ -380,10 +380,23 @@ export class BotStrategiesPage extends MenuBasePage {
     return pairValidationStatus(this.validations.value()?.get(pairKey(exchangeKey, pair)) ?? null);
   }
 
-  /** `true` quand la seule chose à corriger est l'une des protections de la paire. */
-  refusalIsProtective(exchangeKey: string, pair: TradingPair): boolean {
+  /**
+   * Ce que le bot refuse dans la stratégie de la paire, ou `null` s'il ne la refuse pas ou si le blocage est ailleurs :
+   * sans marché, ou avec une stratégie que le bot n'offre plus, il n'y a rien à corriger dans la copie.
+   *
+   * Tout refus se corrige dans le builder, sur la copie de la paire : règles, latents et protections y sont depuis
+   * l'étape 4d, et le bot ne juge pas les réglages, seuls restés dans la fiche de la paire.
+   */
+  refusedPart(exchangeKey: string, pair: TradingPair): 'protections' | 'strategy' | null {
+    if (
+      isKnownUnexecutableMarket(this.marketStatus(pair)) ||
+      isKnownUnexecutable(this.strategyStatus(exchangeKey, pair))
+    ) {
+      return null;
+    }
     const verdict = this.validationStatus(exchangeKey, pair);
-    return verdict.kind === 'refused' && refusalConcernsProtections(verdict.issues);
+    if (verdict.kind !== 'refused') return null;
+    return refusalConcernsOnlyProtections(verdict.issues) ? 'protections' : 'strategy';
   }
 
   // ------------------------------------------------------------------ //
@@ -461,10 +474,11 @@ export class BotStrategiesPage extends MenuBasePage {
   }
 
   /**
-   * Ouvre la paire fautive sur son formulaire, sans rien décider à sa place :
-   * le sélecteur y est vide et l'enregistrement bloqué tant qu'aucune
-   * stratégie n'est choisie. Désactiver la paire d'office serait à la fois
-   * intrusif et inutile — une paire que le bot ignore ne fait déjà rien.
+   * Ouvre ce qui se corrige : la copie de la paire dans le builder quand le bot
+   * refuse son contenu (`refusedPart`), sinon son formulaire, sans rien décider
+   * à sa place : le sélecteur y est vide et l'enregistrement bloqué tant
+   * qu'aucune stratégie n'est choisie. Désactiver la paire d'office serait à la
+   * fois intrusif et inutile — une paire que le bot ignore ne fait déjà rien.
    */
   fixPair(exchangeKey: string, pair: PairRecord, event: Event): void {
     event.stopPropagation();
@@ -474,14 +488,7 @@ export class BotStrategiesPage extends MenuBasePage {
       void this.openMigration(exchangeKey, pair);
       return;
     }
-    // Une stratégie refusée pour ses protections se corrige dans le builder, sur la copie de la paire ; tout le
-    // reste — marché, stratégie inconnue, règles refusées — dans la modale de la paire. Un marché ou une stratégie
-    // inexécutable prime : sans eux, les protections ne servent à rien.
-    const fixesProtections =
-      !isKnownUnexecutableMarket(this.marketStatus(pair)) &&
-      !isKnownUnexecutable(this.strategyStatus(exchangeKey, pair)) &&
-      this.refusalIsProtective(exchangeKey, pair);
-    void (fixesProtections
+    void (this.refusedPart(exchangeKey, pair)
       ? this.openPairStrategy(exchangeKey, pair)
       : this.openEditModal(exchangeKey, pair));
   }
