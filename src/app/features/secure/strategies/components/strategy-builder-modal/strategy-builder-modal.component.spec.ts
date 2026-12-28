@@ -6,6 +6,7 @@ import { BotService } from '@services/bot.service';
 import type {
   IExchangeStrategy,
   LogicalGroup,
+  Operand,
   RuleNode,
   StrategyRules,
   StrategyValidationResult,
@@ -353,6 +354,44 @@ describe('StrategyBuilderModalComponent save flow', () => {
     expect(validated).toEqual([]);
     expect(toastCtrl.messages.at(-1)).toContain('fix the latent entries');
     expect(modalCtrl.dismissed).toEqual([]);
+  });
+
+  // Un long et un short ne s'additionnent pas : chaque côté a ses 100 %. Le cas courant : les deux
+  // ancrés sur la même moyenne, à conditions opposées.
+  it('saves a latent of 100% on each side, held apart by opposite conditions', async () => {
+    const sma: Operand = { type: 'indicator', name: 'sma', period: 20 };
+    const latentWhen = (operator: 'GT' | 'LT') =>
+      latentEntryGroup({
+        orderType: 'limit',
+        anchor: { source: 'EXPRESSION', expression: sma },
+        distance: { unit: 'ATR', value: 0.1 },
+        sizePercent: 100,
+        condition: {
+          type: 'comparison',
+          left: { type: 'price', field: 'close' },
+          operator,
+          right: sma,
+        },
+      });
+    mount({ long: { entry: filledGroup } });
+
+    component.latents.controls.long.push(latentWhen('GT'));
+    component.latents.controls.short.push(latentWhen('LT'));
+    component.onLatentsChanged('long');
+    component.onLatentsChanged('short');
+    await component.save();
+
+    expect(component.latents.valid).toBe(true);
+    for (const block of [saved[0]?.block, validated[0]]) {
+      expect(block?.long?.latent?.[0]).toMatchObject({
+        sizePercent: 100,
+        condition: { operator: 'GT' },
+      });
+      expect(block?.short?.latent?.[0]).toMatchObject({
+        sizePercent: 100,
+        condition: { operator: 'LT' },
+      });
+    }
   });
 
   it('keeps the modal open and surfaces the issues when the bot disagrees', async () => {
