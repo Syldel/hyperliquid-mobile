@@ -119,6 +119,8 @@ export class IonInputStub implements ControlValueAccessor {
   @Input() label = '';
   @Input() labelPlacement = '';
   @Input() type = 'text';
+  @Input() inputmode?: string;
+  @Input() min?: number | string;
   @Input() placeholder = '';
   @Input() maxlength?: number;
   @Output() ionInput = new EventEmitter<{ detail: { value: string | null } }>();

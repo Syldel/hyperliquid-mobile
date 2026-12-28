@@ -269,7 +269,8 @@ contraintes à respecter sont dans [strategies/rule-model.md](strategies/rule-mo
 les deux qui se ratent le plus souvent :
 
 - **écrire les paramètres d'un indicateur explicitement**, même à leur valeur par défaut,
-  sinon la stratégie changera de sens le jour où les défauts du bot bougeront ;
+  sinon la stratégie changera de sens le jour où les défauts du bot bougeront. Ils se rangent
+  à côté de `name`, jamais dans un objet `params` : le bot refuse la stratégie ;
 - ne pas dépasser la profondeur d'imbrication acceptée pour les opérandes composés.
 
 Ce qui est produit doit être **validé par le bot avant d'être remis** :

@@ -1,5 +1,9 @@
 import type { IndicatorParameter } from '@syldel/trading-shared-types';
-import { coerceIndicatorParameter, coerceIndicatorParameters } from './indicator-parameters.util';
+import {
+  coerceIndicatorParameter,
+  coerceIndicatorParameters,
+  indicatorParameterError,
+} from './indicator-parameters.util';
 
 /**
  * Ces tests décrivent le contrat que le formulaire d'opérande doit tenir :
@@ -149,5 +153,56 @@ describe('coerceIndicatorParameters', () => {
 
   it('returns an empty object for an indicator without parameters', () => {
     expect(coerceIndicatorParameters({}, [])).toEqual({});
+  });
+});
+
+/**
+ * Les bornes viennent du catalogue servi par le bot, comme les paramètres eux-mêmes. Ce contrôle ne doit
+ * refuser que ce que le bot refuse : un champ plus sévère que lui interdirait une stratégie légitime.
+ */
+describe('indicatorParameterError', () => {
+  const bounded: IndicatorParameter = { ...period, min: 2, integer: true } as IndicatorParameter;
+
+  it.each([2, 9, 200])('accepts %s for a whole number of at least 2', (value) => {
+    expect(indicatorParameterError(bounded, value)).toBeNull();
+  });
+
+  it.each([1, 0, -5, 2.5, NaN, Infinity, '20', 'abc'])(
+    'refuses %s, and says what fits',
+    (value) => {
+      expect(indicatorParameterError(bounded, value)).toBe('Whole number, at least 2');
+    },
+  );
+
+  it('names only the limit the catalogue declares', () => {
+    expect(indicatorParameterError({ ...period, integer: true } as IndicatorParameter, 2.5)).toBe(
+      'Whole number',
+    );
+    expect(indicatorParameterError({ ...period, min: 0 } as IndicatorParameter, -1)).toBe(
+      'Number, at least 0',
+    );
+    expect(indicatorParameterError(period, 'abc')).toBe('Number');
+  });
+
+  // Un multiplicateur, ou un bot antérieur à la 0.60.0, qui ne sert pas ces bornes : le serveur tranche.
+  it('accepts any number when the catalogue declares no limit', () => {
+    expect(indicatorParameterError(period, 2.5)).toBeNull();
+    expect(indicatorParameterError(period, -1)).toBeNull();
+  });
+
+  it('still wants a finite number there', () => {
+    expect(indicatorParameterError(period, NaN)).toBe('Number');
+    expect(indicatorParameterError(period, Infinity)).toBe('Number');
+  });
+
+  // Absent, le paramètre prend le défaut du bot : ce n'est pas une anomalie.
+  it('accepts a parameter the operand does not carry', () => {
+    expect(indicatorParameterError(bounded, undefined)).toBeNull();
+  });
+
+  it('has no opinion on a choice, a text or an undeclared parameter', () => {
+    expect(indicatorParameterError(pivotType, 'camarilla')).toBeNull();
+    expect(indicatorParameterError(smoothing, 'wilder')).toBeNull();
+    expect(indicatorParameterError(undefined, -5)).toBeNull();
   });
 });

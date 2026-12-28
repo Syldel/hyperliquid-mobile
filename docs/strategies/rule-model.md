@@ -108,6 +108,24 @@ Les paramètres d'un indicateur sont **écrits explicitement** dans l'opérande,
 à leur valeur par défaut. Une stratégie doit continuer à calculer la même chose si les
 défauts du bot changent.
 
+Une **période** est un nombre entier de bougies, au moins égal au `min` que le bot sert avec
+le paramètre (`integer`, types partagés 0.60.0) : 1, ou 2 pour `hma`, `chop` et `bbp`. Le
+bot refuse toute la paire sinon, parce que le calcul rend alors une valeur fausse sans le
+dire. L'éditeur d'opérande applique ces bornes à la saisie (`indicatorParameterError`) : la
+raison s'affiche sous le champ, et « Done » attend une valeur possible. La valeur tapée reste
+dans le champ. Garder la précédente en silence confirmerait autre chose que ce qu'on lit.
+
+Un paramètre se range **à côté** de `name`, jamais dans un objet `params`. Cette faute, dans
+un JSON écrit hors de l'app, a fait trader une EMA 9 à la place d'une EMA 21 le 2026-12-24
+(`nest-trading-bot/docs/hyperliquid/live-check.md`, quatrième essai). Le bot la refuse
+désormais (`UNKNOWN_FIELD`).
+
+⚠️ L'éditeur d'opérande **ne montre pas** un champ que le catalogue ne déclare pas, et le
+conserve. Rouvrir une telle condition montre une période vide ; la remplir et confirmer laisse
+`params` dans l'opérande, donc le refus aussi (constaté à l'écran le 2026-12-28). Pour s'en
+défaire : choisir un autre indicateur, revenir au premier, puis ressaisir ses réglages. Ou
+corriger le JSON et le réimporter.
+
 `offset` ne change pas la série calculée, seulement la position lue dedans. C'est pourquoi
 il est exclu des clés (`buildOperandKey`, `expressionId`) et retiré avant de tracer une
 expression.
@@ -185,9 +203,13 @@ distinction, sur les seuls codes de structure :
 
 - **valeur non reconnue** (`UNKNOWN_NODE_TYPE`, `UNKNOWN_*_OPERATOR`…) : verdict laissé au
   serveur **si** l'anomalie tombe hors de ce que ce build vient d'éditer ;
-- **valeur malformée** (`INVALID_TREND_PERIOD`, `EMPTY_LOGICAL_CONDITIONS`, `*_TOO_DEEP`,
-  `MISSING_*`…) : toujours bloquant, aucune version future ne rendra un offset négatif
-  valide.
+- **valeur malformée** (`INVALID_TREND_PERIOD`, `INVALID_INDICATOR_PARAM`,
+  `INVALID_FIELD_VALUE`, `EMPTY_LOGICAL_CONDITIONS`, `*_TOO_DEEP`, `MISSING_*`…) : toujours
+  bloquant, aucune version future ne rendra un offset négatif valide.
+
+`UNKNOWN_FIELD` relève du premier axe : un champ que ce build ne connaît pas a pu être ajouté
+au contrat depuis. Il ne bloque donc jamais ici, même dans ce qu'on vient d'éditer ; le bot
+le refuse, et l'éditeur marque alors la condition qui le porte.
 
 Une anomalie « valeur non reconnue » **dans** un sous-arbre que l'utilisateur vient de
 toucher bloque, elle : ce n'est plus un héritage, c'est un bug d'ici. D'où le suivi des

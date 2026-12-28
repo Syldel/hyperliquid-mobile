@@ -93,16 +93,30 @@
                       </ion-select-option>
                     }
                   </ion-select>
+                } @else if (parameter.type === 'number') {
+                  <!-- Une période se tape sur un clavier sans virgule. -->
+                  <ion-input
+                    [label]="parameter.label"
+                    labelPlacement="stacked"
+                    type="number"
+                    [inputmode]="parameter.integer ? 'numeric' : 'decimal'"
+                    [min]="parameter.min"
+                    [value]="parameterValue(parameter.name)"
+                    (ionInput)="onParameterChange(parameter.name, $event.detail.value)"
+                  />
                 } @else {
                   <ion-input
                     [label]="parameter.label"
                     labelPlacement="stacked"
-                    [type]="parameter.type === 'number' ? 'number' : 'text'"
+                    type="text"
                     [value]="parameterValue(parameter.name)"
                     (ionInput)="onParameterChange(parameter.name, $event.detail.value)"
                   />
                 }
               </ion-item>
+              @if (parameterError(parameter); as error) {
+                <ion-note color="danger">{{ error }}</ion-note>
+              }
             }
           </ion-list>
         }

@@ -27,6 +27,7 @@ import {
 import { BotService } from '@services/bot.service';
 import type {
   IndicatorMetadata,
+  IndicatorParameter,
   Operand,
   OperandType,
   PriceField,
@@ -36,6 +37,7 @@ import { addOutline, closeCircle } from 'ionicons/icons';
 import {
   coerceIndicatorParameter,
   coerceIndicatorParameters,
+  indicatorParameterError,
 } from '../../domain/indicator-parameters.util';
 import { availableOperandTypes } from '../../domain/operand-types.util';
 import { formatOperand } from '../../domain/strategy-format.util';
@@ -153,6 +155,7 @@ export class OperandEditorModalComponent implements OnInit {
     switch (this.type()) {
       case 'indicator':
         if (!this.selectedMeta()) return false;
+        if (this.selectedMeta()?.parameters.some((p) => this.parameterError(p))) return false;
         return !this.requiresSubField() || this.subField().length > 0;
       case 'transform':
         return this.transformKind().length > 0;
@@ -265,12 +268,16 @@ export class OperandEditorModalComponent implements OnInit {
   /**
    * Un `ion-input` rend une **chaîne**, même en `type="number"`. L'écrire telle
    * quelle donnait un `period: "20"` que rien ne rattrapait ensuite — ni la
-   * validation partagée, qui ne regarde que `name` et `subField`, ni le bot,
+   * validation partagée, qui ne regardait que `name` et `subField`, ni le bot,
    * qui calculait alors `2 / "201"`. Voir indicator-parameters.util.ts.
    *
    * `null` signifie « ne rien écrire » : un champ vidé en cours de frappe ou
    * une saisie illisible laisse la valeur précédente en place, plutôt que de
    * la remplacer par un `NaN` que `JSON.stringify` effacerait.
+   *
+   * Un nombre hors bornes, lui, est écrit : le champ montre alors ce que porte
+   * l'opérande, et `parameterError` empêche de le confirmer. L'ignorer aurait
+   * confirmé la valeur d'avant sous un champ qui en montre une autre.
    */
   onParameterChange(name: string, value: string | number | null | undefined): void {
     const declared = this.selectedMeta()?.parameters.find((parameter) => parameter.name === name);
@@ -282,6 +289,11 @@ export class OperandEditorModalComponent implements OnInit {
 
   parameterValue(name: string): number | string {
     return this.parameters()[name] ?? '';
+  }
+
+  /** Ce que le bot attend de ce paramètre, si la valeur courante n'y répond pas. */
+  parameterError(parameter: IndicatorParameter): string | null {
+    return indicatorParameterError(parameter, this.parameters()[parameter.name]);
   }
 
   /** Change de transformation et adopte sa fenêtre par défaut, servie par le bot. */

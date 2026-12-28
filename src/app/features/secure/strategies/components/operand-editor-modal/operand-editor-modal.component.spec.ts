@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ModalController } from '@ionic/angular/standalone';
 import { BotService } from '@services/bot.service';
 import type { IndicatorMetadata, Operand } from '@syldel/trading-shared-types';
@@ -11,17 +12,31 @@ import { OperandEditorModalComponent } from './operand-editor-modal.component';
  * `indicator`.
  *
  * Un `ion-input`, même `type="number"`, rend une **chaîne**. Écrite telle
- * quelle, elle traverse tout : la validation partagée ne regarde que `name` et
- * `subField`, et `POST /exchanges/strategies/validate` répond `valid: true`
- * (mesuré). Le bot calcule alors `2 / (period + 1)` avec `period = "20"`, donc
- * `2 / "201"` — un lissage dix fois trop long, sur une stratégie que rien
- * n'accuse. C'est l'incident que ces tests empêchent de revenir.
+ * quelle, elle traversait tout : la validation partagée ne regardait que `name`
+ * et `subField`, et `POST /exchanges/strategies/validate` répondait
+ * `valid: true` (mesuré). Le bot calculait alors `2 / (period + 1)` avec
+ * `period = "20"`, donc `2 / "201"` — un lissage dix fois trop long, sur une
+ * stratégie que rien n'accusait. C'est l'incident que ces tests empêchent de
+ * revenir.
  */
 const emaMeta: IndicatorMetadata = {
   name: 'ema',
   label: 'Exponential Moving Average',
   overlay: true,
-  parameters: [{ type: 'number', name: 'period', label: 'Period', defaultValue: 9 }],
+  parameters: [
+    { type: 'number', name: 'period', label: 'Period', defaultValue: 9, min: 1, integer: true },
+  ],
+};
+
+/** Les deux paramètres de `bbp`, comme le bot les sert : une période bornée, un multiplicateur libre. */
+const bbpMeta: IndicatorMetadata = {
+  name: 'bbp',
+  label: 'Bollinger %B',
+  overlay: false,
+  parameters: [
+    { type: 'number', name: 'period', label: 'Period', defaultValue: 20, min: 2, integer: true },
+    { type: 'number', name: 'stdDev', label: 'StdDev', defaultValue: 2 },
+  ],
 };
 
 const ichimokuMeta: IndicatorMetadata = {
@@ -68,7 +83,7 @@ describe('OperandEditorModalComponent indicator parameters', () => {
         {
           provide: BotService,
           useValue: {
-            indicators: signal([emaMeta, ichimokuMeta]),
+            indicators: signal([emaMeta, bbpMeta, ichimokuMeta]),
             transforms: signal([]),
             functions: signal([]),
             ruleBuilderGrammar: signal(null),
@@ -155,5 +170,85 @@ describe('OperandEditorModalComponent indicator parameters', () => {
     } as unknown as Operand);
 
     expect(confirmed()['smoothing']).toBe('wilder');
+  });
+
+  /**
+   * Le bot refuse une période impossible depuis les types partagés 0.60.0, et la paire avec elle. Le
+   * formulaire le dit là où elle se tape. La valeur reste affichée comme elle a été tapée : garder la
+   * précédente en silence ferait partir une EMA(2) sous un champ qui montre 2.5.
+   */
+  describe('a period no candle count can be', () => {
+    const element = () => fixture.nativeElement as HTMLElement;
+    // Le bouton est un double : `disabled` y est une propriété, pas un attribut du DOM.
+    const doneIsHeldBack = () =>
+      fixture.debugElement
+        .queryAll(By.css('ion-button'))
+        .find((b) => (b.nativeElement as HTMLElement).textContent?.trim() === 'Done')!
+        .componentInstance.disabled as boolean;
+    const notes = () =>
+      [...element().querySelectorAll('ion-note')].map((note) => note.textContent?.trim());
+
+    function type(name: string, value: string): void {
+      component.onParameterChange(name, value);
+      fixture.detectChanges();
+    }
+
+    it.each(['0', '-5', '2.5'])('says so under the field and holds Done back at %s', (typed) => {
+      mount({ type: 'indicator', name: 'ema', period: 9 } as unknown as Operand);
+
+      type('period', typed);
+
+      expect(component.parameterValue('period')).toBe(Number(typed));
+      expect(notes()).toContain('Whole number, at least 1');
+      expect(component.canConfirm()).toBe(false);
+      expect(doneIsHeldBack()).toBe(true);
+    });
+
+    it('lets go as soon as the period is possible again', () => {
+      mount({ type: 'indicator', name: 'ema', period: 9 } as unknown as Operand);
+
+      type('period', '0');
+      type('period', '21');
+
+      expect(notes()).not.toContain('Whole number, at least 1');
+      expect(doneIsHeldBack()).toBe(false);
+      expect(confirmed()['period']).toBe(21);
+    });
+
+    // Ouvrir une condition écrite avant la règle la montre fausse, sans attendre une saisie.
+    it('shows it on an operand already stored that way', () => {
+      mount({ type: 'indicator', name: 'ema', period: 0 } as unknown as Operand);
+
+      expect(notes()).toContain('Whole number, at least 1');
+      expect(component.canConfirm()).toBe(false);
+    });
+
+    // La borne est celle du paramètre et de l'indicateur, jamais une règle écrite ici.
+    it('reads the bounds the bot serves, parameter by parameter', () => {
+      mount({ type: 'indicator', name: 'bbp', period: 20, stdDev: 2 } as unknown as Operand);
+
+      type('stdDev', '2.5');
+      expect(component.canConfirm()).toBe(true);
+
+      type('period', '1');
+      expect(notes()).toContain('Whole number, at least 2');
+      expect(component.canConfirm()).toBe(false);
+    });
+
+    it('judges each parameter on its own value', () => {
+      mount({ type: 'indicator', name: 'bbp', period: 20, stdDev: 'wide' } as unknown as Operand);
+
+      expect(notes()).toContain('Number');
+      expect(component.canConfirm()).toBe(false);
+    });
+
+    // Changer d'indicateur repart des défauts servis : l'erreur du précédent ne reste pas.
+    it('forgets it with the indicator it belonged to', () => {
+      mount({ type: 'indicator', name: 'ema', period: 0 } as unknown as Operand);
+
+      component.onIndicatorChange('bbp');
+
+      expect(component.canConfirm()).toBe(true);
+    });
   });
 });

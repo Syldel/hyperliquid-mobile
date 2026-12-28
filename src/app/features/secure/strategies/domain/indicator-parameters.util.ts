@@ -9,8 +9,8 @@ import type { IndicatorParameter } from '@syldel/trading-shared-types';
  * Pourquoi ce fichier existe : un `ion-input`, même `type="number"`, rend une
  * **chaîne**. Le formulaire d'opérande écrivait cette chaîne telle quelle dans
  * l'opérande, et personne ne la rattrapait — `validateIndicatorOperand` (paquet
- * partagé) ne regarde que `name` et `subField`, jamais les paramètres, si bien
- * que `POST /exchanges/strategies/validate` répondait `valid: true`. Le bot
+ * partagé) ne regardait alors que `name` et `subField`, jamais les paramètres, si
+ * bien que `POST /exchanges/strategies/validate` répondait `valid: true`. Le bot
  * calculait ensuite l'EMA avec `2 / (period + 1)` où `period` vaut `"20"` :
  * `2 / "201"`, soit un lissage dix fois trop long. La stratégie affichait
  * `EMA(20)`, le serveur la disait valide, et le signal était faux.
@@ -27,7 +27,11 @@ import type { IndicatorParameter } from '@syldel/trading-shared-types';
  *    ne connaît pas — est **conservé verbatim** : effacer un paramètre ferait
  *    silencieusement retomber le bot sur son propre défaut, et un paramètre
  *    inconnu vient probablement d'un bot plus récent (même raisonnement que la
- *    réécriture verbatim de strategy-tree.ops.ts).
+ *    réécriture verbatim de strategy-tree.ops.ts). S'il ne l'est pas, le bot le
+ *    refuse (`UNKNOWN_FIELD`, types partagés 0.60.0).
+ *
+ * Convertir n'est pas juger : `indicatorParameterError` dit à part si la valeur
+ * tient dans les bornes que le catalogue déclare.
  * ============================================================================
  */
 
@@ -91,4 +95,31 @@ export function coerceIndicatorParameters(
   }
 
   return coerced;
+}
+
+/**
+ * Ce que le catalogue attend de ce paramètre, quand `value` n'y répond pas ; `null` si elle convient.
+ *
+ * Le bot refuse ces valeurs (`INVALID_INDICATOR_PARAM`), et avec elles toute la paire : une période est un
+ * nombre entier de bougies, et le calcul ne refuse pas les autres, il rend une valeur fausse.
+ *
+ * Les mêmes conditions que lui, ni plus ni moins. Un paramètre absent prend son défaut, et `max`, que sa
+ * validation ne lit pas, n'est pas opposé ici : le formulaire interdirait ce que le bot accepte.
+ */
+export function indicatorParameterError(
+  declared: IndicatorParameter | undefined,
+  value: unknown,
+): string | null {
+  if (declared?.type !== 'number' || value === undefined) return null;
+
+  const { min, integer } = declared;
+  const fits =
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    (min === undefined || value >= min) &&
+    (!integer || Number.isInteger(value));
+  if (fits) return null;
+
+  const kind = integer ? 'Whole number' : 'Number';
+  return min === undefined ? kind : `${kind}, at least ${min}`;
 }

@@ -8,6 +8,7 @@ import {
   hasUnsupportedNodeAt,
   isLocallyExecutable,
   isOperandLocallySound,
+  locateIssue,
   partitionStrategyIssues,
 } from './strategy-issues.util';
 
@@ -138,6 +139,50 @@ describe('collectEditorIssues', () => {
     expect(deferred[0].path).toBe('rules.long.entry.conditions[0]');
   });
 
+  /**
+   * L'essai réel du 2026-12-24 : la période était rangée dans un `params` que rien ne lit, et une EMA 9 a
+   * été tradée à la place d'une EMA 21. Le champ inconnu se laisse au bot — il a pu être ajouté depuis ce
+   * build —, une période impossible se refuse ici.
+   */
+  describe('the fields and periods refused since shared types 0.60.0', () => {
+    const closeAbove = (ema: Record<string, unknown>) =>
+      ({
+        long: {
+          entry: {
+            type: 'logical',
+            operator: 'AND',
+            conditions: [
+              {
+                type: 'comparison',
+                left: { type: 'price', field: 'close' },
+                operator: 'GT',
+                right: { type: 'indicator', name: 'ema', ...ema },
+              },
+            ],
+          },
+        },
+      }) as unknown as StrategyRules;
+    const RIGHT = 'rules.long.entry.conditions[0].right';
+
+    it('leaves a field it does not know to the bot, and marks its condition once refused', () => {
+      const rules = closeAbove({ params: { period: 21 } });
+
+      const { blocking, deferred } = collectEditorIssues(rules, ['rules.long.entry']);
+
+      expect(blocking).toEqual([]);
+      expect(deferred.map((i) => [i.code, i.path])).toEqual([['UNKNOWN_FIELD', `${RIGHT}.params`]]);
+      expect(
+        locateIssue(rules, 'strategy.long.signals.entry.conditions[0].right.params')?.nodePath,
+      ).toBe('rules.long.entry.conditions[0]');
+    });
+
+    it.each([0, 2.5])('refuses a period of %s without asking the bot', (period) => {
+      const { blocking } = collectEditorIssues(closeAbove({ period }));
+
+      expect(blocking.map((i) => i.code)).toEqual(['INVALID_INDICATOR_PARAM']);
+    });
+  });
+
   it('handles undefined rules', () => {
     expect(collectEditorIssues(undefined)).toEqual({ blocking: [], deferred: [] });
   });
@@ -209,6 +254,12 @@ describe('isOperandLocallySound', () => {
   it('refuses a value this build knows is malformed', () => {
     expect(isOperandLocallySound({ type: 'number', value: 'abc' })).toBe(false);
     expect(isOperandLocallySound({ type: 'price', field: 'close', offset: -1 })).toBe(false);
+  });
+
+  // Tracée seule sur un chart, une telle ligne ferait refuser tous les indicateurs avec elle.
+  it('refuses an indicator whose period is not a whole number of candles', () => {
+    expect(isOperandLocallySound({ type: 'indicator', name: 'sma', period: 2.5 })).toBe(false);
+    expect(isOperandLocallySound({ type: 'indicator', name: 'sma', period: 20 })).toBe(true);
   });
 
   it('refuses an operand that is not there at all', () => {
