@@ -46,7 +46,9 @@ describe('AgentStatusService', () => {
     isLoggedIn = signal(false);
     currentAddress = signal<string | null>(null);
     foregroundCount = signal(0);
-    getMe = vi.fn(() => of(userWith(agentExpiringIn(100 * DAY))));
+    // Une demi-journée de marge : à 100 jours pile, « 100 d » ou « 99 d » dépendait de la
+    // milliseconde écoulée entre cette date et la lecture (vu échouer le 2026-12-28).
+    getMe = vi.fn(() => of(userWith(agentExpiringIn(100.5 * DAY))));
   });
 
   afterEach(() => vi.useRealTimers());
@@ -67,7 +69,7 @@ describe('AgentStatusService', () => {
     await settle();
 
     expect(getMe).toHaveBeenCalledTimes(1);
-    expect(service.status()).toMatchObject({ kind: 'valid', level: 'ok', remaining: '99 d' });
+    expect(service.status()).toMatchObject({ kind: 'valid', level: 'ok', remaining: '100 d' });
   });
 
   it('reads again for another wallet, and only then', async () => {
