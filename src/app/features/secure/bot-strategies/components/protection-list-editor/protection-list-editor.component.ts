@@ -1,4 +1,4 @@
-import { DecimalPipe } from '@angular/common';
+import { DecimalPipe, UpperCasePipe } from '@angular/common';
 import {
   ChangeDetectorRef,
   Component,
@@ -51,13 +51,35 @@ import {
 } from 'ionicons/icons';
 import { anchorLabel, FOLLOW_MODE_LABELS } from '../../domain/order-entry-wording.util';
 import { distanceUnitSuffix } from '../../domain/protective-distance.util';
-import { toProtectiveEntry } from '../../domain/protective-entry-form.util';
+import {
+  hasCondition,
+  protectionShares,
+  toProtectiveEntry,
+} from '../../domain/protective-entry-form.util';
 import { AnchorEditorModalComponent } from '../anchor-editor-modal/anchor-editor-modal.component';
 import {
   protectiveEntryGroup,
   type ProtectionList,
   type ProtectiveEntryGroup,
 } from './protection-list.form';
+
+/** Les deux types de protections, dans l'ordre de l'écran. */
+const GROUPS = [
+  {
+    type: 'tp',
+    label: 'Take Profit',
+    icon: 'trending-up-outline',
+    barColor: 'success',
+    buttonColor: 'success',
+  },
+  {
+    type: 'sl',
+    label: 'Stop Loss',
+    icon: 'trending-down-outline',
+    barColor: 'warning',
+    buttonColor: 'danger',
+  },
+] as const satisfies readonly { type: TpslType; [key: string]: string }[];
 
 /** Le niveau d'avis, traduit en couleur Ionic. */
 const ADVICE_COLORS: Record<ProtectionAdvice['level'], string> = {
@@ -85,6 +107,7 @@ const ADVICE_COLORS: Record<ProtectionAdvice['level'], string> = {
   standalone: true,
   imports: [
     DecimalPipe,
+    UpperCasePipe,
     ReactiveFormsModule,
     IonBadge,
     IonButton,
@@ -128,24 +151,26 @@ export class ProtectionListEditorComponent {
    */
   private readonly revision = signal(0);
 
-  private readonly sums = computed(() => {
+  /** La répartition de la position, par type : ce que montrent les barres et ce que disent les avis. */
+  readonly groups = computed(() => {
     this.revision();
     const rows = this.entries().getRawValue();
-    const sum = (type: TpslType) =>
-      rows
-        .filter((row) => row.tpsl === type && row.enabled)
-        .reduce((s, row) => s + (Number(row.sizePercent) || 0), 0);
-    return { tp: sum('tp'), sl: sum('sl') };
+    return GROUPS.map((group) => {
+      const { always, conditional } = protectionShares(rows, group.type);
+      const total = always + conditional;
+      return {
+        ...group,
+        always,
+        conditional,
+        total,
+        free: Math.max(0, 100 - always),
+        over: always > 100,
+        /** Dépasse 100 % seulement si des conditions sont vraies ensemble : dit, jamais refusé. */
+        mayExceed: always <= 100 && total > 100,
+        progress: Math.min(total / 100, 1),
+      };
+    });
   });
-
-  readonly tpSum = computed(() => this.sums().tp);
-  readonly slSum = computed(() => this.sums().sl);
-  readonly tpProgress = computed(() => Math.min(this.tpSum() / 100, 1));
-  readonly slProgress = computed(() => Math.min(this.slSum() / 100, 1));
-  readonly tpOver = computed(() => this.tpSum() > 100);
-  readonly slOver = computed(() => this.slSum() > 100);
-  readonly tpRemaining = computed(() => Math.max(0, 100 - this.tpSum()));
-  readonly slRemaining = computed(() => Math.max(0, 100 - this.slSum()));
 
   readonly followModes = FOLLOW_MODES;
   readonly distanceUnits = this.bot.distanceUnits();
@@ -168,10 +193,8 @@ export class ProtectionListEditorComponent {
   }
 
   addEntry(type: TpslType): void {
-    const remaining = type === 'tp' ? this.tpRemaining() : this.slRemaining();
-    this.entries().push(
-      protectiveEntryGroup({ tpsl: type, sizePercent: remaining > 0 ? remaining : 50 }),
-    );
+    const free = this.groups().find((group) => group.type === type)?.free ?? 0;
+    this.entries().push(protectiveEntryGroup({ tpsl: type, sizePercent: free > 0 ? free : 50 }));
     this.onEntriesChanged();
   }
 
@@ -191,6 +214,11 @@ export class ProtectionListEditorComponent {
   /** L'entrée est-elle posée par le bot ? Une entrée désactivée reste au formulaire, sans effet. */
   isEnabled(i: number): boolean {
     return this.entryGroup(i).controls.enabled.value;
+  }
+
+  /** L'éditeur ne montre pas la condition d'une protection, mais il la dit. */
+  isConditional(i: number): boolean {
+    return hasCondition(this.entryGroup(i).getRawValue());
   }
 
   isTp(i: number): boolean {

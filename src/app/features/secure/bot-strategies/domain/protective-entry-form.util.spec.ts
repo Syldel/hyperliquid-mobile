@@ -3,6 +3,7 @@ import {
   DEFAULT_ATR_MULTIPLIER,
   IMPLICIT_ANCHOR,
   migratedAtrMultiplier,
+  protectionShares,
   type StoredProtectiveEntry,
   toProtectiveEntry,
   toProtectiveEntryForm,
@@ -320,5 +321,38 @@ describe('toProtectiveEntries', () => {
   it('gives exactly the entries of the form, in order', () => {
     expect(toProtectiveEntries([toProtectiveEntryForm(HAND_TUNED)])).toHaveLength(1);
     expect(toProtectiveEntries([])).toEqual([]);
+  });
+});
+
+describe('protectionShares', () => {
+  const row = (entry: StoredProtectiveEntry) => toProtectiveEntryForm(entry);
+
+  // Sans condition, elles sont toutes posées ; avec, l'app ne sait pas si elles le seront ensemble.
+  it('counts apart the protections a condition commands', () => {
+    const rows = [
+      row({ tpsl: 'tp', sizePercent: 40 }),
+      row({ tpsl: 'tp', sizePercent: 100, condition: ENTRY_CONDITION }),
+      row({ tpsl: 'tp', sizePercent: 100, condition: ENTRY_CONDITION }),
+      row({ tpsl: 'sl', sizePercent: 60 }),
+    ];
+
+    expect(protectionShares(rows, 'tp')).toEqual({ always: 40, conditional: 200 });
+    expect(protectionShares(rows, 'sl')).toEqual({ always: 60, conditional: 0 });
+  });
+
+  it('leaves out a protection that is off, with or without a condition', () => {
+    const rows = [
+      row({ tpsl: 'sl', sizePercent: 100, enabled: false }),
+      row({ tpsl: 'sl', sizePercent: 100, enabled: false, condition: ENTRY_CONDITION }),
+    ];
+
+    expect(protectionShares(rows, 'sl')).toEqual({ always: 0, conditional: 0 });
+  });
+
+  // Un champ saisi rend une chaîne : « 60 » + « 50 » ne doit pas valoir « 6050 ». Vidé, il vaut 0.
+  it('adds the sizes typed in the form as numbers', () => {
+    const typed = (sizePercent: string) => ({ ...row({ tpsl: 'tp' }), sizePercent });
+
+    expect(protectionShares([typed('60'), typed('50'), typed('')], 'tp').always).toBe(110);
   });
 });

@@ -6,6 +6,7 @@ import { BotService } from '@services/bot.service';
 import type {
   IExchangeStrategy,
   LogicalGroup,
+  RuleNode,
   StrategyRules,
   StrategyValidationResult,
 } from '@syldel/trading-shared-types';
@@ -207,6 +208,89 @@ describe('StrategyBuilderModalComponent save flow', () => {
     expect(validated).toEqual([]);
     expect(toastCtrl.messages.at(-1)).toContain('fix the protections');
     expect(modalCtrl.dismissed).toEqual([]);
+  });
+
+  describe('the 100% limit on the protections of a side', () => {
+    const above: RuleNode = {
+      type: 'comparison',
+      left: { type: 'price', field: 'close' },
+      operator: 'GT',
+      right: { type: 'number', value: 100 },
+    };
+    const below: RuleNode = { ...above, operator: 'LTE' };
+
+    function editorWith(...entries: Parameters<typeof protectiveEntryGroup>[0][]): HTMLElement {
+      mount({ long: { entry: filledGroup } });
+      const editor = fixture.debugElement.query(By.directive(ProtectionListEditorComponent));
+      for (const entry of entries) {
+        component.protections.controls.long.push(protectiveEntryGroup(entry));
+      }
+      editor.componentInstance.onEntriesChanged();
+      fixture.detectChanges();
+      return editor.nativeElement as HTMLElement;
+    }
+    const text = (editor: HTMLElement, selector: string) =>
+      [...editor.querySelectorAll(selector)].map((e) =>
+        (e.textContent ?? '').replace(/\s+/g, ' ').trim(),
+      );
+
+    // Le bot n'en pose jamais qu'un : c'est la stratégie d'essai d'ETH, que le builder refusait.
+    it('saves two take-profits of 100% that opposite conditions keep apart, and warns', async () => {
+      const editor = editorWith(
+        { tpsl: 'tp', sizePercent: 100, condition: above },
+        { tpsl: 'tp', sizePercent: 100, condition: below },
+      );
+
+      expect(text(editor, '.global-error')).toEqual([
+        'TP can total 200% when their conditions hold together: the bot serves them in this order, ' +
+          'and the last one may get nothing.',
+      ]);
+      expect(text(editor, '.alloc-value')).toEqual(['200% conditional', '0% · 100% free']);
+      expect(text(editor, '.entry-index')).toEqual(['#1 · conditional', '#2 · conditional']);
+
+      await component.save();
+      expect(saved[0]?.block.long?.protective).toHaveLength(2);
+    });
+
+    it('saves nothing while the stops without a condition exceed 100%, and says why', async () => {
+      const editor = editorWith(
+        { tpsl: 'sl', sizePercent: 70 },
+        { tpsl: 'sl', sizePercent: 50 },
+        { tpsl: 'sl', sizePercent: 30, condition: above },
+      );
+
+      expect(text(editor, '.global-error')).toEqual([
+        'SL without a condition total 120% — keep them ≤ 100%',
+      ]);
+
+      await component.save();
+      expect(saved).toEqual([]);
+      expect(toastCtrl.messages.at(-1)).toContain('fix the protections');
+    });
+
+    // Une cible de repli, sans condition, a sa place derrière des cibles conditionnelles.
+    it('leaves room for a take-profit without a condition next to conditional ones', () => {
+      editorWith(
+        { tpsl: 'tp', sizePercent: 100, condition: above },
+        { tpsl: 'tp', sizePercent: 40 },
+      );
+      const editor = fixture.debugElement.query(By.directive(ProtectionListEditorComponent));
+
+      editor.componentInstance.addEntry('tp');
+
+      expect(component.protections.controls.long.at(2).controls.sizePercent.value).toBe(60);
+      expect(component.protections.valid).toBe(true);
+    });
+
+    it('stays silent while the shares fit, conditional ones included', () => {
+      const editor = editorWith(
+        { tpsl: 'sl', sizePercent: 50 },
+        { tpsl: 'sl', sizePercent: 50, condition: above },
+      );
+
+      expect(text(editor, '.global-error')).toEqual([]);
+      expect(text(editor, '.alloc-value')).toEqual(['0% · 100% free', '50% + 50% conditional']);
+    });
   });
 
   // Étape 4c : les latents édités ici font partie du bloc rangé et jugé par le bot.

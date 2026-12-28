@@ -16,6 +16,7 @@ import type {
 } from '@syldel/trading-shared-types';
 import {
   CarriedProtectiveFields,
+  protectionShares,
   toProtectiveEntries,
   toProtectiveEntryForm,
   type StoredProtectiveEntry,
@@ -69,20 +70,14 @@ export const MAX_DISTANCE_BY_UNIT: Record<DistanceUnit, number> = {
 };
 
 /**
- * Vérifie que la somme des sizePercent pour un type donné (tp|sl) ≤ 100.
- * Appliqué sur le FormArray d'un côté.
- *
- * Les entrées désactivées n'y comptent pas : le bot ne les pose pas, elles ne
- * prennent donc aucune part de la position (`hl-protection.service.ts`, depuis
- * le 2026-11-23). Les compter interdirait de garder un jeu de réserve éteint.
+ * Les protections **sans condition** d'un type (tp ou sl) ne prennent pas plus de 100 % ensemble.
+ * Ce qui compte et ce qui ne compte pas : `protectionShares`.
  */
 function sizePercentSumValidator(type: TpslType): ValidatorFn {
   return (control: AbstractControl): ValidationErrors | null => {
     if (!(control instanceof FormArray)) return null;
-    const sum = (control.controls as FormGroup[])
-      .filter((g) => g.get('tpsl')?.value === type && g.get('enabled')?.value !== false)
-      .reduce((acc, g) => acc + (Number(g.get('sizePercent')?.value) || 0), 0);
-    return sum > 100 ? { [`${type}SumExceeds100`]: { sum: Math.round(sum * 10) / 10 } } : null;
+    const { always } = protectionShares((control as ProtectionList).getRawValue(), type);
+    return always > 100 ? { [`${type}SumExceeds100`]: true } : null;
   };
 }
 
@@ -115,7 +110,7 @@ export function protectiveEntryGroup(entry?: StoredProtectiveEntry): ProtectiveE
   });
 }
 
-/** La liste d'un côté, avec la borne de 100 % par type. */
+/** La liste d'un côté, avec la borne de 100 % par type sur ses protections sans condition. */
 export function protectionList(entries: readonly StoredProtectiveEntry[]): ProtectionList {
   return new FormArray(
     entries.map((entry) => protectiveEntryGroup(entry)),

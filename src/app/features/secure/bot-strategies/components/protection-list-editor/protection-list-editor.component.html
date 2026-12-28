@@ -1,66 +1,62 @@
 <!-- ── Allocation summary bars ───────────────────────────────── -->
 @if (entries().length > 0) {
   <section class="summary-section">
-    <div class="alloc-row">
-      <div class="alloc-meta">
-        <span class="alloc-label tp-label">
-          <ion-icon name="trending-up-outline" />
-          Take Profit
-        </span>
-        <span class="alloc-value" [class.over]="tpOver()">
-          {{ tpSum() | number: '1.0-1' }}%
-          @if (!tpOver() && tpRemaining() > 0) {
-            <span class="alloc-remaining">· {{ tpRemaining() | number: '1.0-0' }}% free</span>
-          }
-          @if (tpOver()) {
-            <span class="alloc-warn">⚠ exceeds 100%</span>
-          }
-        </span>
+    @for (group of groups(); track group.type) {
+      <div class="alloc-row">
+        <div class="alloc-meta">
+          <span class="alloc-label" [class]="group.type + '-label'">
+            <ion-icon [name]="group.icon" />
+            {{ group.label }}
+          </span>
+          <span class="alloc-value" [class.over]="group.over">
+            @if (group.over) {
+              {{ group.always | number: '1.0-1' }}%
+              <span class="alloc-warn">⚠ exceeds 100%</span>
+            } @else if (group.conditional > 0) {
+              @if (group.always > 0) {
+                {{ group.always | number: '1.0-1' }}% +
+              }
+              {{ group.conditional | number: '1.0-1' }}% conditional
+            } @else {
+              {{ group.always | number: '1.0-1' }}%
+              @if (group.free > 0) {
+                <span class="alloc-remaining">· {{ group.free | number: '1.0-0' }}% free</span>
+              }
+            }
+          </span>
+        </div>
+        <ion-progress-bar
+          [value]="group.progress"
+          [color]="group.over ? 'danger' : group.barColor"
+          class="alloc-bar"
+        />
       </div>
-      <ion-progress-bar
-        [value]="tpProgress()"
-        [color]="tpOver() ? 'danger' : 'success'"
-        class="alloc-bar"
-      />
-    </div>
-
-    <div class="alloc-row">
-      <div class="alloc-meta">
-        <span class="alloc-label sl-label">
-          <ion-icon name="trending-down-outline" />
-          Stop Loss
-        </span>
-        <span class="alloc-value" [class.over]="slOver()">
-          {{ slSum() | number: '1.0-1' }}%
-          @if (!slOver() && slRemaining() > 0) {
-            <span class="alloc-remaining">· {{ slRemaining() | number: '1.0-0' }}% free</span>
-          }
-          @if (slOver()) {
-            <span class="alloc-warn">⚠ exceeds 100%</span>
-          }
-        </span>
-      </div>
-      <ion-progress-bar
-        [value]="slProgress()"
-        [color]="slOver() ? 'danger' : 'warning'"
-        class="alloc-bar"
-      />
-    </div>
+    }
   </section>
 }
 
-<!-- ── Global validation errors ──────────────────────────────── -->
-@if (entries().errors?.['tpSumExceeds100']) {
-  <div class="global-error tp-global-error">
-    <ion-icon name="warning-outline" />
-    TP total {{ entries().errors?.['tpSumExceeds100']?.sum }}% — reduce entries to stay ≤ 100%
-  </div>
-}
-@if (entries().errors?.['slSumExceeds100']) {
-  <div class="global-error sl-global-error">
-    <ion-icon name="warning-outline" />
-    SL total {{ entries().errors?.['slSumExceeds100']?.sum }}% — reduce entries to stay ≤ 100%
-  </div>
+<!-- ── Shares above 100 % ──────────────────────────────────────── -->
+<!-- Refusées sans condition : elles sont toutes posées ensemble. Avec des conditions, seulement
+     dites : l'app ne sait pas si elles peuvent être vraies en même temps. -->
+@for (group of groups(); track group.type) {
+  @if (group.over) {
+    <div class="global-error share-error">
+      <ion-icon name="warning-outline" />
+      <span>
+        {{ group.type | uppercase }} without a condition total {{ group.always | number: '1.0-1' }}%
+        — keep them ≤ 100%
+      </span>
+    </div>
+  } @else if (group.mayExceed) {
+    <div class="global-error share-notice">
+      <ion-icon name="warning-outline" />
+      <span>
+        {{ group.type | uppercase }} can total {{ group.total | number: '1.0-1' }}% when their
+        conditions hold together: the bot serves them in this order, and the last one may get
+        nothing.
+      </span>
+    </div>
+  }
 }
 
 <!-- ── Retired field, translated on save ─────────────────────── -->
@@ -96,7 +92,9 @@
             <ion-icon [name]="isTp(i) ? 'trending-up-outline' : 'trending-down-outline'" />
             {{ isTp(i) ? 'Take Profit' : 'Stop Loss' }}
           </ion-chip>
-          <span class="entry-index">#{{ i + 1 }}</span>
+          <span class="entry-index">
+            #{{ i + 1 }}{{ isConditional(i) ? ' · conditional' : '' }}
+          </span>
         </div>
         <!-- Le drapeau que le bot lit au placement : éteinte, l'entrée reste ici sans être posée. -->
         <ion-toggle
@@ -275,24 +273,16 @@
 
 <!-- ── Add buttons ────────────────────────────────────────────── -->
 <div class="add-row">
-  <ion-button
-    fill="outline"
-    color="success"
-    (click)="addEntry('tp')"
-    class="add-btn"
-    [disabled]="tpSum() >= 100"
-  >
-    <ion-icon name="add-outline" slot="start" />
-    Add TP
-  </ion-button>
-  <ion-button
-    fill="outline"
-    color="danger"
-    (click)="addEntry('sl')"
-    class="add-btn"
-    [disabled]="slSum() >= 100"
-  >
-    <ion-icon name="add-outline" slot="start" />
-    Add SL
-  </ion-button>
+  @for (group of groups(); track group.type) {
+    <ion-button
+      fill="outline"
+      [color]="group.buttonColor"
+      (click)="addEntry(group.type)"
+      class="add-btn"
+      [disabled]="group.free === 0"
+    >
+      <ion-icon name="add-outline" slot="start" />
+      Add {{ group.type | uppercase }}
+    </ion-button>
+  }
 </div>
