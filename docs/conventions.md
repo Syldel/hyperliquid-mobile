@@ -371,15 +371,17 @@ La règle, pour tout élément à **une seule ligne** de texte dans une boîte �
   de ligne non rognée (`5px - 0.1145em` / `5px - 0.1745em`, réglé sur Roboto).
   C'est une approximation **par police** : sur Arial il laisse le texte ~0,7 px
   trop haut, et seul `text-box` garantit l'alignement.
-- **Un glyphe dans un badge** (l'escalier du trailing ; ▲, ▼, ■ des badges de côté jusqu'au
-  2026-11-20) se pose **hors du
+- **Un glyphe dans un badge** (l'escalier du trailing, l'alerte d'une paire que le bot
+  n'exécute pas ; ▲, ▼, ■ des badges de côté jusqu'au 2026-11-20) se pose **hors du
   flux du texte** : la classe `badge--glyph` sur le badge élargit son padding
-  gauche, `.badge-glyph` y place un SVG de 7 px (9 pour l'escalier, `--badge-glyph-size`) en absolu, centré sur la boîte
+  gauche, `.badge-glyph` y place un SVG ou une `ion-icon` de 7 px (`--badge-glyph-size` : 9 pour l'escalier, 12 pour l'alerte) en absolu, centré sur la boîte
   (`styles.scss`). La ligne du badge ne contient ainsi que son texte, et le texte
   se centre par la seule règle commune. Deux essais l'ont dicté, le 2026-11-18 :
   le badge en `flex` (le rognage ne s'applique plus, 21,2 px au lieu de 18,02),
   puis le SVG **en ligne**, relevé d'une fraction d'em — centré à 0,00 px dans le
-  navigateur de développement, texte 1 à 2 px trop bas sur le téléphone.
+  navigateur de développement, texte 1 à 2 px trop bas sur le téléphone. Une `ion-icon` laissée
+  en ligne se pose de même au mauvais endroit : 1,62 px trop haut sur l'alerte, relevé le
+  2026-12-28.
 
 **Se vérifie par mesure, pas à l'œil** : un demi-pixel ne se voit pas sur une
 capture, et c'est ce demi-pixel qui fait un badge bancal. Poser une sonde

@@ -1,0 +1,76 @@
+<ion-header>
+  <ion-toolbar>
+    <ion-title>Check the import</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="cancel()">{{ toImport() > 0 ? 'Cancel' : 'Close' }}</ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="ion-padding">
+  @for (entry of refused(); track $index) {
+    <section class="refused">
+      <h2>{{ entry.title }}</h2>
+      <p class="outcome">Not imported</p>
+      <ul>
+        @for (reason of entry.reasons; track $index) {
+          <li>{{ reason }}</li>
+        }
+        @if (entry.more > 0) {
+          <li>And {{ entry.more }} more.</li>
+        }
+      </ul>
+    </section>
+  }
+
+  @if (!review().parametersChecked) {
+    <p class="note">
+      The bot did not answer: an indicator parameter left out could not be looked for. An indicator
+      shown without its values below would take the bot's defaults.
+    </p>
+  }
+
+  @for (strategy of strategies(); track $index) {
+    <section>
+      <h2>{{ strategy.name }}</h2>
+      <p class="outcome">{{ strategy.outcome }}</p>
+      @if (strategy.description) {
+        <p>{{ strategy.description }}</p>
+      }
+      @if (strategy.originDropped) {
+        <p>Imported as yours, without its marketplace origin.</p>
+      }
+      @if (strategy.draft.length > 0) {
+        <p class="draft">Draft: the bot would refuse it as it is.</p>
+        <ul>
+          @for (reason of strategy.draft; track $index) {
+            <li>{{ reason }}</li>
+          }
+        </ul>
+      }
+      @for (side of strategy.sides; track side.title) {
+        <h3>{{ side.title }}</h3>
+        <dl>
+          @for (line of side.lines; track $index) {
+            <dt>{{ line.label }}</dt>
+            <dd>{{ line.text }}</dd>
+          }
+        </dl>
+        <p>{{ side.closing }}</p>
+      }
+      @if (strategy.exitBehavior; as exitBehavior) {
+        <p>Exit behavior: {{ exitBehavior }}</p>
+      }
+    </section>
+  }
+</ion-content>
+
+@if (toImport() > 0) {
+  <ion-footer>
+    <ion-toolbar class="actions">
+      <ion-button expand="block" (click)="confirm()">
+        Import {{ toImport() === 1 ? '1 strategy' : toImport() + ' strategies' }}
+      </ion-button>
+    </ion-toolbar>
+  </ion-footer>
+}

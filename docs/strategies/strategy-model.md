@@ -747,7 +747,7 @@ refus d'une origine à la création dans `checkStrategyLibraryWrite` (`trading-s
   | copie de conflit (`yieldToAccount`)                                   | non, l'original la garde  | le journal dit déjà « kept as copy » |
   | Duplicate                                                             | non                       | un nouveau document de l'utilisateur |
   | Copy as JSON                                                          | **oui**, pour information | —                                    |
-  | import JSON                                                           | non                       | le rapport d'import le dit           |
+  | import JSON                                                           | non                       | l'écran de vérification le dit       |
   | renvoi d'un document absent du compte, jonction avec un autre service | non                       | le journal le dit                    |
 
 - Prouvé par 16 tests de plus dans `trading-shared-types` (713), 7 tests unitaires et 32 tests e2e sur l'import et
@@ -786,14 +786,14 @@ Fait le 2026-12-05. Le code : `StrategyDocument.forkedFrom` et `withoutOrigin` d
   modification.
 - **Retirée de toute copie dérivée, et dit** :
 
-  | chemin                                      | origine                   | ce qui est dit                                                                               |
-  | ------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------- |
-  | copie de conflit (`yieldToAccount`)         | non, l'original la garde  | le journal : « …kept as “X (conflict …)”, without its marketplace origin »                   |
-  | Duplicate                                   | non                       | rien : c'est un document neuf de l'utilisateur, et la liste ne lui montre aucune origine     |
-  | Copy as JSON                                | **oui**, pour information | —                                                                                            |
-  | import JSON                                 | non                       | le rapport : « 1 imported, 1 without its marketplace origin. » — rien pour « already there » |
-  | renvoi d'un document absent du compte       | non                       | le journal : « sent back », précisé « without its marketplace origin »                       |
-  | jonction, un document que le compte n'a pas | non                       | le résumé de la jonction : « 2 to send, 1 of them without their marketplace origin, … »      |
+  | chemin                                      | origine                   | ce qui est dit                                                                           |
+  | ------------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------- |
+  | copie de conflit (`yieldToAccount`)         | non, l'original la garde  | le journal : « …kept as “X (conflict …)”, without its marketplace origin »               |
+  | Duplicate                                   | non                       | rien : c'est un document neuf de l'utilisateur, et la liste ne lui montre aucune origine |
+  | Copy as JSON                                | **oui**, pour information | —                                                                                        |
+  | import JSON                                 | non                       | l'écran de vérification : « Imported as yours, without its marketplace origin. »         |
+  | renvoi d'un document absent du compte       | non                       | le journal : « sent back », précisé « without its marketplace origin »                   |
+  | jonction, un document que le compte n'a pas | non                       | le résumé de la jonction : « 2 to send, 1 of them without their marketplace origin, … »  |
 
   Un import JSON « already there » n'écrit rien : la copie rangée garde son origine, et dire qu'elle est perdue
   serait faux. Une jonction qui trouve la même copie sur le compte reprend l'origine du compte.
@@ -814,8 +814,8 @@ Fait le 2026-12-05. Le code : `StrategyDocument.forkedFrom` et `withoutOrigin` d
     passage suivant — version 1, rien en attente, aucune entrée au journal, **aucun `PUT`** (relevé réseau) ;
   - **renommée dans le builder**, la copie passe en version 2 sur le compte avec son origine ;
   - **Duplicate** : la copie est acceptée en version 1, sans origine, sans problème de synchronisation affiché ;
-  - **import JSON** d'un document portant une origine : « 1 imported, 1 without its marketplace origin. », rangé sur
-    le compte sans elle ;
+  - **import JSON** d'un document portant une origine : « 1 imported, 1 without its marketplace origin. » (le message
+    d'alors), rangé sur le compte sans elle ;
   - **à 360 px** : la ligne d'origine passe sur trois lignes sans rien déborder ; contraste calculé **7,75:1** en
     sombre et **5,24:1** en clair — le `p` d'`ion-label` corrigé par `theming.md`, dont elle hérite ;
   - aucune erreur en console, aucun appel à Hyperliquid. Les quatre documents de test ont été supprimés et la fiche
@@ -974,8 +974,8 @@ le bot et l'app :
   inconnu est nommé et refusé, la forme 1 refusée (l'app migre avant), 32 768 caractères de JSON au plus par document,
   500 documents au plus par compte ;
 - les `id` restent ceux de l'app (`st_…`), et les références de la watchlist (`strategyId`) survivent au passage sur le
-  compte. ⚠️ L'import JSON accepte aujourd'hui n'importe quel `id` non vide ; un `id` hors du motif partagé
-  (`STRATEGY_ID_PATTERN`) sera refusé à la synchronisation, et l'app devra en donner un neuf, références comprises.
+  compte. L'import JSON refuse un `id` hors du motif partagé (`STRATEGY_ID_PATTERN`) depuis le 2026-12-28 : il passe
+  par le même `checkStrategyLibraryDocument`.
 
 Le compte et le wallet sont en 1:1 (`walletAddress` est unique dans le schéma `User`) : la correspondance du point 5
 ci-dessus est donc l'adresse du wallet, sans table à tenir.

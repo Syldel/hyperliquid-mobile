@@ -71,11 +71,24 @@ function formatOffset(offset: unknown): string {
   return typeof offset === 'number' && offset > 0 ? `[t-${offset}]` : '';
 }
 
-function formatIndicator(operand: Record<string, unknown>): string {
+export interface FormatOperandOptions {
+  /**
+   * Nommer les paramètres d'un indicateur qui en a plusieurs : `BB(period 20, stdDev 2)`. Ils sont
+   * rendus dans l'ordre où ils sont **écrits**, qu'un JSON collé ne tient de personne : `BB(2, 20)`
+   * n'y dirait pas lequel est la période.
+   */
+  namedParameters?: boolean;
+}
+
+function formatIndicator(
+  operand: Record<string, unknown>,
+  { namedParameters }: FormatOperandOptions,
+): string {
   const name = String(operand['name'] ?? '?').toUpperCase();
-  const params = Object.entries(operand)
-    .filter(([key]) => !NON_PARAMETER_KEYS.has(key))
-    .map(([, value]) => String(value));
+  const written = Object.entries(operand).filter(([key]) => !NON_PARAMETER_KEYS.has(key));
+  const params = written.map(([key, value]) =>
+    namedParameters && written.length > 1 ? `${key} ${value}` : String(value),
+  );
 
   const base = params.length > 0 ? `${name}(${params.join(', ')})` : name;
   const subField = operand['subField'];
@@ -85,7 +98,7 @@ function formatIndicator(operand: Record<string, unknown>): string {
 }
 
 /** Rendu d'un opérande, récursif sur `arith` / `transform` / `fn`. */
-export function formatOperand(operand: unknown): string {
+export function formatOperand(operand: unknown, options: FormatOperandOptions = {}): string {
   const node = asRecord(operand);
   if (!node) return UNSUPPORTED_LABEL;
 
@@ -97,23 +110,23 @@ export function formatOperand(operand: unknown): string {
       return String(node['value']);
 
     case 'indicator':
-      return formatIndicator(node);
+      return formatIndicator(node, options);
 
     case 'arith': {
       const symbol = ARITH_SYMBOLS[node['operator'] as ArithOperator] ?? '?';
-      return `(${formatOperand(node['left'])} ${symbol} ${formatOperand(node['right'])})`;
+      return `(${formatOperand(node['left'], options)} ${symbol} ${formatOperand(node['right'], options)})`;
     }
 
     case 'transform': {
       const period = node['period'];
-      const args = [formatOperand(node['source'])];
+      const args = [formatOperand(node['source'], options)];
       if (typeof period === 'number') args.push(String(period));
       return `${String(node['kind'])}(${args.join(', ')})${formatOffset(node['offset'])}`;
     }
 
     case 'fn': {
       const args = Array.isArray(node['args']) ? node['args'] : [];
-      return `${String(node['kind'])}(${args.map(formatOperand).join(', ')})`;
+      return `${String(node['kind'])}(${args.map((arg) => formatOperand(arg, options)).join(', ')})`;
     }
 
     default:
@@ -121,7 +134,7 @@ export function formatOperand(operand: unknown): string {
   }
 }
 
-export interface FormatRuleNodeOptions {
+export interface FormatRuleNodeOptions extends FormatOperandOptions {
   /**
    * Profondeur de groupes logiques rendue en clair. Au-delà, un groupe est
    * résumé (« 3 conditions ») — c'est le pendant textuel de l'arbre hybride :
@@ -172,7 +185,7 @@ function formatNode(node: unknown, depth: number, options: ResolvedFormatOptions
 
     case 'comparison': {
       const symbol = COMPARISON_SYMBOLS[current['operator'] as ComparisonOperator] ?? '?';
-      return `${formatOperand(current['left'])} ${symbol} ${formatOperand(current['right'])}`;
+      return `${formatOperand(current['left'], options)} ${symbol} ${formatOperand(current['right'], options)}`;
     }
 
     case 'cross': {
@@ -183,7 +196,7 @@ function formatNode(node: unknown, depth: number, options: ResolvedFormatOptions
         options.grammar?.crossDirections.find((option) => option.value === direction)?.label ??
         CROSS_LABELS[direction] ??
         'crosses';
-      return `${formatOperand(current['left'])} ${label} ${formatOperand(current['right'])}`;
+      return `${formatOperand(current['left'], options)} ${label} ${formatOperand(current['right'], options)}`;
     }
 
     case 'trend': {
@@ -191,7 +204,7 @@ function formatNode(node: unknown, depth: number, options: ResolvedFormatOptions
       const mode = current['mode'];
       // `STRICT` est le défaut : ne l'afficher que lorsqu'il a été choisi explicitement.
       const suffix = typeof mode === 'string' && mode !== 'STRICT' ? ` (${mode})` : '';
-      return `${formatOperand(current['target'])} ${arrow} over ${String(current['period'])}${suffix}`;
+      return `${formatOperand(current['target'], options)} ${arrow} over ${String(current['period'])}${suffix}`;
     }
 
     case 'not':

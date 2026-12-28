@@ -370,6 +370,9 @@ export class ToastControllerStub {
 @Component({ selector: 'ion-header', standalone: true, template: '<ng-content></ng-content>' })
 export class IonHeaderStub {}
 
+@Component({ selector: 'ion-footer', standalone: true, template: '<ng-content></ng-content>' })
+export class IonFooterStub {}
+
 @Component({ selector: 'ion-toolbar', standalone: true, template: '<ng-content></ng-content>' })
 export class IonToolbarStub {}
 
@@ -580,6 +583,7 @@ export {
   IonTextStub as IonText,
   IonTitleStub as IonTitle,
   IonToggleStub as IonToggle,
+  IonFooterStub as IonFooter,
   IonToolbarStub as IonToolbar,
   ActionSheetControllerStub as ActionSheetController,
   AlertControllerStub as AlertController,

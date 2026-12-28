@@ -1,0 +1,77 @@
+section {
+  margin-bottom: 24px;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+h3 {
+  margin: 16px 0 4px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+// Un nom sans espace ou un chemin (`block.long.signals.entry…`) ne déborde pas à 360 px. Le texte se
+// sélectionne : c'est lui qu'on rend à l'IA qui a écrit le JSON.
+h2,
+p,
+li,
+dd {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+p,
+ul {
+  margin: 4px 0;
+  font-size: 0.9rem;
+}
+
+ul {
+  padding-left: 20px;
+}
+
+li + li {
+  margin-top: 6px;
+}
+
+dl {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+}
+
+dt {
+  margin-top: 8px;
+  // Le gris secondaire du dépôt, lisible dans les deux thèmes (docs/theming.md).
+  color: var(--ion-text-color-step-350);
+}
+
+dd {
+  margin: 0;
+}
+
+.note {
+  margin-bottom: 16px;
+}
+
+.outcome,
+.draft {
+  font-weight: 600;
+}
+
+.refused .outcome {
+  color: var(--ion-color-danger);
+}
+
+// Aligné sur le texte, qui suit le retrait d'`ion-padding`.
+.actions {
+  --padding-start: 0;
+  --padding-end: 0;
+
+  ion-button {
+    margin-inline: 16px;
+  }
+}

@@ -118,7 +118,8 @@ dans le champ. Garder la précédente en silence confirmerait autre chose que ce
 Un paramètre se range **à côté** de `name`, jamais dans un objet `params`. Cette faute, dans
 un JSON écrit hors de l'app, a fait trader une EMA 9 à la place d'une EMA 21 le 2026-12-24
 (`nest-trading-bot/docs/hyperliquid/live-check.md`, quatrième essai). Le bot la refuse
-désormais (`UNKNOWN_FIELD`).
+désormais (`UNKNOWN_FIELD`), et l'import JSON aussi, comme un paramètre oublié : voir
+[la roadmap](../roadmap.md#vérifié-avant-dentrer-depuis-le-2026-12-28).
 
 ⚠️ L'éditeur d'opérande **ne montre pas** un champ que le catalogue ne déclare pas, et le
 conserve. Rouvrir une telle condition montre une période vide ; la remplir et confirmer laisse

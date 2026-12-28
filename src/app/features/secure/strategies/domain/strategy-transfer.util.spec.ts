@@ -10,14 +10,16 @@ import {
 } from './strategy-transfer.util';
 
 /**
- * Les deux règles que ce fichier garde :
+ * Les trois règles que ce fichier garde :
  *
  * - **rien n'est écrasé**, parce qu'un import est un texte étranger et que la
  *   bibliothèque est la seule copie des stratégies de l'utilisateur ;
  * - **rien n'est abandonné en silence** : une entrée refusée est nommée, un
  *   `id` déjà pris donne une copie annoncée. Importer trois stratégies et n'en
  *   voir apparaître que deux sans un mot est la défaillance muette que ce dépôt
- *   met en premier.
+ *   met en premier ;
+ * - **rien n'est écarté d'une stratégie sans être nommé** : un champ que l'import ne lit pas la
+ *   fait refuser, avec sa place.
  */
 const RULES = {
   long: {
@@ -72,13 +74,13 @@ describe('exportStrategies', () => {
   });
 
   it('survives a round trip without losing a field', () => {
-    const { documents, problems } = parseStrategyTransfer(
+    const { documents, refused } = parseStrategyTransfer(
       exportStrategies([DOCUMENT], 1_700),
       ids(),
       9_999,
     );
 
-    expect(problems).toEqual([]);
+    expect(refused).toEqual([]);
     expect(documents).toEqual([DOCUMENT]);
   });
 
@@ -111,7 +113,8 @@ describe('parseStrategyTransfer', () => {
     const result = parseStrategyTransfer('not json at all', ids(), 9_999);
 
     expect(result.documents).toEqual([]);
-    expect(result.problems).toEqual(['The clipboard does not contain valid JSON.']);
+    expect(result.refused).toHaveLength(1);
+    expect(result.refused[0]?.reasons[0]).toMatch(/^It cannot be read as JSON: .+/);
   });
 
   it('names the entry it refuses, and why', () => {
@@ -123,13 +126,16 @@ describe('parseStrategyTransfer', () => {
       DOCUMENT,
     ]);
 
-    const { documents, problems } = parseStrategyTransfer(text, ids(), 9_999);
+    const { documents, refused } = parseStrategyTransfer(text, ids(), 9_999);
 
     expect(documents).toEqual([DOCUMENT]);
-    expect(problems).toEqual([
-      'Entry 1 ("No rules here") carries neither a block nor rules.',
-      'Entry 2 has no name.',
-      'Entry 3 is not an object.',
+    expect(refused).toEqual([
+      {
+        title: '“No rules here”',
+        reasons: ['It has no "block" object: exitBehavior, long and short go inside it.'],
+      },
+      { title: 'Entry 2', reasons: ['It has no name.'] },
+      { title: 'Entry 3', reasons: ['It is not a JSON object.'] },
     ]);
   });
 
@@ -137,10 +143,10 @@ describe('parseStrategyTransfer', () => {
     // Le contraire ferait perdre un lot entier pour une virgule.
     const text = JSON.stringify([DOCUMENT, { name: 'Broken' }]);
 
-    const { documents, problems } = parseStrategyTransfer(text, ids(), 9_999);
+    const { documents, refused } = parseStrategyTransfer(text, ids(), 9_999);
 
     expect(documents).toHaveLength(1);
-    expect(problems).toHaveLength(1);
+    expect(refused).toHaveLength(1);
   });
 
   it('fills what is missing with values that change no meaning', () => {
@@ -218,6 +224,116 @@ describe('parseStrategyTransfer', () => {
     const text = JSON.stringify({ name: 'Listy', rules: [] });
 
     expect(parseStrategyTransfer(text, ids(), 9_999).documents).toEqual([]);
+  });
+});
+
+/**
+ * Rien de ce qui est collé ne disparaît sans un mot (2026-12-28). Avant, un champ que l'import ne
+ * connaissait pas était écarté en silence : des protections écrites **à côté** de `block` donnaient
+ * une stratégie sans protection, importée comme si de rien n'était.
+ */
+describe('parseStrategyTransfer on what it would have lost', () => {
+  const refusalOf = (entry: unknown): string[] => {
+    const { documents, refused } = parseStrategyTransfer(JSON.stringify(entry), ids(), 9_999);
+    expect(documents).toEqual([]);
+    return refused.flatMap((one) => one.reasons);
+  };
+
+  it.each(['protective', 'long', 'short', 'exitBehavior', 'leverage'])(
+    'refuses "%s" written beside the block, by name',
+    (field) => {
+      const reasons = refusalOf({ name: 'Beside', block: BLOCK, [field]: [] });
+
+      expect(reasons).toHaveLength(1);
+      expect(reasons[0]).toContain(`Unknown field "${field}"`);
+    },
+  );
+
+  // Ces quatre-là appartiennent à la stratégie d'une paire. Dans un bloc, `name` et `shortname`
+  // remplaceraient ceux du document, et `settings` n'est jamais contrôlé.
+  it.each(['name', 'shortname', 'description', 'settings'])(
+    'refuses "%s" inside the block, where it would be read as something else',
+    (field) => {
+      const reasons = refusalOf({ name: 'Inside', block: { ...BLOCK, [field]: 'x' } });
+
+      expect(reasons).toEqual([
+        `Unknown field "${field}" in its block, which holds exitBehavior, long and short.`,
+      ]);
+    },
+  );
+
+  it('refuses a block and its former shape together, since only one would be read', () => {
+    expect(refusalOf({ name: 'Both', block: BLOCK, rules: RULES })[0]).toContain(
+      'Unknown field "rules"',
+    );
+  });
+
+  it('refuses a side it does not know in the former shape', () => {
+    expect(refusalOf({ name: 'Sides', rules: { ...RULES, Short: {} } })).toEqual([
+      'Unknown field "Short" in its rules, which hold long and short.',
+    ]);
+  });
+
+  it('refuses a value of the wrong kind instead of replacing it', () => {
+    // Un `id` ou une date illisibles étaient remplacés par une valeur neuve, sans le dire.
+    const reasons = refusalOf({ ...DOCUMENT, id: 12, createdAt: 'yesterday', description: 3 });
+
+    expect(reasons.join(' ')).toContain('The id must be');
+    expect(reasons.join(' ')).toContain('createdAt must be');
+    expect(reasons.join(' ')).toContain('The description must be');
+  });
+
+  it('refuses an origin it cannot read', () => {
+    expect(refusalOf({ ...DOCUMENT, forkedFrom: 'pub_x' })).toHaveLength(1);
+  });
+
+  it('refuses the whole text when a key is written twice, and says where', () => {
+    const text = JSON.stringify({ name: 'Twice', block: BLOCK }).replace(
+      '"enabled":true',
+      '"enabled":true,"enabled":false',
+    );
+
+    const { documents, refused } = parseStrategyTransfer(text, ids(), 9_999);
+
+    expect(documents).toEqual([]);
+    expect(refused[0]?.reasons).toEqual([
+      '"block.long.signals.enabled" is written twice: only the last one would be read.',
+    ]);
+  });
+
+  describe('in the envelope', () => {
+    const envelope = { format: STRATEGY_TRANSFER_FORMAT, version: 2, strategies: [DOCUMENT] };
+
+    it('refuses the export of another application', () => {
+      expect(refusalOf({ ...envelope, format: 'other-app' })[0]).toContain('other-app');
+    });
+
+    it('refuses an export written by a newer version of this app', () => {
+      expect(refusalOf({ ...envelope, version: 3 })[0]).toContain('newer version of this app');
+    });
+
+    it('refuses a version it cannot compare', () => {
+      expect(refusalOf({ ...envelope, version: '3' })).toEqual(['"version" must be a number.']);
+    });
+
+    it('still reads the export of an older version', () => {
+      const text = JSON.stringify({ ...envelope, version: 1 });
+
+      expect(parseStrategyTransfer(text, ids(), 9_999).documents).toEqual([DOCUMENT]);
+    });
+
+    it('refuses what is written beside the list of strategies', () => {
+      expect(refusalOf({ ...envelope, protective: [] })).toEqual([
+        'Unknown field "protective" beside "strategies".',
+      ]);
+    });
+
+    it('says when the list is empty, or is not a list', () => {
+      expect(refusalOf({ ...envelope, strategies: [] })).toEqual(['It holds no strategy.']);
+      expect(refusalOf({ ...envelope, strategies: DOCUMENT })).toEqual([
+        '"strategies" must be a list.',
+      ]);
+    });
   });
 });
 
@@ -338,15 +454,6 @@ describe('planImport', () => {
         originDropped: false,
       });
       expect(documentsToWrite(decisions)).toEqual([]);
-    });
-
-    it('does not take a non-object as an origin', () => {
-      const pasted = JSON.stringify({ ...DOCUMENT, forkedFrom: 'pub_x' });
-
-      const { documents } = parseStrategyTransfer(pasted, ids(), 9_999);
-
-      expect(documents[0]).not.toHaveProperty('forkedFrom');
-      expect(planImport(documents, [], ids(), 5_000)[0]?.originDropped).toBe(false);
     });
   });
 });

@@ -38,7 +38,7 @@ import {
   trashOutline,
   warningOutline,
 } from 'ionicons/icons';
-import { formatOperand } from '../../../strategies/domain/strategy-format.util';
+import { anchorLabel } from '../../domain/order-entry-wording.util';
 import { activeLatentShare } from '../../domain/latent-entry-form.util';
 import { distanceUnitSuffix } from '../../domain/protective-distance.util';
 import { AnchorEditorModalComponent } from '../anchor-editor-modal/anchor-editor-modal.component';
@@ -169,18 +169,7 @@ export class LatentListEditorComponent {
   }
 
   anchorLabel(i: number): string {
-    const anchor = this.entryGroup(i).controls.anchor.value;
-
-    switch (anchor.source) {
-      case 'ENTRY':
-        // Sans position, le bot prend le prix courant (`resolveAnchorPrice`) ; l'éditeur d'ancre
-        // ne propose pas cette source pour un latent.
-        return 'Entry price';
-      case 'MARKET':
-        return 'Market price';
-      case 'EXPRESSION':
-        return formatOperand(anchor.expression);
-    }
+    return anchorLabel(this.entryGroup(i).controls.anchor.value);
   }
 
   async openAnchorEditor(i: number): Promise<void> {

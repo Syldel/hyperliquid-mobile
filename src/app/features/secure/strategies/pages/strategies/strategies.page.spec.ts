@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@auth/auth.service';
+import { BotService } from '@services/bot.service';
 import { PairsApiService } from '@services/pairs-api.service';
 import {
   ActionSheetController,
@@ -26,7 +27,8 @@ import type { StrategyDocument } from '../../models/strategy-document.model';
 import { StrategyLibrarySyncService } from '../../services/strategy-library-sync.service';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
 import { StrategyPublishingService } from '../../services/strategy-publishing.service';
-import { StrategiesPage, importSummary } from './strategies.page';
+import type { ImportReview } from '../../services/strategy-import.service';
+import { StrategiesPage } from './strategies.page';
 
 /**
  * La page est testée pour un seul point : ce qu'elle fait quand la
@@ -609,13 +611,11 @@ describe('StrategiesPage publishing a strategy', () => {
 });
 
 /**
- * Le troisième point : **ce qui entre par le presse-papier ne doit ni écraser,
- * ni disparaître en silence.**
+ * Le troisième point : **ce qui entre par le presse-papier est relu avant d'être écrit**, et ne
+ * doit ni écraser, ni disparaître en silence.
  *
- * La bibliothèque vit en stockage local et n'a pas d'autre copie. Un import
- * vient d'un texte étranger — écrit par une IA, recollé d'un autre appareil —
- * et c'est exactement le moment où un écrasement coûte le travail de
- * l'utilisateur, et où un abandon muet lui fait croire que tout est passé.
+ * Un import vient d'un texte étranger — écrit par une IA, recollé d'un autre appareil. Ce qu'il en
+ * est compris se juge dans `strategy-import.service.spec.ts` ; ici, ce que la page en fait.
  */
 describe('StrategiesPage importing from the clipboard', () => {
   let page: StrategiesPage;
@@ -623,6 +623,10 @@ describe('StrategiesPage importing from the clipboard', () => {
   let written: StrategyDocument[][];
   let pasted: string | null;
   let alertRole: string;
+  /** Ce que la modale de relecture a reçu, et ce que l'utilisateur y répond. */
+  let reviewed: ImportReview[];
+  let answer: string;
+  let importMissing: (documents: StrategyDocument[]) => Promise<StrategyDocument[]>;
 
   const stored: StrategyDocument = {
     id: 'st_1',
@@ -630,13 +634,21 @@ describe('StrategiesPage importing from the clipboard', () => {
     block: { exitBehavior: 'STRATEGY_SIGNAL' },
     createdAt: 1,
     updatedAt: 1,
-    schemaVersion: 1,
+    schemaVersion: 2,
   };
+  const draft = (id: string, name: string) =>
+    JSON.stringify({ id, name, block: { exitBehavior: 'STRATEGY_SIGNAL' } });
 
   beforeEach(() => {
     written = [];
+    reviewed = [];
     pasted = null;
     alertRole = 'confirm';
+    answer = 'confirm';
+    importMissing = async (documents) => {
+      written.push(documents);
+      return documents;
+    };
 
     TestBed.configureTestingModule({
       providers: [
@@ -648,10 +660,7 @@ describe('StrategiesPage importing from the clipboard', () => {
             library: () => null,
             documents: () => [stored],
             load: async () => [stored],
-            importMissing: async (documents: StrategyDocument[]) => {
-              written.push(documents);
-              return documents;
-            },
+            importMissing: (documents: StrategyDocument[]) => importMissing(documents),
           },
         },
         {
@@ -666,6 +675,22 @@ describe('StrategiesPage importing from the clipboard', () => {
             }),
           },
         },
+        {
+          provide: ModalController,
+          useValue: {
+            create: async (options: { componentProps: { review: () => ImportReview } }) => {
+              reviewed.push(options.componentProps.review());
+              return {
+                present: async () => {},
+                onDidDismiss: async () => ({ data: undefined, role: answer }),
+              };
+            },
+          },
+        },
+        {
+          provide: BotService,
+          useValue: { getExchangeFormMetadata: () => of({ indicators: [] }) },
+        },
         { provide: AuthService, useValue: { isLoggedIn: () => true } },
       ],
     });
@@ -677,156 +702,100 @@ describe('StrategiesPage importing from the clipboard', () => {
     page.documents.set([stored]);
   });
 
-  it('writes a strategy whose id is free, and says so', async () => {
-    pasted = JSON.stringify({ id: 'st_2', name: 'Fresh', rules: { long: {} } });
+  it('writes a strategy once it was read back and confirmed, and says so', async () => {
+    pasted = draft('st_2', 'Fresh');
 
     await page.pasteImport();
 
+    expect(reviewed).toHaveLength(1);
     expect(written[0]?.map((d) => d.id)).toEqual(['st_2']);
-    expect(toastCtrl.messages.at(-1)).toContain('1 imported');
+    expect(toastCtrl.messages).toEqual(['1 strategy imported.']);
+  });
+
+  it('writes nothing when the readback is not confirmed', async () => {
+    pasted = draft('st_2', 'Fresh');
+
+    // `backdrop` : la modale fermée d'un geste, sans choisir.
+    for (const role of ['cancel', 'backdrop']) {
+      answer = role;
+      await page.pasteImport();
+    }
+
+    expect(reviewed).toHaveLength(2);
+    expect(written).toEqual([]);
+    expect(toastCtrl.messages).toEqual([]);
   });
 
   it('never overwrites a stored strategy that shares an id', async () => {
-    /**
-     * Le cas qui coûte cher : même `id`, contenu différent. L'entrant devient
-     * une copie, et le document en bibliothèque n'est pas réécrit.
-     */
-    pasted = JSON.stringify({ id: 'st_1', name: 'Breakout rewritten', rules: { short: {} } });
+    // Le cas qui coûte cher : même `id`, contenu différent. L'entrant devient une copie, et le
+    // document en bibliothèque n'est pas réécrit.
+    pasted = draft('st_1', 'Breakout rewritten');
 
     await page.pasteImport();
 
     expect(written[0]).toHaveLength(1);
     expect(written[0]?.[0]?.id).not.toBe('st_1');
     expect(written[0]?.[0]?.name).toContain('(imported)');
-    expect(toastCtrl.messages.at(-1)).toContain('their id was taken');
   });
 
-  it('writes nothing when the paste is already in the library', async () => {
-    pasted = JSON.stringify(stored);
+  it('shows what it refused, and only writes the rest', async () => {
+    pasted = `[${draft('st_3', 'Good')}, { "name": "No block" }]`;
 
     await page.pasteImport();
 
-    expect(written).toEqual([]);
-    expect(toastCtrl.messages.at(-1)).toContain('already there');
+    expect(reviewed[0]?.refused.map((one) => one.title)).toEqual(['“No block”']);
+    expect(written[0]?.map((d) => d.name)).toEqual(['Good']);
   });
 
-  it('names what it refused instead of counting it out', async () => {
-    // « 1 imported » tout court laisserait chercher ce qu'est devenue l'autre.
-    pasted = JSON.stringify([{ id: 'st_3', name: 'Good', rules: {} }, { name: 'No rules' }]);
-
-    await page.pasteImport();
-
-    expect(toastCtrl.messages.at(-1)).toContain('1 imported');
-    expect(toastCtrl.messages.at(-1)).toContain('carries neither a block nor rules');
-  });
-
-  it('says the clipboard held no JSON rather than staying quiet', async () => {
+  it('shows why a text that is not JSON gives nothing', async () => {
     pasted = 'definitely not json';
+    answer = 'cancel';
 
     await page.pasteImport();
 
+    expect(reviewed[0]?.refused[0]?.reasons[0]).toContain('cannot be read as JSON');
     expect(written).toEqual([]);
-    expect(toastCtrl.messages.at(-1)).toContain('does not contain valid JSON');
+  });
+
+  // Une promesse rejetée ne se voit nulle part : le bouton semblerait n'avoir rien fait.
+  it('says so when reading the text fails altogether', async () => {
+    pasted = `{ "name": "Deep", "block": { "long": ${'['.repeat(20_000)}${']'.repeat(20_000)} } }`;
+
+    await page.pasteImport();
+
+    expect(reviewed).toEqual([]);
+    expect(written).toEqual([]);
+    expect(toastCtrl.messages.at(-1)).toContain('could not be read');
+  });
+
+  it('says so when the synchronisation stored the same strategy in the meantime', async () => {
+    pasted = `[${draft('st_5', 'One')}, ${draft('st_6', 'Two')}]`;
+    importMissing = async (documents) => documents.slice(1);
+
+    await page.pasteImport();
+
+    expect(toastCtrl.messages.at(-1)).toContain('1 strategy imported, 1 not written');
   });
 
   it('does nothing at all when the alert is dismissed', async () => {
     alertRole = 'cancel';
-    pasted = JSON.stringify({ id: 'st_4', name: 'Ignored', rules: {} });
+    pasted = draft('st_4', 'Ignored');
 
     await page.pasteImport();
 
+    expect(reviewed).toEqual([]);
     expect(written).toEqual([]);
     expect(toastCtrl.messages).toEqual([]);
   });
 
   it('says so when the library cannot be written', async () => {
-    TestBed.resetTestingModule();
-    TestBed.configureTestingModule({
-      providers: [
-        SYNC_AT_REST,
-        NOT_PUBLISHING,
-        {
-          provide: StrategyLibraryService,
-          useValue: {
-            library: () => null,
-            documents: () => [],
-            load: async () => [],
-            importMissing: async () => {
-              throw new Error('no wallet');
-            },
-          },
-        },
-        {
-          provide: AlertController,
-          useValue: {
-            create: async () => ({
-              present: async () => {},
-              onDidDismiss: async () => ({
-                data: { values: { json: JSON.stringify({ name: 'X', rules: {} }) } },
-                role: 'confirm',
-              }),
-            }),
-          },
-        },
-        { provide: AuthService, useValue: { isLoggedIn: () => true } },
-      ],
-    });
-    const failing = TestBed.inject(ToastController) as unknown as typeof toastCtrl;
-    failing.messages.length = 0;
-    const brokenPage = TestBed.runInInjectionContext(() => new StrategiesPage());
+    pasted = draft('st_7', 'X');
+    importMissing = async () => {
+      throw new Error('no wallet');
+    };
 
-    await brokenPage.pasteImport();
+    await page.pasteImport();
 
-    expect(failing.messages.at(-1)).toContain('could not be written');
-  });
-});
-
-describe('importSummary', () => {
-  const decision = (outcome: 'added' | 'copied' | 'already-present', originDropped = false) => ({
-    document: {
-      id: 'x',
-      name: 'n',
-      block: { exitBehavior: 'NEVER' as const },
-      createdAt: 0,
-      updatedAt: 0,
-      schemaVersion: 1,
-    },
-    outcome,
-    originalName: 'n',
-    originDropped,
-  });
-
-  it('counts each outcome apart, because they are not the same news', () => {
-    const line = importSummary(
-      [decision('added'), decision('copied'), decision('already-present')],
-      [],
-    );
-
-    expect(line).toContain('1 imported');
-    expect(line).toContain('1 kept as a copy');
-    expect(line).toContain('1 already there');
-  });
-
-  // « Copy as JSON » exporte l'origine d'une copie ; recollée, elle n'est pas gardée — c'est la
-  // règle, et elle se dit.
-  it('says how many pasted copies came in without their marketplace origin', () => {
-    expect(importSummary([decision('added', true)], [])).toBe(
-      '1 imported, 1 without its marketplace origin.',
-    );
-    expect(importSummary([decision('added', true), decision('copied', true)], [])).toContain(
-      '2 without their marketplace origin',
-    );
-  });
-
-  it('says nothing of an origin when none was dropped', () => {
-    expect(importSummary([decision('added')], [])).toBe('1 imported.');
-  });
-
-  it('keeps the refusals verbatim rather than summing them', () => {
-    expect(importSummary([], ['Entry 2 has no name.'])).toContain('Entry 2 has no name.');
-  });
-
-  it('says plainly when nothing came in', () => {
-    expect(importSummary([], [])).toBe('Nothing imported.');
+    expect(toastCtrl.messages.at(-1)).toContain('could not be written');
   });
 });

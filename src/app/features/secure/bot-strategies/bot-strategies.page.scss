@@ -4,6 +4,11 @@
   gap: 8px;
   flex-wrap: wrap;
   margin-bottom: 4px;
+
+  // L'alerte d'une paire que le bot n'exécute pas, posée hors du texte (`styles.scss`).
+  .badge--glyph {
+    --badge-glyph-size: 12px;
+  }
 }
 
 .prot-summary {

@@ -1,10 +1,11 @@
-import type { StrategyForkOrigin } from '@syldel/trading-shared-types';
+import { checkStrategyLibraryDocument } from '@syldel/trading-shared-types';
 import {
   migrateStrategyDocument,
   STRATEGY_DOCUMENT_SCHEMA_VERSION,
   withoutOrigin,
   type StrategyDocument,
 } from '../models/strategy-document.model';
+import { duplicateKeyPath } from './duplicate-key.util';
 
 /**
  * ============================================================================
@@ -19,13 +20,11 @@ import {
  * trajet le plus court entre une idée de stratégie et son évaluation.
  *
  * D'où le presse-papier plutôt qu'un fichier : il marche à l'identique en web
- * et dans une WebView, sans greffon Capacitor — et il n'y en a aucun ici
- * (`@capacitor/filesystem` et `@capacitor/share` sont absents, et aucun dossier
- * `android/` n'existe encore). Coller ce qu'une IA vient de produire est aussi
+ * et dans une WebView, sans greffon Capacitor (`@capacitor/filesystem` et
+ * `@capacitor/share` sont absents). Coller ce qu'une IA vient de produire est aussi
  * plus direct que l'enregistrer puis le repêcher dans un sélecteur.
  *
- * **Strict en écriture, tolérant en lecture**, et chaque tolérance est une
- * décision écrite plutôt qu'un hasard :
+ * **Une seule forme en écriture, trois en lecture** :
  *
  * - on **écrit** toujours l'enveloppe complète, qui porte son format et sa
  *   version : un tableau nu ne dit pas qui l'a produit ni sous quelle forme,
@@ -34,10 +33,14 @@ import {
  *   IA à qui on demande « une stratégie » rend naturellement un objet, et que
  *   refuser cette forme-là ne protégerait de rien : elle est sans ambiguïté.
  *
- * Ce que ce fichier ne fait **pas** : juger les règles. La forme d'un arbre de
- * règles est validée par le bot (`POST /exchanges/strategies/validate`), jamais
- * ici — le verdict du serveur fait autorité, et un mobile en retard n'a pas à
- * refuser un nœud qu'un bot plus récent sait exécuter.
+ * **Mais rien n'est écarté sans un mot** (2026-12-28). L'import est le seul
+ * endroit où un texte étranger devient une stratégie : après lui, tout travaille
+ * sur la forme interne. Un champ qu'il ne lit pas la fait donc refuser, avec sa
+ * place. Avant, il le laissait tomber : des protections écrites à côté de
+ * `block` donnaient une stratégie sans protection, annoncée « 1 imported ».
+ *
+ * Ce fichier lit l'**enveloppe et le document** ; ce que vaut le bloc se juge
+ * dans `strategy-import-check.util.ts`.
  * ============================================================================
  */
 
@@ -56,15 +59,19 @@ export interface StrategyTransfer {
   strategies: StrategyDocument[];
 }
 
+/**
+ * Une entrée refusée, nommée. Jamais agrégé en « some entries were invalid » : un import qui laisse
+ * tomber une stratégie sans dire laquelle est la défaillance muette que ce dépôt met en premier.
+ */
+export interface RefusedEntry {
+  title: string;
+  reasons: string[];
+}
+
 export interface TransferParseResult {
   /** Les documents exploitables, dans l'ordre du texte collé. */
   documents: StrategyDocument[];
-  /**
-   * Ce qui a été refusé, nommé. Jamais agrégé en « some entries were invalid » :
-   * un import qui laisse tomber une stratégie sans dire laquelle est la
-   * défaillance muette que ce dépôt met en premier.
-   */
-  problems: string[];
+  refused: RefusedEntry[];
 }
 
 /** Ce qu'il est advenu d'un document entrant. */
@@ -115,18 +122,62 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-/** Les trois formes acceptées, ramenées à une liste d'entrées brutes. */
-function entriesOf(parsed: unknown): unknown[] | null {
-  if (Array.isArray(parsed)) return parsed;
+const ENVELOPE_FIELDS: Readonly<Record<keyof StrategyTransfer, true>> = {
+  format: true,
+  version: true,
+  exportedAt: true,
+  strategies: true,
+};
 
+/**
+ * Les champs d'une stratégie de paire qui n'ont pas leur place dans un bloc, et que la validation
+ * partagée laisserait passer : `toExchangeStrategy` étale le bloc **par-dessus** `name` et
+ * `shortname`, et `settings` n'est jamais contrôlé. Les autres intrus, elle les nomme elle-même.
+ */
+const NOT_IN_A_BLOCK = ['name', 'shortname', 'description', 'settings'];
+
+/** Les trois formes acceptées, ramenées à une liste d'entrées brutes, ou la raison d'un refus. */
+function entriesOf(parsed: unknown): unknown[] | string {
   const record = asRecord(parsed);
-  if (!record) return null;
+  const entries = record && 'strategies' in record ? envelopeEntries(record) : parsed;
 
-  if (Array.isArray(record['strategies'])) return record['strategies'];
+  if (typeof entries === 'string') return entries;
+  if (Array.isArray(entries)) return entries.length > 0 ? entries : 'It holds no strategy.';
 
   // Un document seul : accepté parce qu'il est sans ambiguïté, et parce que
   // c'est ce qu'une IA rend quand on lui demande « une stratégie ».
-  return [record];
+  return record ? [record] : 'It holds no strategy.';
+}
+
+function envelopeEntries(envelope: Record<string, unknown>): unknown[] | string {
+  const { format, version, strategies } = envelope;
+
+  if (format !== undefined && format !== STRATEGY_TRANSFER_FORMAT) {
+    return `It was not exported by this app: its format is ${JSON.stringify(format)}.`;
+  }
+  if (version !== undefined && typeof version !== 'number') return '"version" must be a number.';
+  if (version !== undefined && version > STRATEGY_TRANSFER_VERSION) {
+    return `It was exported by a newer version of this app (format version ${version}, this one reads up to ${STRATEGY_TRANSFER_VERSION}). Update the app first.`;
+  }
+  const unknown = Object.keys(envelope).find((field) => !Object.hasOwn(ENVELOPE_FIELDS, field));
+  if (unknown !== undefined) return `Unknown field "${unknown}" beside "strategies".`;
+
+  return Array.isArray(strategies) ? strategies : '"strategies" must be a list.';
+}
+
+/** Ce qu'une entrée porte et que sa lecture perdrait, avant qu'elle ne soit lue. */
+function lostByReading(entry: Record<string, unknown>): string[] {
+  return [
+    ...Object.keys(asRecord(entry['block']) ?? {})
+      .filter((field) => NOT_IN_A_BLOCK.includes(field))
+      .map(
+        (field) =>
+          `Unknown field "${field}" in its block, which holds exitBehavior, long and short.`,
+      ),
+    ...Object.keys(asRecord(entry['rules']) ?? {})
+      .filter((field) => field !== 'long' && field !== 'short')
+      .map((field) => `Unknown field "${field}" in its rules, which hold long and short.`),
+  ];
 }
 
 /**
@@ -135,79 +186,75 @@ function entriesOf(parsed: unknown): unknown[] | null {
  * `name` est **exigé**, avec `block` (document 2) ou `rules` (document 1, migré
  * explicitement par `migrateStrategyDocument`) : sans l'un ni l'autre il n'y a
  * pas de stratégie, et une stratégie sans nom est introuvable dans une liste.
- * Le reste est complété, et les valeurs retenues sont celles qui ne changent le
- * sens de rien — un `id` absent en fait un document neuf, des dates absentes
- * valent maintenant.
+ * Ce qui est **absent** est complété, par des valeurs qui ne changent le sens de
+ * rien — un `id` absent en fait un document neuf, des dates absentes valent
+ * maintenant. Ce qui est **présent et illisible** est refusé, par le contrôle
+ * même du compte (`checkStrategyLibraryDocument`) : une stratégie qu'il
+ * refuserait de ranger ne se synchroniserait pas.
  *
- * Le contenu du bloc n'est pas jugé ici (voir l'en-tête) : un `exitBehavior`
- * absent, par exemple, est signalé par le verdict du bot, pas deviné.
+ * Le contenu du bloc n'est pas jugé ici (voir l'en-tête).
  */
 export function parseStrategyTransfer(
   text: string,
   newId: () => string,
   now: number = Date.now(),
 ): TransferParseResult {
+  const refuseAll = (reason: string): TransferParseResult => ({
+    documents: [],
+    refused: [{ title: 'The pasted text', reasons: [reason] }],
+  });
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
-  } catch {
-    return { documents: [], problems: ['The clipboard does not contain valid JSON.'] };
+  } catch (error) {
+    // Le message du moteur dit où : « Expected ',' or '}' … at position 412 (line 18 column 5) ».
+    return refuseAll(
+      `It cannot be read as JSON: ${error instanceof Error ? error.message : error}`,
+    );
+  }
+
+  const twice = duplicateKeyPath(text);
+  if (twice !== null) {
+    return refuseAll(`"${twice}" is written twice: only the last one would be read.`);
   }
 
   const entries = entriesOf(parsed);
-  if (entries === null) {
-    return { documents: [], problems: ['No strategy found in what was pasted.'] };
-  }
+  if (typeof entries === 'string') return refuseAll(entries);
 
   const documents: StrategyDocument[] = [];
-  const problems: string[] = [];
+  const refused: RefusedEntry[] = [];
 
   entries.forEach((entry, index) => {
     const record = asRecord(entry);
-    const position = `Entry ${index + 1}`;
+    const name = typeof record?.['name'] === 'string' ? record['name'].trim() : '';
+    const refuse = (...reasons: string[]) =>
+      refused.push({ title: name ? `“${name}”` : `Entry ${index + 1}`, reasons });
 
-    if (!record) {
-      problems.push(`${position} is not an object.`);
-      return;
-    }
-
-    const name = typeof record['name'] === 'string' ? record['name'].trim() : '';
-    if (!name) {
-      problems.push(`${position} has no name.`);
-      return;
-    }
+    if (!record) return refuse('It is not a JSON object.');
+    if (!name) return refuse('It has no name.');
 
     const migrated = migrateStrategyDocument(record);
     if (!migrated) {
-      problems.push(`${position} ("${name}") carries neither a block nor rules.`);
-      return;
+      return refuse('It has no "block" object: exitBehavior, long and short go inside it.');
     }
 
-    const id = typeof record['id'] === 'string' && record['id'] ? record['id'] : newId();
-    const createdAt = typeof record['createdAt'] === 'number' ? record['createdAt'] : now;
-    const schemaVersion =
-      typeof migrated.schemaVersion === 'number'
-        ? migrated.schemaVersion
-        : STRATEGY_DOCUMENT_SCHEMA_VERSION;
-
-    documents.push({
-      id,
+    const document: StrategyDocument = {
+      ...migrated,
+      id: migrated.id ?? newId(),
       name,
-      ...(typeof record['description'] === 'string' ? { description: record['description'] } : {}),
-      block: migrated.block,
-      createdAt,
-      updatedAt: typeof record['updatedAt'] === 'number' ? record['updatedAt'] : now,
-      schemaVersion,
-      // Gardée **sans contrôle de forme** : elle ne sert qu'à pouvoir dire qu'elle est retirée.
-      // `planImport` la retire de tout ce qu'il fait écrire — un document collé est un document
-      // neuf de l'utilisateur, et le compte refuserait de le créer avec.
-      ...(asRecord(record['forkedFrom'])
-        ? { forkedFrom: record['forkedFrom'] as StrategyForkOrigin }
-        : {}),
-    });
+      createdAt: migrated.createdAt ?? now,
+      updatedAt: migrated.updatedAt ?? now,
+      schemaVersion: migrated.schemaVersion ?? STRATEGY_DOCUMENT_SCHEMA_VERSION,
+    };
+    const reasons = [
+      ...lostByReading(record),
+      ...checkStrategyLibraryDocument(document).map((issue) => issue.message),
+    ];
+    return reasons.length > 0 ? refuse(...reasons) : documents.push(document);
   });
 
-  return { documents, problems };
+  return { documents, refused };
 }
 
 /**

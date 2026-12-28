@@ -59,15 +59,14 @@ import {
   pairStrategyOf,
   type PairStrategyEnvelope,
 } from '../../../bot-strategies/domain/pair-strategy.util';
-import { signalExitOf } from '../../../open-orders/open-form/bot-pair-notice.util';
 import type { SaveOutcome } from '../../domain/library-sync.util';
 import { locateIssue } from '../../domain/strategy-issues.util';
 import { createLogicalGroup } from '../../domain/strategy-node.factory';
 import { toLocalIssuePath } from '../../domain/strategy-path.util';
+import { closingRule } from '../../domain/strategy-readback.util';
 import { implicitExitBranchIds } from '../../domain/strategy-summary.util';
 import { getAtPath, isLogicalGroup } from '../../domain/strategy-tree.ops';
 import {
-  ADVANCED_RULES_SHORTNAME,
   DEFAULT_STRATEGY_BRANCHES,
   toExchangeStrategy,
   type StrategyBranch,
@@ -288,14 +287,7 @@ export class StrategyBuilderModalComponent implements OnInit {
    * rédaction de l'avis d'ordre manuel (`signalExitOf`).
    */
   closingRule(side: SideSection): string {
-    const exit = signalExitOf(
-      { name: '', shortname: ADVANCED_RULES_SHORTNAME, ...this.store.block() },
-      side.key,
-    );
-    const position = `a ${side.key} position`;
-    return exit
-      ? `A signal closes ${position} when ${exit}.`
-      : `No signal closes ${position}: only a protection, or closing it yourself.`;
+    return closingRule(this.store.block(), side.key);
   }
 
   /**

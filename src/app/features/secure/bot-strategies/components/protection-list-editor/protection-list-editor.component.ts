@@ -49,7 +49,7 @@ import {
   trendingUpOutline,
   warningOutline,
 } from 'ionicons/icons';
-import { formatOperand } from '../../../strategies/domain/strategy-format.util';
+import { anchorLabel, FOLLOW_MODE_LABELS } from '../../domain/order-entry-wording.util';
 import { distanceUnitSuffix } from '../../domain/protective-distance.util';
 import { toProtectiveEntry } from '../../domain/protective-entry-form.util';
 import { AnchorEditorModalComponent } from '../anchor-editor-modal/anchor-editor-modal.component';
@@ -58,18 +58,6 @@ import {
   type ProtectionList,
   type ProtectiveEntryGroup,
 } from './protection-list.form';
-
-/**
- * Libellés courts des modes de suivi. Écrits ici, et non servis, parce qu'ils
- * n'expliquent rien : l'explication qui compte est celle d'`adviseProtection`,
- * qui juge la **combinaison** entière et vit dans les types partagés.
- */
-const FOLLOW_MODE_LABELS: Record<FollowMode, string> = {
-  FIXED: 'Fixed — computed once, at entry',
-  TIGHTEN_ONLY: 'Tighten only — may move toward the price',
-  WIDEN_ONLY: 'Widen only — may move away from the price',
-  FREE: 'Free — follows its anchor both ways',
-};
 
 /** Le niveau d'avis, traduit en couleur Ionic. */
 const ADVICE_COLORS: Record<ProtectionAdvice['level'], string> = {
@@ -216,16 +204,7 @@ export class ProtectionListEditorComponent {
 
   /** Ce que l'ancre désigne, en une ligne lisible. */
   anchorLabel(i: number): string {
-    const anchor = this.entryGroup(i).controls.anchor.value;
-
-    switch (anchor.source) {
-      case 'ENTRY':
-        return 'Entry price';
-      case 'MARKET':
-        return 'Market price';
-      case 'EXPRESSION':
-        return formatOperand(anchor.expression);
-    }
+    return anchorLabel(this.entryGroup(i).controls.anchor.value);
   }
 
   async openAnchorEditor(i: number): Promise<void> {

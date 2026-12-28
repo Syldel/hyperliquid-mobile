@@ -45,20 +45,13 @@ import {
 import { describeDeletion } from '../../domain/strategy-deletion.util';
 import { documentSummary, originLine } from '../../domain/strategy-summary.util';
 import { StrategyBuilderModalComponent } from '../../components/strategy-builder-modal/strategy-builder-modal.component';
+import { StrategyImportModalComponent } from '../../components/strategy-import-modal/strategy-import-modal.component';
 import { type StrategyDocument } from '../../models/strategy-document.model';
 import { StrategyLibrarySyncService } from '../../services/strategy-library-sync.service';
-import {
-  StrategyLibraryService,
-  generateStrategyId,
-} from '../../services/strategy-library.service';
+import { StrategyImportService, type ImportReview } from '../../services/strategy-import.service';
+import { StrategyLibraryService } from '../../services/strategy-library.service';
 import { StrategyPublishingService } from '../../services/strategy-publishing.service';
-import {
-  documentsToWrite,
-  exportStrategies,
-  parseStrategyTransfer,
-  planImport,
-  type ImportDecision,
-} from '../../domain/strategy-transfer.util';
+import { documentsToWrite, exportStrategies } from '../../domain/strategy-transfer.util';
 
 /** Attente du compte — paires, marketplace — avant de confirmer une suppression sans les nommer. */
 const ACCOUNT_TIMEOUT_MS = 2_000;
@@ -100,6 +93,7 @@ const ACCOUNT_TIMEOUT_MS = 2_000;
 })
 export class StrategiesPage {
   private readonly library = inject(StrategyLibraryService);
+  private readonly importer = inject(StrategyImportService);
   private readonly sync = inject(StrategyLibrarySyncService);
   private readonly auth = inject(AuthService);
   private readonly modalCtrl = inject(ModalController);
@@ -487,7 +481,7 @@ export class StrategiesPage {
   }
 
   /**
-   * Importe ce que l'utilisateur colle.
+   * Importe ce que l'utilisateur colle, une fois qu'il a relu ce que l'app en a compris.
    *
    * Le texte est **saisi dans une alerte** plutôt que lu par
    * `navigator.clipboard.readText()` : la lecture du presse-papier demande une
@@ -499,7 +493,7 @@ export class StrategiesPage {
     const alert = await this.alertCtrl.create({
       header: 'Import strategies',
       message: 'Paste the JSON of one strategy, or of a whole library export.',
-      inputs: [{ name: 'json', type: 'textarea', placeholder: '{ "name": …, "rules": … }' }],
+      inputs: [{ name: 'json', type: 'textarea', placeholder: '{ "name": …, "block": … }' }],
       buttons: [
         { text: 'Cancel', role: 'cancel' },
         { text: 'Import', role: 'confirm' },
@@ -516,22 +510,35 @@ export class StrategiesPage {
       return;
     }
 
-    const { documents, problems } = parseStrategyTransfer(text, generateStrategyId);
-    const decisions = planImport(documents, this.documents(), generateStrategyId);
-
+    let review: ImportReview;
     try {
-      const toWrite = documentsToWrite(decisions);
-      if (toWrite.length > 0) await this.library.importMissing(toWrite);
+      review = await this.importer.read(text, this.documents());
+    } catch (error) {
+      // Un texte imbriqué au point d'épuiser la pile, par exemple : rien n'est entré, ça se dit.
+      await this.toast(`Nothing imported — this text could not be read (${error}).`);
+      return;
+    }
+
+    // Rien ne s'écrit avant d'avoir été relu : un 9 à la place d'un 21 est valide, et seul celui
+    // qui a demandé la stratégie peut le voir.
+    const modal = await this.modalCtrl.create({
+      component: StrategyImportModalComponent,
+      componentProps: { review: () => review },
+    });
+    await modal.present();
+    if ((await modal.onDidDismiss()).role !== 'confirm') return;
+
+    const toWrite = documentsToWrite(review.decisions);
+    let written: StrategyDocument[];
+    try {
+      written = await this.library.importMissing(toWrite);
     } catch {
       await this.toast('Nothing changed — the library could not be written.');
       return;
     }
 
     this.reload();
-    await this.toast(
-      importSummary(decisions, problems),
-      problems.length > 0 ? 'warning' : 'success',
-    );
+    await this.toast(...importOutcome(written.length, toWrite.length));
   }
 
   private async toast(
@@ -544,37 +551,18 @@ export class StrategiesPage {
 }
 
 /**
- * Ce que l'import a fait, en une phrase.
+ * Ce que l'import a écrit, en une phrase. Tout le reste — refus, copies, « déjà là » — vient d'être
+ * lu dans la modale.
  *
- * Chaque sort est compté séparément, et les refus sont **nommés** : un
- * « imported 2 of 3 » laisserait chercher laquelle manque et pourquoi. Une
- * origine de la marketplace laissée de côté se dit aussi : la retirer est la
- * règle, la taire ne l'est pas.
+ * Moins d'écritures que prévu : la synchronisation a rangé la même stratégie pendant la relecture,
+ * et `importMissing` n'écrase jamais.
  */
-export function importSummary(
-  decisions: readonly ImportDecision[],
-  problems: readonly string[],
-): string {
-  const count = (outcome: ImportDecision['outcome']) =>
-    decisions.filter((decision) => decision.outcome === outcome).length;
-
-  const parts: string[] = [];
-  const added = count('added');
-  const copied = count('copied');
-  const present = count('already-present');
-  const originsDropped = decisions.filter((decision) => decision.originDropped).length;
-
-  if (added > 0) parts.push(`${added} imported`);
-  if (copied > 0) parts.push(`${copied} kept as a copy, their id was taken`);
-  if (present > 0) parts.push(`${present} already there`);
-  if (originsDropped > 0) {
-    parts.push(
-      `${originsDropped} without ${originsDropped === 1 ? 'its' : 'their'} marketplace origin`,
-    );
-  }
-  if (parts.length === 0) parts.push('Nothing imported');
-
-  return problems.length === 0
-    ? `${parts.join(', ')}.`
-    : `${parts.join(', ')}. ${problems.join(' ')}`;
+export function importOutcome(written: number, expected: number): [string, 'success' | 'warning'] {
+  const count = written === 1 ? '1 strategy' : `${written} strategies`;
+  return written === expected
+    ? [`${count} imported.`, 'success']
+    : [
+        `${count} imported, ${expected - written} not written: already in the library since.`,
+        'warning',
+      ];
 }

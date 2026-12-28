@@ -52,9 +52,12 @@
           <ion-label>
             <div class="pair-header">
               <strong>{{ pair.name }}</strong>
-              <ion-badge [color]="notRunning ? 'danger' : 'primary'">
+              <ion-badge
+                [color]="notRunning ? 'danger' : 'primary'"
+                [class.badge--glyph]="notRunning"
+              >
                 @if (notRunning) {
-                <ion-icon name="alert-circle-outline" aria-hidden="true" />
+                <ion-icon class="badge-glyph" name="alert-circle-outline" aria-hidden="true" />
                 } {{ pair.strategy?.name || 'No strategy' }}
               </ion-badge>
             </div>

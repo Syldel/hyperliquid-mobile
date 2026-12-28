@@ -270,7 +270,8 @@ les deux qui se ratent le plus souvent :
 
 - **écrire les paramètres d'un indicateur explicitement**, même à leur valeur par défaut,
   sinon la stratégie changera de sens le jour où les défauts du bot bougeront. Ils se rangent
-  à côté de `name`, jamais dans un objet `params` : le bot refuse la stratégie ;
+  à côté de `name`, jamais dans un objet `params` : l'import refuse les deux fautes, et le bot la
+  seconde ;
 - ne pas dépasser la profondeur d'imbrication acceptée pour les opérandes composés.
 
 Ce qui est produit doit être **validé par le bot avant d'être remis** :
@@ -281,6 +282,40 @@ d'approximation qui se paie plus tard.
 L'import existe depuis le 2026-10-15 : les deux boutons de la barre de la page Strategies
 copient la bibliothèque entière et ouvrent une zone où coller du JSON ; la feuille d'actions
 d'une stratégie porte « Copy as JSON ».
+
+### Vérifié avant d'entrer, depuis le 2026-12-28
+
+L'import est le **seul endroit** où un texte étranger devient une stratégie : après lui, tout
+travaille sur la forme interne. C'est donc là, et là seulement, qu'on vérifie que le texte a été
+compris. Avant, il laissait tomber ce qu'il ne lisait pas. Sur 22 fautes d'écriture plausibles, 9
+entraient sans un mot : des protections écrites à côté de `block` donnaient une stratégie sans
+protection, annoncée « 1 imported ».
+
+**1. Ce qui n'est pas compris est refusé**, avec le champ et sa place dans le texte :
+
+- un texte que JSON ne lit pas, ou une clé écrite deux fois (JSON garde la seconde en silence) ;
+- un format étranger, ou une enveloppe plus récente que l'app ;
+- un champ inconnu, une valeur illisible, un morceau du bloc écrit au mauvais niveau ;
+- un **paramètre d'indicateur oublié**, comme une EMA sans `period`. Le bot prendrait son défaut.
+  La liste des paramètres vient de son catalogue.
+
+Une stratégie **inachevée** entre, comme brouillon annoncé : le builder sait l'enregistrer, donc
+l'exporter, et la refuser perdrait une sauvegarde.
+
+**2. Ce qui est compris est relu avant d'être écrit.** L'écran « Check the import » écrit chaque
+stratégie en clair : règles, latents, protections, ce qui ferme la position. Il dit aussi ce qui
+manque sans être une faute, comme un côté sans stop actif. Rien n'entre dans la bibliothèque sans
+le bouton « Import ». Aucun contrôle ne peut voir un 9 écrit à la place d'un 21 : seul celui qui a
+demandé la stratégie le peut. Freqtrade affiche de même sa configuration telle qu'il l'a comprise
+(`show-config`).
+
+Le bot n'est pas indispensable. S'il ne répond pas en deux secondes, l'écran dit que les paramètres
+oubliés n'ont pas été cherchés, et un indicateur sans valeur s'y voit (`EMA` au lieu de `EMA(21)`).
+Un champ que ce build ne connaît pas lui est soumis (`POST /exchanges/strategies/validate`), car il
+est peut-être neuf chez lui ; sans réponse, il est refusé.
+
+Le code : `strategy-transfer.util.ts` (le texte et l'enveloppe), `strategy-import-check.util.ts` (le
+bloc), `strategy-readback.util.ts` (la relecture), `strategy-import.service.ts`.
 
 ### Les questions du format, tranchées
 
@@ -300,17 +335,12 @@ un mot** : c'est juste pour une reprise de données, où l'on ne veut pas rempla
 l'utilisateur a édité, et faux pour un texte étranger — coller trois stratégies et n'en voir
 apparaître que deux en silence est la défaillance que ce dépôt met en premier. Un `id` pris
 donne donc « déjà là » quand le contenu est identique, sinon une **copie sous un nouvel
-`id`**, annoncée. Et chaque entrée refusée est nommée, jamais comptée.
+`id`**, annoncée. Et chaque entrée refusée est nommée, avec ses raisons.
 
 ⚠️ **Le presse-papier, et pas un fichier.** `@capacitor/filesystem` et `@capacitor/share`
-sont absents, et aucun dossier `android/` n'existe encore : il n'y aurait rien pour les
-éprouver. Mesuré dans le navigateur le 2026-10-15, **lire** le presse-papier est refusé
+sont absents. Mesuré dans le navigateur le 2026-10-15, **lire** le presse-papier est refusé
 (`NotAllowedError`) ; l'import prend donc son texte dans une zone de saisie, et seule
 l'écriture passe par `navigator.clipboard`.
-
-⚠️ L'import **n'appelle pas** `POST /exchanges/strategies/validate` : la bibliothèque
-accepte déjà les brouillons, et la validation vit là où elle se montre déjà — le builder,
-l'attachement à un chart, l'envoi au bot.
 
 ## Décidé : la watchlist sur le compte (2026-12-15)
 
