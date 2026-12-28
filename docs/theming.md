@@ -538,11 +538,15 @@ suffisent à la mettre en retrait.
 Le contraste ne s'apprécie pas à l'œil : il se calcule. Dans la console du
 navigateur, une sonde qui compose le fond réel (en remontant les parents
 transparents) et tient compte des `opacity` empilées suffit — c'est ce qui a
-produit tous les chiffres de cette page. Trois erreurs à éviter, toutes commises
+produit tous les chiffres de cette page. Quatre erreurs à éviter, toutes commises
 ici avant d'être corrigées :
 
 - **oublier l'`opacity`** : `getComputedStyle(el).color` ne la reflète pas. Un
   texte annoncé à 5,39:1 en valait 2,87 à l'écran ;
+- **l'oublier sur un badge qui dit un état.** `ion-badge` est atténué à 0,75 partout. Sur la carte
+  d'une paire du bot, le vert plein tombait ainsi en clair à **3,69:1** (2026-12-28). `opacity: 1`
+  le rend à 6,27 en clair et 10,78 en sombre, le rouge à 6,21 et 7,61, et le contour gris d'un état
+  éteint tient 5,56:1 au pire, sur le fond teinté d'une paire refusée ;
 - **ne la faire porter qu'au texte.** `opacity` compose **tout le sous-arbre**,
   fond compris, par-dessus ce qui se trouve _hors_ du groupe. Un élément qui a à
   la fois une opacité et son propre fond voit les deux pâlir ensemble, et leur

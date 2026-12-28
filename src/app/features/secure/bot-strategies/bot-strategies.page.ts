@@ -93,11 +93,12 @@ import {
 } from './components/legacy-migration-modal/legacy-migration-modal.component';
 import { botPairBacktestOf } from '../watchlist/utils/bot-pair-backtest.util';
 import {
+  latentStates,
   protectionSummary,
-  SIDE_KEYS,
+  ruleStates,
   SIDE_LABELS,
-  sideSignalsActive,
   type ProtectionSummaryRow,
+  type SideState,
 } from './domain/strategy-sides.util';
 import {
   dexesToLoad,
@@ -976,16 +977,12 @@ export class BotStrategiesPage extends MenuBasePage {
     return sides.length > 1 ? 'Both' : SIDE_LABELS[sides[0]];
   }
 
-  /**
-   * L'état des règles de chaque côté qui en porte, pour la liste : un côté
-   * éteint n'entre plus et ne fait plus sortir sa position, et ça doit se voir
-   * sans ouvrir la paire. `[]` pour une stratégie sans règles.
-   */
-  signalStates(pair: TradingPair): { label: string; active: boolean }[] {
-    return SIDE_KEYS.filter((side) => pair.strategy?.[side]?.signals).map((side) => ({
-      label: SIDE_LABELS[side],
-      active: sideSignalsActive(pair.strategy, side),
-    }));
+  /** Ce qui est allumé, côté par côté : les règles, puis les latents. Une ligne vide ne se montre pas. */
+  stateRows(pair: TradingPair): { title: string; sides: SideState[] }[] {
+    return [
+      { title: 'Rules', sides: ruleStates(pair.strategy) },
+      { title: 'Latents', sides: latentStates(pair.strategy) },
+    ].filter((row) => row.sides.length > 0);
   }
 
   // ------------------------------------------------------------------ //

@@ -157,6 +157,23 @@ describe('BotStrategiesPage — the strategy of a pair, from its card', () => {
 
   const record = (id: string) => page.records().find((pair) => pair.id === id)!;
 
+  // Une paire dont on ne voit pas les latents se lit comme une paire qui n'attend rien au carnet.
+  it('shows on the card which rules and which latent entries are on', () => {
+    const latent = {
+      orderType: 'limit' as const,
+      anchor: { source: 'MARKET' as const },
+      distance: { unit: 'ATR' as const, value: 1 },
+      sizePercent: 50,
+    };
+    const both = { ...RULED.strategy!, short: { latent: [latent, { ...latent, enabled: false }] } };
+
+    expect(page.stateRows({ ...RULED, strategy: both })).toEqual([
+      { title: 'Rules', sides: [{ label: 'Long on', tone: 'success', active: true }] },
+      { title: 'Latents', sides: [{ label: 'Short 1 of 2', tone: 'danger', active: true }] },
+    ]);
+    expect(page.stateRows(CODED)).toEqual([]);
+  });
+
   it('opens the builder on the copy of a coded pair, with no branch and no signal', async () => {
     await page.openPairStrategy('hyperliquid', record(CODED_ID));
 

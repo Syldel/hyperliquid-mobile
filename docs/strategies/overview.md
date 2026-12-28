@@ -244,6 +244,18 @@ JSON par le presse-papier (`domain/strategy-transfer.util.ts`) reste la sauvegar
 copie, donc le bot continue de tourner. Voir
 [strategy-model.md](strategy-model.md#modifier-et-supprimer-sans-perte-depuis-le-2026-12-06).
 
+**La carte d'une paire dit ce qui est allumé, sans l'ouvrir** (depuis le 2026-12-28 pour les
+latents). Deux lignes de pastilles, `Rules` et `Latents`, côté par côté, puis les protections. Une
+seule règle pour toutes :
+
+- la **couleur** dit la nature : long et TP en vert, short et SL en rouge, comme les badges de côté
+  du reste de l'app ;
+- le **contour vide**, gris, dit éteint, et c'est toujours écrit (« Short off », « Long 1 of 2 »,
+  « · off » sur une protection).
+
+« conditional » marque la protection qu'une condition commande. Sans ce mot, deux TP de 100 % du
+même côté se lisent comme une erreur, alors que leurs conditions opposées n'en posent qu'un à la fois.
+
 **Une paire que le bot n'exécute pas se signale, elle ne se répare pas toute seule.**
 Deux cas mènent au même résultat — pas de `shortname` du tout (paire héritée), ou un
 `shortname` absent du catalogue servi (stratégie retirée côté bot). Dans les deux cas le

@@ -9,7 +9,9 @@ import {
   activeProtectionsLine,
   composeSides,
   hasAnyProtectionBlock,
+  latentStates,
   protectionSummary,
+  ruleStates,
   sideProtections,
   sideRulesOf,
   sideSignalsActive,
@@ -191,6 +193,57 @@ describe('withSideLatents', () => {
     expect('latent' in withSideLatents(base, 'long', undefined).long!).toBe(false);
     const onlyLatent = strategy({ short: { latent: [LATENT] } });
     expect('short' in withSideLatents(onlyLatent, 'short', undefined)).toBe(false);
+  });
+});
+
+describe('ruleStates', () => {
+  it('says which sides have their rules on, and which have them off', () => {
+    expect(
+      ruleStates(
+        strategy({
+          long: { signals: { enabled: true, entry: ENTRY } },
+          short: { signals: { enabled: false, entry: ENTRY } },
+        }),
+      ),
+    ).toEqual([
+      { label: 'Long on', tone: 'success', active: true },
+      { label: 'Short off', tone: 'danger', active: false },
+    ]);
+  });
+
+  it('says nothing of a side without rules, or of a coded strategy', () => {
+    expect(ruleStates(strategy({ long: { protective: [stop(1)] } }))).toEqual([]);
+    expect(ruleStates(undefined)).toEqual([]);
+  });
+});
+
+describe('latentStates', () => {
+  const OFF: LatentOrderEntry = { ...LATENT, enabled: false };
+
+  it('counts the active latent entries of each side that carries some', () => {
+    expect(
+      latentStates(strategy({ long: { latent: [LATENT] }, short: { latent: [LATENT, LATENT] } })),
+    ).toEqual([
+      { label: 'Long 1', tone: 'success', active: true },
+      { label: 'Short 2', tone: 'danger', active: true },
+    ]);
+  });
+
+  // Le bot ne pose pas un latent éteint : le compter annoncerait un ordre qui ne viendra pas.
+  it('tells the ones switched off apart, and a side where all are off', () => {
+    expect(
+      latentStates(
+        strategy({ long: { latent: [LATENT, OFF, LATENT] }, short: { latent: [OFF, OFF] } }),
+      ),
+    ).toEqual([
+      { label: 'Long 2 of 3', tone: 'success', active: true },
+      { label: 'Short off', tone: 'danger', active: false },
+    ]);
+  });
+
+  it('says nothing of a side without latent entry', () => {
+    expect(latentStates(strategy({ long: { latent: [] }, short: {} }))).toEqual([]);
+    expect(latentStates(undefined)).toEqual([]);
   });
 });
 

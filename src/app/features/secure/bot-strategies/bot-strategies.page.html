@@ -131,15 +131,6 @@
               </span>
               }
             </p>
-            @let signals = signalStates(pair); @if (signals.length) {
-            <p class="signals">
-              Rules: @for (s of signals; track s.label) { @if (!$first) { · }
-              <span [class.signals--off]="!s.active">
-                {{ s.label }} {{ s.active ? 'on' : 'off' }}
-              </span>
-              }
-            </p>
-            }
             <!-- D'où vient la stratégie (étape 5c2) : le document de la bibliothèque et sa version,
                  et ce qu'on en sait. Une version plus récente s'applique d'ici, jamais en silence. -->
             @let provenance = provenanceStatus(pair); @let provenanceText =
@@ -159,22 +150,40 @@
             </p>
             }
             <div class="prot-summary">
-              @for (row of protectionRows(pair); track $index) { @for (group of
+              <!-- Une seule règle pour toutes les pastilles : la couleur dit la nature (long et TP en
+                   vert, short et SL en rouge), le contour vide dit éteint, et c'est toujours écrit.
+                   Un côté éteint n'entre plus et ne fait plus sortir. -->
+              @for (states of stateRows(pair); track states.title) {
+              <div class="prot-row">
+                <span class="prot-side">{{ states.title }}</span>
+                @for (side of states.sides; track side.label) {
+                <ion-badge
+                  [color]="side.active ? side.tone : undefined"
+                  [class.badge--off]="!side.active"
+                >
+                  {{ side.label }}
+                </ion-badge>
+                }
+              </div>
+              } @for (row of protectionRows(pair); track $index) { @for (group of
               protGroups(row.entries); track $index) {
               <div class="prot-row">
                 @if ($first) {
                 <span class="prot-side">{{ sidesLabel(row.sides) }}</span>
                 } @for (e of group; track $index) {
-                <!-- Éteinte : le bot ne la pose pas (depuis le 2026-11-23). En gris, et dit. -->
+                <!-- Éteinte : le bot ne la pose pas (depuis le 2026-11-23). En contour, et dit. -->
                 <ion-badge
-                  [color]="e.enabled === false ? 'medium' : e.tpsl === 'tp' ? 'success' : 'danger'"
-                  class="prot-badge"
+                  [color]="e.enabled === false ? undefined : e.tpsl === 'tp' ? 'success' : 'danger'"
+                  [class.badge--off]="e.enabled === false"
+                  class="badge--glyph"
                 >
                   <ion-icon
+                    class="badge-glyph"
                     [name]="e.tpsl === 'tp' ? 'trending-up-outline' : 'trending-down-outline'"
                   />
                   {{ e.tpsl | uppercase }} {{ e.sizePercent }}% · {{
-                  protectiveDistanceLabel(e.distance) }} @if (e.enabled === false) { · off }
+                  protectiveDistanceLabel(e.distance) }} @if (e.condition) { · conditional } @if
+                  (e.enabled === false) { · off }
                 </ion-badge>
                 }
               </div>

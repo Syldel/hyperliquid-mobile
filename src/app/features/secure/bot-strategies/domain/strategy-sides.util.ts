@@ -135,6 +135,51 @@ function withSideList<
   return (Object.keys(updated).length > 0 ? { ...others, [side]: updated } : others) as T;
 }
 
+/**
+ * L'état d'un côté, pour une pastille de la liste. Le ton est celui du **côté**, vert long et rouge
+ * short comme partout dans l'app (`order-labels.util.ts`) ; c'est `active` qui dit allumé ou éteint.
+ */
+export interface SideState {
+  label: string;
+  tone: 'success' | 'danger';
+  active: boolean;
+}
+
+const SIDE_TONES: Readonly<Record<StrategySideKey, SideState['tone']>> = {
+  long: 'success',
+  short: 'danger',
+};
+
+/**
+ * L'état des règles de chaque côté qui en porte, pour la liste des paires : un côté éteint n'entre
+ * plus et ne fait plus sortir sa position, et ça doit se voir sans ouvrir la paire.
+ */
+export function ruleStates(strategy: IExchangeStrategy | undefined): SideState[] {
+  return SIDE_KEYS.filter((side) => strategy?.[side]?.signals).map((side) => {
+    const active = sideSignalsActive(strategy, side);
+    return {
+      label: `${SIDE_LABELS[side]} ${active ? 'on' : 'off'}`,
+      tone: SIDE_TONES[side],
+      active,
+    };
+  });
+}
+
+/**
+ * Les latents de chaque côté qui en porte, pour la liste des paires : « Long 1 », « Short 1 of 2 »
+ * quand certains sont éteints, « Short off » quand tous le sont. Le bot ne pose pas un latent
+ * éteint, et un ordre d'entrée qui ne viendra pas doit se voir sans ouvrir la paire.
+ */
+export function latentStates(strategy: IExchangeStrategy | undefined): SideState[] {
+  return SIDE_KEYS.flatMap((side) => {
+    const entries = strategy?.[side]?.latent ?? [];
+    if (entries.length === 0) return [];
+    const on = entries.filter((entry) => entry.enabled !== false).length;
+    const count = on === 0 ? 'off' : on === entries.length ? `${on}` : `${on} of ${entries.length}`;
+    return [{ label: `${SIDE_LABELS[side]} ${count}`, tone: SIDE_TONES[side], active: on > 0 }];
+  });
+}
+
 /** Une ligne du résumé des protections : un ou deux côtés, et leurs entrées. */
 export interface ProtectionSummaryRow {
   sides: StrategySideKey[];
