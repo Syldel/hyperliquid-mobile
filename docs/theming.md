@@ -542,7 +542,9 @@ produit tous les chiffres de cette page. Quatre erreurs à éviter, toutes commi
 ici avant d'être corrigées :
 
 - **oublier l'`opacity`** : `getComputedStyle(el).color` ne la reflète pas. Un
-  texte annoncé à 5,39:1 en valait 2,87 à l'écran ;
+  texte annoncé à 5,39:1 en valait 2,87 à l'écran. **Celle d'une animation compte aussi**, à son
+  plus bas : « 110% ⚠ exceeds 100% » clignotait jusqu'à 0,45 et passait de 5,64:1 à moins de 2,7:1
+  en clair (2026-12-30, clignotement retiré) ;
 - **l'oublier sur un badge qui dit un état.** `ion-badge` est atténué à 0,75 partout. Sur la carte
   d'une paire du bot, le vert plein tombait ainsi en clair à **3,69:1** (2026-12-28). `opacity: 1`
   le rend à 6,27 en clair et 10,78 en sombre, le rouge à 6,21 et 7,61, et le contour gris d'un état

@@ -50,9 +50,9 @@
   align-items: center;
   gap: 5px;
 
+  // Fixe : le clignotement d'avant descendait à 45 % d'opacité, sous le contraste lisible.
   &.over {
     color: var(--ion-color-danger);
-    animation: blink 1.3s ease-in-out infinite;
   }
 }
 
@@ -70,16 +70,6 @@
 .alloc-bar {
   --border-radius: 4px;
   height: 4px;
-}
-
-@keyframes blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.45;
-  }
 }
 
 // ─── Global errors ───────────────────────────────────────────────────────────
