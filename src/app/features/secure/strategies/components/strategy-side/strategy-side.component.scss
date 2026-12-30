@@ -1,0 +1,156 @@
+:host {
+  display: block;
+  border-radius: 12px;
+  background: var(--ion-background-color-step-50);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+
+  h2 {
+    flex: 1;
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+  }
+
+  ion-toggle {
+    font-size: 0.8rem;
+    color: var(--ion-color-medium);
+  }
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.dot--long {
+  background: var(--ion-color-success);
+}
+
+.dot--short {
+  background: var(--ion-color-danger);
+}
+
+// Éteint : le contour seul, sans la couleur du côté — comme sur la carte d'une paire.
+.dot--off {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--ion-color-medium);
+}
+
+.off-note {
+  margin: 0;
+  padding: 0 12px 10px;
+  color: var(--ion-color-medium);
+}
+
+.row,
+.bars,
+.additions {
+  border-top: 1px solid var(--ion-background-color-step-100);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+
+  > ion-icon {
+    font-size: 1rem;
+    color: var(--ion-color-medium);
+  }
+}
+
+.tag {
+  opacity: 1;
+}
+
+.tag--outline {
+  --background: transparent;
+  --color: var(--ion-color-medium);
+  // L'ombre plutôt qu'une bordure, qui rendrait la pastille plus haute que ses voisines.
+  box-shadow: inset 0 0 0 1px var(--ion-color-medium);
+}
+
+.text > span {
+  display: block;
+}
+
+// Une longue règle s'ouvre pour se lire en entier : les points de suspension le disent.
+.main {
+  display: -webkit-box !important;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.main--unused,
+.detail {
+  color: var(--ion-color-medium);
+}
+
+.detail,
+.notice,
+.problem {
+  font-size: 0.75rem;
+}
+
+.problem {
+  color: var(--ion-color-danger);
+}
+
+.notice {
+  color: var(--ion-color-warning-shade);
+}
+
+.bars {
+  padding: 8px 12px;
+
+  p {
+    margin: 0 0 6px;
+  }
+}
+
+.bar {
+  display: grid;
+  // Le texte à largeur fixe : des barres de longueurs différentes ne se compareraient pas.
+  grid-template-columns: 50px minmax(60px, 1fr) 84px;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 0.75rem;
+}
+
+.bar__label {
+  font-weight: 600;
+  color: var(--ion-color-medium);
+}
+
+.additions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 8px 12px;
+
+  ion-button {
+    margin: 0;
+    min-height: 38px;
+  }
+}

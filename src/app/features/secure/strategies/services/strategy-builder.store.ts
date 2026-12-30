@@ -100,8 +100,8 @@ export class StrategyBuilderStore {
   private readonly _history = signal<{ rules: StrategyRules; editedPaths: string[] }[]>([]);
 
   /**
-   * Sous-arbre affiché seul, quand l'utilisateur descend au-delà des deux
-   * niveaux rendus en ligne (`null` = vue d'ensemble des branches).
+   * Sous-arbre affiché seul : une branche ouverte depuis la vue d'ensemble, ou
+   * un groupe au-delà des deux niveaux rendus en ligne (`null` = aucun).
    *
    * C'est de l'état de **vue**, pas du document — il est ici et non dans la
    * modale parce que l'arbre est récursif : le poser dans le store évite une
@@ -347,6 +347,19 @@ export class StrategyBuilderStore {
   /** Enregistre le verdict du bot. Un tableau vide efface le précédent. */
   setServerIssues(issues: readonly PublicStrategyValidationIssue[]): void {
     this._serverIssues.set([...issues]);
+  }
+
+  /**
+   * Oublie le verdict du bot sur un ordre qui vient de changer (`strategy.long.latent[0]`), ou sur
+   * toute sa liste après un retrait (`strategy.long.latent`) : les rangs ont glissé, et le garder
+   * accuserait l'ordre suivant à la place de celui qu'on a retiré. Ce qui visait la liste entière
+   * tombe avec : sa somme a pu changer.
+   */
+  forgetServerIssues(path: string): void {
+    const list = parentPath(path);
+    this._serverIssues.update((issues) =>
+      issues.filter((issue) => issue.path !== list && !isPathInside(issue.path, path)),
+    );
   }
 
   setName(name: string): void {

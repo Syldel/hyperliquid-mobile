@@ -1,7 +1,12 @@
-import { signal, type DebugElement } from '@angular/core';
+import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { AlertController, ModalController, ToastController } from '@ionic/angular/standalone';
+import {
+  AlertController,
+  IonContent,
+  ModalController,
+  ToastController,
+} from '@ionic/angular/standalone';
 import { BotService } from '@services/bot.service';
 import type {
   IExchangeStrategy,
@@ -18,10 +23,8 @@ import {
   withBlockRules,
   type StrategyDocument,
 } from '../../models/strategy-document.model';
-import { LatentListEditorComponent } from '../../../bot-strategies/components/latent-list-editor/latent-list-editor.component';
-import { latentEntryGroup } from '../../../bot-strategies/components/latent-list-editor/latent-list.form';
-import { ProtectionListEditorComponent } from '../../../bot-strategies/components/protection-list-editor/protection-list-editor.component';
-import { protectiveEntryGroup } from '../../../bot-strategies/components/protection-list-editor/protection-list.form';
+import { latentEntryGroup } from '../../../bot-strategies/components/order-editor/latent-list.form';
+import { protectiveEntryGroup } from '../../../bot-strategies/components/order-editor/protection-list.form';
 import type { SaveOutcome } from '../../domain/library-sync.util';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
 import { StrategyBuilderModalComponent } from './strategy-builder-modal.component';
@@ -53,12 +56,6 @@ const above: RuleNode = {
   right: { type: 'number', value: 100 },
 };
 const below: RuleNode = { ...above, operator: 'LTE' };
-
-/** Le texte de chaque élément trouvé, espaces repliés comme à l'écran. */
-const text = (editor: HTMLElement, selector: string) =>
-  [...editor.querySelectorAll(selector)].map((e) =>
-    (e.textContent ?? '').replace(/\s+/g, ' ').trim(),
-  );
 
 function document(rules: StrategyRules): StrategyDocument {
   return {
@@ -94,6 +91,40 @@ describe('StrategyBuilderModalComponent save flow', () => {
     fixture.componentRef.setInput('initialDocument', document(rules));
     fixture.componentRef.setInput('isNew', isNew);
     fixture.detectChanges();
+  }
+
+  /**
+   * Le texte de chaque élément trouvé, un espace entre deux morceaux : à l'écran, c'est la mise en
+   * page qui les sépare, et `textContent` les colle.
+   */
+  function text(selector: string): string[] {
+    fixture.detectChanges();
+    return [...(fixture.nativeElement as HTMLElement).querySelectorAll(selector)].map((element) => {
+      const parts: string[] = [];
+      const walker = globalThis.document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) parts.push(walker.currentNode.textContent ?? '');
+      return parts.join(' ').replace(/\s+/g, ' ').trim();
+    });
+  }
+
+  async function press(selector: string, index = 0): Promise<void> {
+    fixture.detectChanges();
+    const found = (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(selector);
+    found[index].click();
+    await fixture.whenStable();
+  }
+
+  /** Range des ordres déjà réglés sur le côté long, comme leur fiche le ferait. */
+  function withProtections(...entries: Parameters<typeof protectiveEntryGroup>[0][]): void {
+    for (const entry of entries) {
+      component.protections.controls.long.push(protectiveEntryGroup(entry));
+    }
+    component.onOrderChanged({ side: 'long', list: 'protective', index: 0 });
+  }
+
+  function withLatents(...entries: Parameters<typeof latentEntryGroup>[0][]): void {
+    for (const entry of entries) component.latents.controls.long.push(latentEntryGroup(entry));
+    component.onOrderChanged({ side: 'long', list: 'latent', index: 0 });
   }
 
   beforeEach(() => {
@@ -200,10 +231,7 @@ describe('StrategyBuilderModalComponent save flow', () => {
   it('saves and sends the protections edited in the builder', async () => {
     mount({ long: { entry: filledGroup } });
 
-    component.protections.controls.long.push(
-      protectiveEntryGroup({ tpsl: 'sl', sizePercent: 100 }),
-    );
-    component.onProtectionsChanged('long');
+    withProtections({ tpsl: 'sl', sizePercent: 100 });
     await component.save();
 
     expect(saved[0]?.block.long?.protective).toHaveLength(1);
@@ -214,86 +242,71 @@ describe('StrategyBuilderModalComponent save flow', () => {
   it('saves nothing while a protection is invalid, and says why', async () => {
     mount({ long: { entry: filledGroup } });
 
-    component.protections.controls.long.push(
-      protectiveEntryGroup({ tpsl: 'sl', sizePercent: 250 }),
-    );
-    component.onProtectionsChanged('long');
+    withProtections({ tpsl: 'sl', sizePercent: 250 });
     await component.save();
 
     expect(saved).toEqual([]);
     expect(validated).toEqual([]);
-    expect(toastCtrl.messages.at(-1)).toContain('fix the protections');
+    expect(toastCtrl.messages.at(-1)).toContain('Not saved');
+    expect(text('.issue')[0]).toBe('Long · Stop loss #1 Size: between 1 and 100%');
     expect(modalCtrl.dismissed).toEqual([]);
   });
 
   describe('the 100% limit on the protections of a side', () => {
-    function editorWith(...entries: Parameters<typeof protectiveEntryGroup>[0][]): HTMLElement {
-      mount({ long: { entry: filledGroup } });
-      const editor = fixture.debugElement.query(By.directive(ProtectionListEditorComponent));
-      for (const entry of entries) {
-        component.protections.controls.long.push(protectiveEntryGroup(entry));
-      }
-      editor.componentInstance.onEntriesChanged();
-      fixture.detectChanges();
-      return editor.nativeElement as HTMLElement;
-    }
-
     // Le bot n'en pose jamais qu'un : c'est la stratégie d'essai d'ETH, que le builder refusait.
     it('saves two take-profits of 100% that opposite conditions keep apart, and warns', async () => {
-      const editor = editorWith(
+      mount({ long: { entry: filledGroup } });
+      withProtections(
         { tpsl: 'tp', sizePercent: 100, condition: above },
         { tpsl: 'tp', sizePercent: 100, condition: below },
       );
 
-      expect(text(editor, '.global-error')).toEqual([
-        'TP can total 200% when their conditions hold together: the bot serves them in this order, ' +
-          'and the last one may get nothing.',
-      ]);
-      expect(text(editor, '.alloc-value')).toEqual(['200% conditional', '0% · 100% free']);
-      expect(text(editor, '.entry-index')).toEqual(['#1 · conditional', '#2 · conditional']);
+      expect(text('.notice')).toHaveLength(1);
+      expect(text('.notice')[0]).toContain('Can reach 200% when their conditions hold together');
+      expect(text('.issues')).toEqual([]);
 
       await component.save();
       expect(saved[0]?.block.long?.protective).toHaveLength(2);
     });
 
     it('saves nothing while the stops without a condition exceed 100%, and says why', async () => {
-      const editor = editorWith(
+      mount({ long: { entry: filledGroup } });
+      withProtections(
         { tpsl: 'sl', sizePercent: 70 },
         { tpsl: 'sl', sizePercent: 50 },
         { tpsl: 'sl', sizePercent: 30, condition: above },
       );
 
-      expect(text(editor, '.global-error')).toEqual([
-        'SL without a condition total 120% — keep them ≤ 100%',
-      ]);
-
       await component.save();
+
       expect(saved).toEqual([]);
-      expect(toastCtrl.messages.at(-1)).toContain('fix the protections');
+      expect(text('.issue')).toHaveLength(1);
+      expect(text('.issue')[0]).toContain('Long SL Orders without a condition total 120%');
     });
 
     // Une cible de repli, sans condition, a sa place derrière des cibles conditionnelles.
-    it('leaves room for a take-profit without a condition next to conditional ones', () => {
-      editorWith(
+    it('leaves room for a take-profit without a condition next to conditional ones', async () => {
+      mount({ long: { entry: filledGroup } });
+      withProtections(
         { tpsl: 'tp', sizePercent: 100, condition: above },
         { tpsl: 'tp', sizePercent: 40 },
       );
-      const editor = fixture.debugElement.query(By.directive(ProtectionListEditorComponent));
 
-      editor.componentInstance.addEntry('tp');
+      await component.addOrder('long', 'tp');
 
       expect(component.protections.controls.long.at(2).controls.sizePercent.value).toBe(60);
       expect(component.protections.valid).toBe(true);
     });
 
     it('stays silent while the shares fit, conditional ones included', () => {
-      const editor = editorWith(
+      mount({ long: { entry: filledGroup } });
+      withProtections(
         { tpsl: 'sl', sizePercent: 50 },
         { tpsl: 'sl', sizePercent: 50, condition: above },
       );
 
-      expect(text(editor, '.global-error')).toEqual([]);
-      expect(text(editor, '.alloc-value')).toEqual(['0% · 100% free', '50% + 50% conditional']);
+      expect(text('.notice')).toEqual([]);
+      expect(text('.bar')).toEqual(['SL 50% + 50% if']);
     });
   });
 
@@ -301,8 +314,7 @@ describe('StrategyBuilderModalComponent save flow', () => {
   it('saves and sends the latent entries edited in the builder', async () => {
     mount({ long: { entry: filledGroup } });
 
-    component.latents.controls.long.push(latentEntryGroup({ sizePercent: 50 }));
-    component.onLatentsChanged('long');
+    withLatents({ sizePercent: 50 });
     await component.save();
 
     expect(saved[0]?.block.long?.latent).toHaveLength(1);
@@ -314,60 +326,15 @@ describe('StrategyBuilderModalComponent save flow', () => {
     });
   });
 
-  // Le toast dit « marked below » : les champs fautifs doivent se voir. Les éditeurs sont `OnPush`
-  // et leur `FormArray` garde la même référence ; c'est Angular qui les réveille, l'état `touched`
-  // d'un contrôle étant un signal que lit chaque `formControlName` (vérifié dans 22.3.4).
-  it('shows the fields at fault in the list editors when it refuses to save', async () => {
-    mount({ long: { entry: filledGroup } });
-    const latents = fixture.debugElement.query(By.directive(LatentListEditorComponent));
-    const protections = fixture.debugElement.query(By.directive(ProtectionListEditorComponent));
-    const count = (editor: DebugElement, selector: string) =>
-      editor.nativeElement.querySelectorAll(selector).length;
-
-    latents.componentInstance.addEntry();
-    protections.componentInstance.addEntry('sl');
-    component.latents.controls.long.at(0).controls.distanceValue.setValue('');
-    component.protections.controls.long.at(0).controls.distanceValue.setValue('');
-    // Un champ déjà visité : la liste compte alors comme touchée, et n'annonce plus rien.
-    component.latents.controls.long.at(0).controls.sizePercent.markAsTouched();
-    fixture.detectChanges();
-    expect(count(latents, '.entry-card')).toBe(1);
-    expect(count(protections, '.entry-card')).toBe(1);
-    expect(count(latents, '.field-error') + count(protections, '.field-error')).toBe(0);
-
-    await component.save();
-    fixture.detectChanges();
-
-    expect(saved).toHaveLength(0);
-    expect(count(latents, '.field-error')).toBe(1);
-    expect(count(protections, '.field-error')).toBe(1);
-  });
-
   // Même règle que pour les protections, et c'est celle du bot : les latents sans condition sont
   // toujours au carnet ensemble ; les autres se partagent l'allocation à chaque passage.
   describe('the 100% limit on the latent entries of a side', () => {
-    function editorWith(...entries: Parameters<typeof latentEntryGroup>[0][]): HTMLElement {
-      mount({ long: { entry: filledGroup } });
-      const editor = fixture.debugElement.query(By.directive(LatentListEditorComponent));
-      for (const entry of entries) {
-        component.latents.controls.long.push(latentEntryGroup(entry));
-      }
-      editor.componentInstance.onEntriesChanged();
-      fixture.detectChanges();
-      return editor.nativeElement as HTMLElement;
-    }
-
     it('saves two entries of 100% that conditions command, and warns', async () => {
-      const editor = editorWith(
-        { sizePercent: 100, condition: above },
-        { sizePercent: 100, condition: below },
-      );
+      mount({ long: { entry: filledGroup } });
+      withLatents({ sizePercent: 100, condition: above }, { sizePercent: 100, condition: below });
 
-      expect(text(editor, '.global-error')).toEqual([
-        'Entries can total 200% when their conditions hold together: the bot serves them in this ' +
-          'order up to 100%, and the others wait.',
-      ]);
-      expect(text(editor, '.alloc-value')).toEqual(['200% conditional']);
+      expect(text('.notice')).toHaveLength(1);
+      expect(text('.bar')).toEqual(['Latents 2 × 100% if']);
 
       await component.save();
       for (const block of [saved[0]?.block, validated[0]]) {
@@ -376,40 +343,201 @@ describe('StrategyBuilderModalComponent save flow', () => {
     });
 
     it('saves nothing while the entries without a condition exceed 100%, and says why', async () => {
-      const editor = editorWith(
-        { sizePercent: 60 },
-        { sizePercent: 50 },
-        { sizePercent: 30, condition: above },
-      );
-
-      expect(text(editor, '.global-error')).toEqual([
-        'Entries without a condition total 110% — a candle that crosses them all fills them all, ' +
-          'so keep them ≤ 100%.',
-      ]);
+      mount({ long: { entry: filledGroup } });
+      withLatents({ sizePercent: 60 }, { sizePercent: 50 }, { sizePercent: 30, condition: above });
 
       await component.save();
+
       expect(saved).toEqual([]);
       expect(validated).toEqual([]);
-      expect(toastCtrl.messages.at(-1)).toContain('fix the latent entries');
+      expect(text('.issue')[0]).toContain('Long Latents Orders without a condition total 110%');
       expect(modalCtrl.dismissed).toEqual([]);
     });
 
     // Un latent ajouté ici n'a pas de condition : seuls les autres sans condition lui prennent de la place.
-    it('leaves room for an entry without a condition next to conditional ones', () => {
-      editorWith({ sizePercent: 100, condition: above }, { sizePercent: 40 });
-      const editor = fixture.debugElement.query(By.directive(LatentListEditorComponent));
+    it('leaves room for an entry without a condition next to conditional ones', async () => {
+      mount({ long: { entry: filledGroup } });
+      withLatents({ sizePercent: 100, condition: above }, { sizePercent: 40 });
 
-      editor.componentInstance.addEntry();
+      await component.addOrder('long', 'latent');
 
       expect(component.latents.controls.long.at(2).controls.sizePercent.value).toBe(60);
       expect(component.latents.valid).toBe(true);
     });
+  });
 
-    it('stays silent while the shares fit, conditional ones included', () => {
-      const editor = editorWith({ sizePercent: 50 }, { sizePercent: 50, condition: above });
+  /**
+   * La vue d'ensemble montre toute la stratégie, et chaque ligne ouvre une fiche. Ce qui se perdait
+   * dans une page de treize écrans ne doit pas se perdre derrière une fiche : une anomalie reste
+   * visible d'en haut, et mène à l'endroit où elle se corrige.
+   */
+  describe('the overview and its sheets', () => {
+    const title = () => text('ion-title')[0];
 
-      expect(text(editor, '.global-error')).toEqual([]);
-      expect(text(editor, '.alloc-value')).toEqual(['50% + 50% conditional']);
+    it('gives every rule branch and every order a line', () => {
+      mount({ long: { entry: filledGroup } });
+      withLatents({ sizePercent: 100, condition: above });
+      withProtections({ tpsl: 'tp', sizePercent: 50 }, { tpsl: 'sl', enabled: false });
+
+      expect(text('app-strategy-side:first-of-type .row')).toEqual([
+        'Entry close > 1',
+        'Exit No exit rules Exits on the first candle where the entry is no longer true',
+        'Buy 100% at Market price − 1×ATR if close > 100',
+        'TP 50% at Entry price + 1.5×ATR Fixed',
+        'SL Off · 100% at Entry price − 1.5×ATR Fixed',
+      ]);
+    });
+
+    it('opens an order from its line, and comes back where the overview was', async () => {
+      mount({ long: { entry: filledGroup } });
+      withProtections({ tpsl: 'tp', sizePercent: 50 }, { tpsl: 'sl' });
+      const scroller = (
+        fixture.debugElement.query(By.directive(IonContent)).componentInstance as unknown as {
+          scroller: { scrollTop: number };
+        }
+      ).scroller;
+      scroller.scrollTop = 560;
+
+      await press('.row', 3);
+      expect(title()).toBe('Long · Stop loss #2');
+      await fixture.whenStable();
+      expect(scroller.scrollTop).toBe(0);
+
+      component.cancel();
+      await fixture.whenStable();
+      expect(title()).toBe('Edit strategy');
+      expect(scroller.scrollTop).toBe(560);
+      expect(modalCtrl.dismissed).toEqual([]);
+    });
+
+    it('opens a new order at once', async () => {
+      mount({ long: { entry: filledGroup } });
+
+      await component.addOrder('short', 'sl');
+
+      expect(title()).toBe('Short · Stop loss #1');
+      expect(component.store.block().short?.protective).toHaveLength(1);
+    });
+
+    // La corbeille prend la place de Save : un doigt qui la vise par habitude ne doit rien perdre.
+    it.each([
+      ['cancel', 2, 'Long · Stop loss #1'],
+      ['destructive', 1, 'Edit strategy'],
+    ])('removes an order only once confirmed (%s)', async (role, left, screen) => {
+      mount({ long: { entry: filledGroup } });
+      withProtections({ tpsl: 'sl', sizePercent: 60 }, { tpsl: 'sl', sizePercent: 40 });
+      await component.showOrder({ side: 'long', list: 'protective', index: 0 });
+      alertRole = role;
+
+      const target = component.removable();
+      if (target) await component.remove(target);
+
+      expect(alerts[0].header).toBe('Remove Long · Stop loss #1?');
+      expect(component.store.block().long?.protective).toHaveLength(left);
+      expect(title()).toBe(screen);
+      expect(component.store.block().long?.protective?.at(-1)?.sizePercent).toBe(40);
+    });
+
+    it('goes back from a deep group to its branch, then to the overview', () => {
+      const deep: LogicalGroup = { ...filledGroup, conditions: [filledGroup] };
+      mount({ long: { entry: deep } });
+      component.store.focus('rules.long.entry.conditions[0]');
+      expect(title()).toBe('Condition group');
+
+      component.cancel();
+      expect(title()).toBe('Long entry');
+      component.cancel();
+      expect(title()).toBe('Edit strategy');
+      expect(modalCtrl.dismissed).toEqual([]);
+    });
+
+    // Le bouton retour d'Android arrive par `canDismiss`, avec ce rôle : sur une fiche, il proposait
+    // d'abandonner toute l'édition.
+    it('takes the back button of the phone for the arrow while a sheet is open', async () => {
+      mount({ long: { entry: filledGroup } });
+      component.store.setName('Renamed');
+      await component.showSettings();
+
+      expect(await component.confirmDismiss('backdrop')).toBe(false);
+      expect(alerts).toEqual([]);
+      expect(title()).toBe('Edit strategy');
+
+      await component.confirmDismiss('backdrop');
+      expect(alerts).toHaveLength(1);
+    });
+
+    it('flags an order with a value out of bounds on its line and on top, and leads to it', async () => {
+      mount({ long: { entry: filledGroup } });
+      withProtections({ tpsl: 'tp', sizePercent: 50 }, { tpsl: 'sl', sizePercent: 250 });
+
+      expect(text('.row .problem')).toEqual(['Size: between 1 and 100%']);
+      await press('.issue');
+
+      expect(title()).toBe('Long · Stop loss #2');
+      // La fiche dit d'emblée ce qui la bloque, sans attendre qu'on touche au champ.
+      expect(text('.hint--error')).toEqual(['Size: between 1 and 100%']);
+    });
+
+    describe('when the bot rejects an order', () => {
+      const rejected = 'Logical group at strategy.long.protective[1].condition has no conditions.';
+
+      beforeEach(async () => {
+        validationResult = {
+          valid: false,
+          issues: [
+            {
+              code: 'EMPTY_LOGICAL_CONDITIONS',
+              path: 'strategy.long.protective[1].condition',
+              message: rejected,
+            },
+          ],
+        } as StrategyValidationResult;
+        mount({ long: { entry: filledGroup } });
+        withProtections(
+          { tpsl: 'tp', sizePercent: 50 },
+          { tpsl: 'sl' },
+          { tpsl: 'tp', sizePercent: 50 },
+        );
+        await component.save();
+      });
+
+      it('leads from the verdict to the order, and says it there too', async () => {
+        expect(text('.issue')).toEqual([`Long · Stop loss #2 ${rejected}`]);
+        await press('.issue');
+
+        expect(title()).toBe('Long · Stop loss #2');
+        expect(text('.sheet-problem')).toEqual([rejected]);
+      });
+
+      // Le rang 1 désigne désormais l'ordre suivant : il serait accusé à sa place.
+      it('accuses no other order once one was removed from the list', () => {
+        component.sheet.set({ side: 'long', list: 'protective', index: 0 });
+        component.removable()?.action();
+        component.sheet.set(null);
+
+        expect(text('.issue')).toEqual([]);
+        expect(text('.row .problem')).toEqual([]);
+      });
+    });
+
+    it('leads from a rejected rule to the group that holds it, and marks its branch', async () => {
+      validationResult = {
+        valid: false,
+        issues: [
+          {
+            code: 'MISSING_SUBFIELD',
+            path: 'strategy.long.signals.entry.conditions[0].left',
+            message: 'Indicator "adx" requires an explicit subField.',
+          },
+        ],
+      } as StrategyValidationResult;
+      mount({ long: { entry: filledGroup } });
+      await component.save();
+
+      expect(text('.row .problem')).toEqual(['Indicator "adx" requires an explicit subField.']);
+      await press('.issue');
+      expect(title()).toBe('Long entry');
+      expect(text('.sheet-problem')).toHaveLength(1);
     });
   });
 
@@ -434,8 +562,8 @@ describe('StrategyBuilderModalComponent save flow', () => {
 
     component.latents.controls.long.push(latentWhen('GT'));
     component.latents.controls.short.push(latentWhen('LT'));
-    component.onLatentsChanged('long');
-    component.onLatentsChanged('short');
+    component.onOrderChanged({ side: 'long', list: 'latent', index: 0 });
+    component.onOrderChanged({ side: 'short', list: 'latent', index: 0 });
     await component.save();
 
     expect(component.latents.valid).toBe(true);
@@ -467,7 +595,7 @@ describe('StrategyBuilderModalComponent save flow', () => {
     await component.save();
 
     expect(saved).toHaveLength(1);
-    expect(component.serverIssues()).toHaveLength(1);
+    expect(component.store.serverIssues()).toHaveLength(1);
     expect(modalCtrl.dismissed).toEqual([]);
   });
 
@@ -602,10 +730,7 @@ describe('StrategyBuilderModalComponent save flow', () => {
     // juge sous son propre `shortname`, réglages compris.
     it('judges a coded strategy under its own name, with its settings and no signal', async () => {
       mountCopy({}, CODED_ENVELOPE, []);
-      component.protections.controls.long.push(
-        protectiveEntryGroup({ tpsl: 'sl', sizePercent: 100 }),
-      );
-      component.onProtectionsChanged('long');
+      withProtections({ tpsl: 'sl', sizePercent: 100 });
 
       await component.save();
 
@@ -623,10 +748,7 @@ describe('StrategyBuilderModalComponent save flow', () => {
     // codée, mais une copie qui en porterait encore ne doit pas les faire juger — ni écrire.
     it('never sends signals for a coded strategy, even from a copy that carries some', async () => {
       mountCopy({ long: { entry: filledGroup } }, CODED_ENVELOPE, []);
-      component.protections.controls.long.push(
-        protectiveEntryGroup({ tpsl: 'sl', sizePercent: 100 }),
-      );
-      component.onProtectionsChanged('long');
+      withProtections({ tpsl: 'sl', sizePercent: 100 });
 
       await component.save();
 
@@ -688,13 +810,14 @@ describe('StrategyBuilderModalComponent save flow', () => {
       ]);
     });
 
-    it('names the pair instead of asking for a name', () => {
+    it('names the pair instead of asking for a name', async () => {
       mountCopy({}, CODED_ENVELOPE, []);
       const host = fixture.nativeElement as HTMLElement;
 
-      expect(host.querySelector('.pair-copy')?.textContent).toContain(
-        'xyz:BRENTOIL · Oracle Flow Reversion',
-      );
+      expect(text('.pair-copy')).toEqual(['xyz:BRENTOIL · Oracle Flow Reversion']);
+      await component.showSettings();
+      fixture.detectChanges();
+      expect(host.querySelector('ion-select[label="Exit behavior"]')).not.toBeNull();
       expect(host.querySelector('ion-input[label="Name"]')).toBeNull();
       expect(host.querySelector('ion-textarea')).toBeNull();
     });
@@ -840,17 +963,14 @@ describe('StrategyBuilderModalComponent save flow', () => {
    * condition de sortie ajoutée.
    */
   describe('implicit exit note', () => {
-    function notedBranches(): string[] {
-      const host = fixture.nativeElement as HTMLElement;
-      return [...host.querySelectorAll('.branch')]
-        .filter((branch) => branch.querySelector('.implicit-exit'))
-        .map((branch) => branch.querySelector('h2')?.textContent?.trim() ?? '');
-    }
+    const notes = () => text('.row .detail').filter((detail) => detail.startsWith('Exits on'));
 
-    it('sits under the exit of a side that has none', () => {
+    it('sits under the exit of a side that has none, and on its sheet', async () => {
       mount({ long: { entry: filledGroup } });
 
-      expect(notedBranches()).toEqual(['Long exit']);
+      expect(notes()).toHaveLength(1);
+      await component.showBranch('rules.long.exit');
+      expect(text('.implicit-exit')).toHaveLength(1);
     });
 
     it('goes away once the exit carries a condition', () => {
@@ -859,7 +979,7 @@ describe('StrategyBuilderModalComponent save flow', () => {
       component.store.setBranch('rules.long.exit', filledGroup);
       fixture.detectChanges();
 
-      expect(notedBranches()).toEqual([]);
+      expect(notes()).toEqual([]);
     });
   });
 });

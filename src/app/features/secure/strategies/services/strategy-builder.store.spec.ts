@@ -394,6 +394,36 @@ describe('StrategyBuilderStore - server issues', () => {
     expect(store.serverIssues()).toHaveLength(1);
   });
 
+  // Les ordres d'un côté sont des listes : le bot les désigne par leur rang.
+  describe('on the orders of a side', () => {
+    const paths = () => store.serverIssues().map(({ path }) => path);
+
+    beforeEach(() => {
+      store.setServerIssues([
+        issue('strategy.long.latent[0].sizePercent'),
+        issue('strategy.long.latent[1].condition'),
+        issue('strategy.long.latent'),
+        issue('strategy.long.protective[0].anchor'),
+      ]);
+    });
+
+    it('forgets the verdict on an edited order and on the sum of its list, not on the others', () => {
+      store.forgetServerIssues('strategy.long.latent[0]');
+
+      expect(paths()).toEqual([
+        'strategy.long.latent[1].condition',
+        'strategy.long.protective[0].anchor',
+      ]);
+    });
+
+    // Les rangs ont glissé : le verdict sur [1] viserait désormais un autre ordre.
+    it('forgets the verdict on a whole list once an order was removed from it', () => {
+      store.forgetServerIssues('strategy.long.latent');
+
+      expect(paths()).toEqual(['strategy.long.protective[0].anchor']);
+    });
+  });
+
   it('drops the previous verdict when another document is opened', () => {
     store.setServerIssues([issue('strategy.long.signals.entry.conditions[0].left')]);
     store.open(document(rules()));

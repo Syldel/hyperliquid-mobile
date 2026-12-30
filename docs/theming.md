@@ -361,10 +361,10 @@ plus : elle ne s'atteint que par les options glissantes d'une paire, dont l'une
 est **Supprimer**. Les chiffres ci-dessus viennent donc des jetons et du fond
 lus dans la feuille, pas du DOM rendu.
 
-Depuis l'étape 4d (2026-11-27), la modale `protective-modal` n'existe plus : ses cartes et le `.tp-label` vivent dans
-`bot-strategies/components/_order-entry-list.scss`, que compilent `protection-list-editor` et `latent-list-editor`, sur
-le même fond `step-50` — les chiffres ci-dessus valent pour eux. Mesurés dans le builder à 360 px le 2026-11-27, à
-l'étape 4c : 5,15:1 au plus bas en clair, 5,2:1 en sombre.
+La modale `protective-modal` n'existe plus depuis le 2026-11-27, ni ses cartes et leur `.tp-label` depuis le
+2026-12-30 : un ordre est une ligne de la vue d'ensemble du builder (`strategy-side`), sur le même fond `step-50`.
+Mesurés ce jour-là dans le builder à 360 px, vue d'ensemble et fiches, textes seuls : 4,94:1 au plus bas en clair
+(l'avertissement jaune d'une somme de plus de 100 %), 5,25:1 en sombre (les textes gris).
 
 ### Le jaune a deux rôles, et un seul était cassé
 

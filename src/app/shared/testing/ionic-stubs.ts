@@ -382,8 +382,20 @@ export class IonTitleStub {}
 @Component({ selector: 'ion-buttons', standalone: true, template: '<ng-content></ng-content>' })
 export class IonButtonsStub {}
 
+/** Le défilement retient où on l'a mis : jsdom ne met rien en page, donc rien n'y défile de soi-même. */
 @Component({ selector: 'ion-content', standalone: true, template: '<ng-content></ng-content>' })
-export class IonContentStub {}
+export class IonContentStub {
+  readonly scroller = { scrollTop: 0 };
+
+  getScrollElement(): Promise<{ scrollTop: number }> {
+    return Promise.resolve(this.scroller);
+  }
+
+  scrollToPoint(_x: number | null, y: number | null): Promise<void> {
+    this.scroller.scrollTop = y ?? this.scroller.scrollTop;
+    return Promise.resolve();
+  }
+}
 
 @Component({ selector: 'ion-list', standalone: true, template: '<ng-content></ng-content>' })
 export class IonListStub {}

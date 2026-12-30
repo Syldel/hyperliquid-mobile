@@ -1,22 +1,32 @@
 <ion-header>
   <ion-toolbar>
-    <ion-title>{{ store.focusedPath() ? 'Condition group' : 'Edit strategy' }}</ion-title>
+    <ion-title>{{ title() }}</ion-title>
     <ion-buttons slot="start">
-      <ion-button (click)="cancel()">
-        @if (store.focusedPath()) {
-          <ion-icon slot="icon-only" name="arrow-back-outline" />
-        } @else {
+      <ion-button
+        (click)="cancel()"
+        [attr.aria-label]="onOverview() ? null : 'Back to the overview'"
+      >
+        @if (onOverview()) {
           Cancel
+        } @else {
+          <ion-icon slot="icon-only" name="arrow-back-outline" />
         }
       </ion-button>
     </ion-buttons>
     <ion-buttons slot="end">
-      @if (store.canUndo()) {
-        <ion-button (click)="store.undo()">
+      <!-- L'annulation ne connaît que les règles : sur la fiche d'un ordre, elle déferait autre chose
+           que ce qui est à l'écran. -->
+      @if (store.canUndo() && !sheet()) {
+        <ion-button aria-label="Undo the last rule change" (click)="store.undo()">
           <ion-icon slot="icon-only" name="arrow-undo-outline" />
         </ion-button>
       }
-      @if (!store.focusedPath()) {
+      @if (removable(); as target) {
+        <ion-button [attr.aria-label]="'Remove ' + target.name" (click)="remove(target)">
+          <ion-icon slot="icon-only" name="trash-outline" />
+        </ion-button>
+      }
+      @if (onOverview()) {
         <ion-button strong [disabled]="!store.canSave() || saving()" (click)="save()">
           @if (saving()) {
             <ion-spinner name="dots" />
@@ -42,20 +52,51 @@
       </ion-item>
     </ion-list>
   } @else if (store.focusedPath(); as focused) {
-    <!-- Vue dédiée à un sous-arbre trop profond pour rester lisible en ligne -->
+    <ng-container [ngTemplateOutlet]="sheetProblems" />
+    <!-- Une branche de règles, ou un de ses groupes trop profond pour rester lisible en ligne -->
     <app-rule-tree [path]="focused" [depth]="0" />
-  } @else {
+    @if (openBranch(); as branch) {
+      <!-- Le moteur ne lit pas une sortie absente comme « jamais » : il sort
+           dès que l'entrée cesse d'être vraie. Voir implicitExitBranchIds. -->
+      @if (hasImplicitExit(branch)) {
+        <p class="implicit-exit">
+          No exit rules: the rules exit on the first candle where the entry rules are no longer
+          true. With a one-candle event such as a crossover, that is the very next candle.
+        </p>
+      }
+      <!-- La règle de sortie de l'étape 3 bis, lue sur le bloc qui serait enregistré : une position
+           que les règles n'ont pas ouverte n'est fermée que par leur changement d'avis, et cette
+           phrase est le seul endroit du builder où ça se lit. -->
+      @if (closingRuleOf(branch); as rule) {
+        <p class="closing-rule">{{ rule }}</p>
+      }
+    }
+  } @else if (openOrder(); as open) {
+    <ng-container [ngTemplateOutlet]="sheetProblems" />
+    @if (open.drawn; as drawn) {
+      <section class="order-bar">
+        <span class="order-bar__label">{{ drawn.bar.label }}</span>
+        <app-order-share-bar
+          [orders]="drawn.bar.orders"
+          [tone]="drawn.bar.tone"
+          [highlighted]="drawn.segment"
+        />
+        <span>{{ drawn.bar.shares }}</span>
+        @if (drawn.notice; as notice) {
+          <p [class]="notice.blocking ? 'order-bar__error' : 'order-bar__notice'">
+            {{ notice.text }}
+          </p>
+        }
+      </section>
+    }
+    <app-order-editor
+      [order]="open.form"
+      [side]="open.ref.side"
+      (changed)="onOrderChanged(open.ref)"
+    />
+  } @else if (sheet() === 'settings') {
     <ion-list inset>
-      @if (pairCopy(); as copy) {
-        <!-- La copie d'une paire (étape 4d) : pas de nom à donner, et rien n'entre dans la
-             bibliothèque. Le dire évite de chercher ensuite le document qui n'y est pas. -->
-        <ion-item lines="none" class="pair-copy">
-          <ion-label class="ion-text-wrap">
-            <h2>{{ copy.pairName }} · {{ copy.envelope.name }}</h2>
-            <p>Applied to this pair when you save it. Nothing is added to the library.</p>
-          </ion-label>
-        </ion-item>
-      } @else {
+      @if (!pairCopy()) {
         <ion-item>
           <ion-input
             label="Name"
@@ -99,164 +140,85 @@
         </ion-item>
       }
     </ion-list>
-
-    @for (side of sides(); track side.key) {
-      <section class="side">
-        <!-- Un interrupteur par côté qui porte des règles (signals.enabled). Éteint, le côté
-             n'entre plus et ses règles ne ferment plus jamais sa position ; latents et
-             protections continuent. Ses règles restent dans le document, pour le rallumer. -->
-        @if (sideHasRules(side.key)) {
-          <ion-item lines="none" class="side-toggle">
-            <ion-toggle
-              justify="space-between"
-              [checked]="store.active()[side.key]"
-              (ionChange)="store.setSideActive(side.key, $event.detail.checked)"
-            >
-              <ion-label class="ion-text-wrap">
-                {{ side.label }} rules on
-                @if (!store.active()[side.key]) {
-                  <p>
-                    Off: these rules open no {{ side.key }} position and never close one. They stay
-                    saved, to turn them back on.
-                  </p>
-                }
-              </ion-label>
-            </ion-toggle>
-          </ion-item>
+  } @else {
+    <!-- La vue d'ensemble : ce qui cloche d'abord, puis toute la stratégie. Rien ne s'y édite que les
+         interrupteurs ; toucher une ligne ouvre sa fiche. -->
+    @for (group of issueGroups(); track group.title) {
+      <section class="issues">
+        <h3>{{ group.title }}</h3>
+        @if (group.note) {
+          <p>{{ group.note }}</p>
         }
-
-        @for (branch of side.branches; track branch.id) {
-          <div class="branch">
-            <div class="branch-head">
-              <h2>{{ branch.label }}</h2>
-              @if (branchGroup(branch)) {
-                <ion-button
-                  fill="clear"
-                  size="small"
-                  color="medium"
-                  (click)="disableBranch(branch)"
-                >
-                  Remove
-                </ion-button>
-              } @else {
-                <ion-button fill="clear" size="small" (click)="enableBranch(branch)">
-                  Add
-                </ion-button>
-              }
-            </div>
-
-            @if (branchGroup(branch)) {
-              <app-rule-tree [path]="branchPath(branch)" [depth]="0" />
-            } @else if (!hasImplicitExit(branch)) {
-              <p class="empty">Not used by this strategy.</p>
+        @for (issue of group.issues; track $index) {
+          <button type="button" class="issue" [disabled]="!issue.reveal" (click)="issue.reveal?.()">
+            <span>
+              <strong>{{ issue.where }}</strong>
+              {{ issue.message }}
+            </span>
+            @if (issue.reveal) {
+              <ion-icon name="chevron-forward-outline" aria-hidden="true" />
             }
-
-            <!-- Le moteur ne lit pas une sortie absente comme « jamais » : il sort
-                 dès que l'entrée cesse d'être vraie. Voir implicitExitBranchIds. -->
-            @if (hasImplicitExit(branch)) {
-              <p class="implicit-exit">
-                No exit rules: the rules exit on the first candle where the entry rules are no
-                longer true. With a one-candle event such as a crossover, that is the very next
-                candle.
-              </p>
-            }
-          </div>
+          </button>
         }
-
-        <!-- La règle de sortie de l'étape 3 bis, lue sur le bloc qui serait enregistré : une
-             position que les règles n'ont pas ouverte n'est fermée que par leur changement
-             d'avis, et cette phrase est le seul endroit du builder où ça se lit. -->
-        @if (sideHasRules(side.key)) {
-          <p class="closing-rule">{{ closingRule(side) }}</p>
-        }
-
-        <!-- Les latents de ce côté (étape 4c) : des ordres limite posés à plat, dont le
-             remplissage ouvre une position. Montrés même sans règles — une stratégie peut
-             n'entrer que par eux. -->
-        <div class="branch-head entries-head">
-          <h2>{{ side.label }} latent entries</h2>
-        </div>
-        <app-latent-list-editor
-          class="latents"
-          [entries]="latents.controls[side.key]"
-          [side]="side.key"
-          (changed)="onLatentsChanged(side.key)"
-        />
-
-        <!-- Les protections d'une position de ce côté (étape 4b) : l'éditeur de la modale
-             Protective, pour les mêmes champs, bornes et avis. Montré même sans règles — c'est
-             tout ce que porte une garde. -->
-        <div class="branch-head entries-head">
-          <h2>{{ side.label }} protections</h2>
-        </div>
-        <app-protection-list-editor
-          class="protections"
-          [entries]="protections.controls[side.key]"
-          [side]="side.key"
-          (changed)="onProtectionsChanged(side.key)"
-        />
       </section>
     }
 
     @if (store.newerBuildIssues().length > 0) {
-      <ion-list inset>
-        <ion-item lines="none">
-          <ion-note>
-            Some conditions were built with a newer version of the app. They are shown read-only and
-            kept exactly as they are when you save.
-          </ion-note>
-        </ion-item>
-      </ion-list>
+      <p class="newer-build">
+        Some conditions were built with a newer version of the app. They are shown read-only and
+        kept exactly as they are when you save.
+      </p>
     }
 
-    <!-- Verdict de ce build. Affiché seulement après un enregistrement : un
-         groupe vide est l'état de départ normal d'une branche, et l'accuser
-         pendant la construction rendrait le signalement inaudible. -->
-    @if (store.localIssues().length > 0) {
-      <ion-list inset>
-        <ion-item lines="none">
-          <ion-label>
-            <h3>These rules cannot run yet</h3>
-            <p>Saved as a draft. The bot was not asked — this build is sure of these.</p>
-          </ion-label>
-        </ion-item>
-        @for (issue of store.localIssues(); track issue.path + issue.code) {
-          <ion-item [button]="canReveal(issue)" (click)="revealIssue(issue)">
-            <ion-label class="ion-text-wrap">
-              <ion-text color="danger">
-                <p>{{ issuePath(issue) }}</p>
-              </ion-text>
-              <p>{{ issue.message }}</p>
-            </ion-label>
-            @if (canReveal(issue)) {
-              <ion-icon slot="end" name="chevron-forward-outline" color="medium" />
+    <button type="button" class="identity" (click)="showSettings()">
+      <span class="identity__text">
+        @if (pairCopy(); as copy) {
+          <!-- La copie d'une paire (étape 4d) : pas de nom à donner, et rien n'entre dans la
+               bibliothèque. Le dire évite de chercher ensuite le document qui n'y est pas. -->
+          <strong class="pair-copy">{{ copy.pairName }} · {{ copy.envelope.name }}</strong>
+          <span>{{ exitBehaviorLabel() }}</span>
+          <span>Applied to this pair when you save it. Nothing is added to the library.</span>
+        } @else {
+          @if (store.canSave()) {
+            <strong>{{ store.name() }}</strong>
+          } @else {
+            <strong class="identity__missing">No name yet: it is needed to save</strong>
+          }
+          <span class="identity__line">
+            {{ exitBehaviorLabel() }}
+            @if (store.description().trim(); as description) {
+              · {{ description }}
             }
-          </ion-item>
+          </span>
         }
-      </ion-list>
+      </span>
+      <ion-icon name="create-outline" aria-hidden="true" />
+    </button>
+
+    @if (hasOrders()) {
+      <p class="legend" aria-hidden="true">
+        <app-order-share-bar [orders]="[{ percent: 100, conditional: false }]" />
+        always placed
+        <app-order-share-bar [orders]="[{ percent: 100, conditional: true }]" />
+        only if its condition holds
+      </p>
     }
 
-    @if (serverIssues().length > 0) {
-      <ion-list inset>
-        <ion-item lines="none">
-          <ion-label>
-            <h3>The bot rejected these rules</h3>
-          </ion-label>
-        </ion-item>
-        @for (issue of serverIssues(); track issue.path + issue.code) {
-          <ion-item [button]="canReveal(issue)" (click)="revealIssue(issue)">
-            <ion-label class="ion-text-wrap">
-              <ion-text color="danger">
-                <p>{{ issuePath(issue) }}</p>
-              </ion-text>
-              <p>{{ issue.message }}</p>
-            </ion-label>
-            @if (canReveal(issue)) {
-              <ion-icon slot="end" name="chevron-forward-outline" color="medium" />
-            }
-          </ion-item>
-        }
-      </ion-list>
+    @for (side of sides(); track side.key) {
+      <app-strategy-side
+        [side]="side"
+        [problems]="problems()"
+        (openBranch)="showBranch($event)"
+        (openOrder)="showOrder($event)"
+        (add)="addOrder(side.key, $event)"
+      />
     }
   }
 </ion-content>
+
+<!-- Pourquoi cette fiche est en faute : la vue d'ensemble le dit, mais on ne la voit plus d'ici. -->
+<ng-template #sheetProblems>
+  @for (message of sheetIssues(); track $index) {
+    <p class="sheet-problem">{{ message }}</p>
+  }
+</ng-template>

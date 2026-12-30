@@ -3,7 +3,7 @@ import { latentEntryGroup, latentList, latentListValue } from './latent-list.for
 
 /**
  * Le pré-contrôle des latents d'un côté : les bornes que la validation partagée impose (taille dans
- * ]0, 100], latents sans condition ≤ 100 % ensemble), et le plafond de distance de l'unité choisie.
+ * ]0, 100], latents sans condition ≤ 100 % ensemble). Le plafond de distance : `order-entry.form.spec.ts`.
  */
 
 const latent = (sizePercent: number, extra: Partial<LatentOrderEntry> = {}): LatentOrderEntry => ({
@@ -47,18 +47,5 @@ describe('latentList', () => {
     const entries = [latent(60), latent(40, { enabled: false })];
 
     expect(latentListValue(latentList(entries))).toEqual(entries);
-  });
-});
-
-describe('latentEntryGroup', () => {
-  // 30 % est une distance ordinaire ; 30 ATR, non. Le plafond suit l'unité choisie à l'écran.
-  it('bounds the distance by the unit chosen on screen', () => {
-    const group = latentEntryGroup(latent(50));
-    group.controls.distanceValue.setValue(30);
-    expect(group.controls.distanceValue.valid).toBe(false);
-
-    group.controls.distanceUnit.setValue('PERCENT');
-
-    expect(group.controls.distanceValue.valid).toBe(true);
   });
 });

@@ -24,63 +24,173 @@ ion-item {
   --min-height: 0;
 }
 
-// Un côté, ses branches et sa phrase de sortie, séparés du côté suivant. Le premier suit la liste
-// `inset` du nom, qui porte déjà sa marge basse.
-.side + .side {
-  margin-top: 1.5rem;
-}
-
-// L'interrupteur s'aligne sur les titres de branche (voir `.branch`).
-.side-toggle {
-  margin: 0 1rem;
-}
-
 .closing-rule {
-  margin: 0.75rem 1rem 0;
+  margin: 0.75rem 0 0;
   font-size: 0.8rem;
   color: var(--ion-color-medium);
 }
 
-// Les titres des latents et des protections s'alignent sur ceux des branches ; leurs listes
-// prennent le même retrait (`--entry-gutter`, 14 px par défaut, celui de la modale Protective).
-.entries-head {
-  margin: 1.25rem 1rem 0;
+app-strategy-side + app-strategy-side {
+  margin-top: 12px;
 }
 
-.latents,
-.protections {
-  --entry-gutter: 1rem;
-}
-
-// Les branches ne sont pas des `ion-list` : elles s'alignent donc à la main
-// sur le retrait horizontal d'une liste `inset` (16px), pour que les titres
-// tombent sur la même verticale que les champs au-dessus.
-.branch {
-  margin: 1rem 1rem 0;
-}
-
-.branch-head {
+// Le nom et la sortie : une ligne qui ouvre leur fiche.
+.identity {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 
-  h2 {
-    margin: 0;
-    font-size: 0.95rem;
-    font-weight: 600;
+  ion-icon {
+    flex-shrink: 0;
+    font-size: 1.2rem;
   }
 }
 
-.empty {
-  margin: 0.25rem 0 0;
+.identity__text {
+  flex: 1;
+  min-width: 0;
+
+  > * {
+    display: block;
+  }
+
+  > span {
+    font-size: 0.8rem;
+    line-height: 1.4;
+    color: var(--ion-color-medium);
+  }
+}
+
+// Une ligne : la description entière est sur la fiche.
+.identity__line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.identity__missing {
+  color: var(--ion-color-danger);
+}
+
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 2px;
+  font-size: 0.75rem;
+  color: var(--ion-color-medium);
+
+  app-order-share-bar {
+    width: 18px;
+  }
+
+  app-order-share-bar:not(:first-child) {
+    margin-inline-start: 8px;
+  }
+}
+
+.issues {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--ion-color-danger);
+  border-radius: 12px;
+  background: rgba(var(--ion-color-danger-rgb), 0.08);
+
+  h3 {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 700;
+  }
+
+  p {
+    margin: 2px 0 0;
+    font-size: 0.8rem;
+  }
+}
+
+.issue {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  text-align: start;
+
+  > span {
+    flex: 1;
+    // Un chemin de règle est un mot plus large que l'écran.
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  strong {
+    display: block;
+    color: var(--ion-color-danger);
+  }
+}
+
+.sheet-problem {
+  margin: 0 0 12px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--ion-color-danger);
+  overflow-wrap: anywhere;
+}
+
+.newer-build {
+  margin: 0 2px 12px;
   font-size: 0.8rem;
   color: var(--ion-color-medium);
+}
+
+// La barre où l'ordre ouvert prend sa part, en tête de sa fiche.
+.order-bar {
+  display: grid;
+  grid-template-columns: auto minmax(60px, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 12px;
+  font-size: 0.8rem;
+
+  p {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 0.75rem;
+    line-height: 1.4;
+  }
+}
+
+.order-bar__label {
+  font-weight: 600;
+  color: var(--ion-color-medium);
+}
+
+.order-bar__error {
+  color: var(--ion-color-danger);
+}
+
+.order-bar__notice {
+  color: var(--ion-color-warning-shade);
 }
 
 // Pas une alerte : un comportement légitime qu'il faut connaître. D'où la
 // couleur d'avertissement sur le seul liseré, pas sur le texte.
 .implicit-exit {
-  margin: 0.25rem 0 0;
+  margin: 0.75rem 0 0;
   padding-left: 0.5rem;
   border-left: 2px solid var(--ion-color-warning);
   font-size: 0.8rem;

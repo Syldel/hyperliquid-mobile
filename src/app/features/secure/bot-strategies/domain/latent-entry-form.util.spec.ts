@@ -2,7 +2,7 @@ import type { LatentOrderEntry, LogicalGroup } from '@syldel/trading-shared-type
 import { toLatentEntry, toLatentEntryForm } from './latent-entry-form.util';
 
 /**
- * L'éditeur de latents (étape 4c) n'édite que l'ancre, la distance, la taille et l'interrupteur.
+ * La fiche d'un latent n'édite que l'ancre, la distance, la taille et l'interrupteur.
  * Ces tests tiennent qu'ouvrir puis enregistrer un latent n'en perd ni n'en invente rien.
  */
 

@@ -8,10 +8,11 @@ import type {
 } from '@syldel/trading-shared-types';
 import { DEFAULT_FOLLOW_MODE } from '@syldel/trading-shared-types';
 import {
-  anchorLabel,
   FOLLOW_MODE_LABELS,
+  isLatentAbove,
+  isProtectionAbove,
+  orderPriceLabel,
 } from '../../bot-strategies/domain/order-entry-wording.util';
-import { protectiveDistanceLabel } from '../../bot-strategies/domain/protective-distance.util';
 import { SIDE_KEYS, SIDE_LABELS } from '../../bot-strategies/domain/strategy-sides.util';
 import { signalExitOf } from '../../open-orders/open-form/bot-pair-notice.util';
 import {
@@ -119,13 +120,11 @@ function latentLine(
   side: StrategySideKey,
   options: FormatRuleNodeOptions,
 ): ReadbackLine {
-  // Un latent attend du bon côté du marché : sous l'ancre pour acheter, au-dessus pour vendre.
-  const sign = side === 'long' ? '−' : '+';
   return {
     label: `Limit ${side === 'long' ? 'buy' : 'sell'} #${index + 1}`,
     text:
       `${offUnlessEnabled(entry)}${entry.sizePercent}% of the allocation at ` +
-      `${priceOf(entry, sign, options)}${conditionOf(entry.condition, options)}`,
+      `${orderPriceLabel(entry, isLatentAbove(side), options)}${conditionOf(entry.condition, options)}`,
   };
 }
 
@@ -135,29 +134,18 @@ function protectionLine(
   side: StrategySideKey,
   options: FormatRuleNodeOptions,
 ): ReadbackLine {
-  // Le calcul du bot (`protective-plan.ts`) : un objectif de long et un stop de short sont au-dessus.
-  const isTp = entry.tpsl === 'tp';
-  const sign = isTp === (side === 'long') ? '+' : '−';
   const follow = FOLLOW_MODE_LABELS[entry.followMode ?? DEFAULT_FOLLOW_MODE];
   return {
-    label: `${isTp ? 'Take profit' : 'Stop loss'} #${index + 1}`,
+    label: `${entry.tpsl === 'tp' ? 'Take profit' : 'Stop loss'} #${index + 1}`,
     text:
       `${offUnlessEnabled(entry)}${entry.sizePercent}% of the position at ` +
-      `${priceOf(entry, sign, options)}${conditionOf(entry.condition, options)}. ${follow}` +
+      `${orderPriceLabel(entry, isProtectionAbove(entry, side), options)}${conditionOf(entry.condition, options)}. ${follow}` +
       (entry.boundedByEntry ? '. Never moves past where it was at entry' : ''),
   };
 }
 
 function offUnlessEnabled(entry: { enabled?: boolean }): string {
   return entry.enabled === false ? 'Off: ' : '';
-}
-
-function priceOf(
-  entry: Pick<LatentOrderEntry, 'anchor' | 'distance'>,
-  sign: '+' | '−',
-  options: FormatRuleNodeOptions,
-): string {
-  return `${anchorLabel(entry.anchor, options)} ${sign} ${protectiveDistanceLabel(entry.distance)}`;
 }
 
 function conditionOf(condition: RuleNode | undefined, options: FormatRuleNodeOptions): string {

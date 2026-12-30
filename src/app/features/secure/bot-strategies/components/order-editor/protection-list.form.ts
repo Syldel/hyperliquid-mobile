@@ -7,13 +7,7 @@ import {
   ValidatorFn,
   Validators,
 } from '@angular/forms';
-import type {
-  DistanceUnit,
-  FollowMode,
-  PriceAnchor,
-  ProtectiveOrderEntry,
-  TpslType,
-} from '@syldel/trading-shared-types';
+import type { FollowMode, ProtectiveOrderEntry, TpslType } from '@syldel/trading-shared-types';
 import {
   CarriedProtectiveFields,
   protectionShares,
@@ -21,14 +15,14 @@ import {
   toProtectiveEntryForm,
   type StoredProtectiveEntry,
 } from '../../domain/protective-entry-form.util';
+import { control, orderEntryControls, type OrderEntryControls } from './order-entry.form';
 
 /**
  * ============================================================================
  * 🛡️ LE FORMULAIRE D'UNE LISTE DE PROTECTIONS
- * Les protections d'un côté, sous forme de `FormArray`, telles que
- * `ProtectionListEditorComponent` les édite. Sorti de `protective-modal` à
- * l'étape 4b : la modale et le builder construisent leurs listes ici, pour que
- * leurs bornes et leur somme soient les mêmes.
+ * Les protections d'un côté, sous forme de `FormArray` : l'éditeur de
+ * stratégie tient la liste, la fiche d'un ordre (`OrderEditorComponent`) en
+ * édite une.
  * ============================================================================
  */
 
@@ -43,31 +37,15 @@ import {
  * `as ProtectiveOrderEntry[]` qui affirmerait au compilateur ce que l'objet n'a
  * pas.
  */
-export type ProtectiveEntryGroup = FormGroup<{
-  tpsl: FormControl<TpslType>;
-  distanceUnit: FormControl<DistanceUnit>;
-  distanceValue: FormControl<number | string>;
-  sizePercent: FormControl<number | string>;
-  anchor: FormControl<PriceAnchor>;
-  followMode: FormControl<FollowMode>;
-  boundedByEntry: FormControl<boolean>;
-  enabled: FormControl<boolean>;
-  carried: FormControl<CarriedProtectiveFields>;
-}>;
+export type ProtectiveEntryGroup = FormGroup<
+  OrderEntryControls<CarriedProtectiveFields> & {
+    tpsl: FormControl<TpslType>;
+    followMode: FormControl<FollowMode>;
+    boundedByEntry: FormControl<boolean>;
+  }
+>;
 
 export type ProtectionList = FormArray<ProtectiveEntryGroup>;
-
-/**
- * Le plafond de la distance dépend de son unité : 20 ATR est un écart énorme,
- * 20 % ne l'est pas. Le plancher, lui, ne bouge pas — une distance nulle est
- * refusée par la validation partagée (`INVALID_DISTANCE_VALUE`).
- *
- * ⚠️ Lu à la construction du contrôle, donc figé quand l'unité change à l'écran.
- */
-export const MAX_DISTANCE_BY_UNIT: Record<DistanceUnit, number> = {
-  ATR: 20,
-  PERCENT: 100,
-};
 
 /**
  * Les protections **sans condition** d'un type (tp ou sl) ne prennent pas plus de 100 % ensemble.
@@ -84,29 +62,11 @@ function sizePercentSumValidator(type: TpslType): ValidatorFn {
 /** Une ligne, depuis une protection rangée ou les valeurs d'une nouvelle. */
 export function protectiveEntryGroup(entry?: StoredProtectiveEntry): ProtectiveEntryGroup {
   const value = toProtectiveEntryForm(entry);
-  const control = <T>(initial: T, validators: ValidatorFn[] = []) =>
-    new FormControl<T>(initial, { nonNullable: true, validators });
-
   return new FormGroup({
+    ...orderEntryControls(value),
     tpsl: control(value.tpsl, [Validators.required]),
-    distanceUnit: control(value.distanceUnit, [Validators.required]),
-    distanceValue: control(value.distanceValue, [
-      Validators.required,
-      Validators.min(0.1),
-      Validators.max(MAX_DISTANCE_BY_UNIT[value.distanceUnit]),
-    ]),
-    sizePercent: control(value.sizePercent, [
-      Validators.required,
-      Validators.min(1),
-      Validators.max(100),
-    ]),
-    anchor: control(value.anchor),
     followMode: control(value.followMode, [Validators.required]),
     boundedByEntry: control(value.boundedByEntry),
-    enabled: control(value.enabled),
-    // Ce qui reste sans champ à l'écran — condition, drapeaux, champs d'un
-    // build plus récent : le formulaire le rend tel quel.
-    carried: control(value.carried),
   });
 }
 

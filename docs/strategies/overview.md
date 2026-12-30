@@ -115,13 +115,45 @@ visées, comme `serverIssuePaths` le fait pour le verdict du bot.
 
 ## Composants
 
-| Composant                       | Rôle                                                                      |
-| ------------------------------- | ------------------------------------------------------------------------- |
-| `StrategyBuilderModalComponent` | nom + branches ; enregistre puis demande le verdict du bot                |
-| `RuleTreeComponent`             | l'arbre, récursif                                                         |
-| `RuleNodeEditorModalComponent`  | un nœud                                                                   |
-| `OperandEditorModalComponent`   | un opérande — **récursif par la pile de modales**                         |
-| `StrategyPickerModalComponent`  | choisir dans la bibliothèque (multi pour un chart, simple pour une paire) |
+| Composant                       | Rôle                                                                        |
+| ------------------------------- | --------------------------------------------------------------------------- |
+| `StrategyBuilderModalComponent` | la vue d'ensemble et ses fiches ; enregistre puis demande le verdict du bot |
+| `StrategySideComponent`         | un côté dans la vue d'ensemble : règles, barres, une ligne par ordre        |
+| `OrderEditorComponent`          | la fiche d'un ordre, latent ou protection                                   |
+| `RuleTreeComponent`             | l'arbre, récursif                                                           |
+| `RuleNodeEditorModalComponent`  | un nœud                                                                     |
+| `OperandEditorModalComponent`   | un opérande — **récursif par la pile de modales**                           |
+| `StrategyPickerModalComponent`  | choisir dans la bibliothèque (multi pour un chart, simple pour une paire)   |
+
+### Une vue d'ensemble, et une fiche par chose à éditer
+
+Depuis le 2026-12-30. Avant, tout était déplié sur une page : 9 668 px pour une stratégie de dix ordres,
+soit 13 écrans d'un téléphone de 360 × 780, dont 70 % pour les cartes des ordres. La même stratégie tient
+maintenant en 1 504 px, deux écrans, et la fiche d'un ordre en un écran environ (750 px pour 714 visibles).
+
+- **la vue d'ensemble** montre toute la stratégie : une ligne par branche de règles et par ordre, avec
+  sa condition, et les mêmes barres que la carte d'une paire. Rien ne s'y édite sauf l'interrupteur des
+  règles d'un côté ;
+- **une fiche** s'ouvre au toucher d'une ligne : une branche de règles, un ordre, ou le nom et la
+  sortie. La flèche **et le bouton retour du téléphone** ramènent à la vue d'ensemble, là où on l'avait
+  laissée. Il n'y a rien à valider sur une fiche : ce qui s'y règle est dans le brouillon, et seul
+  « Save » enregistre ;
+- **une anomalie** — un champ hors bornes, une somme de plus de 100 %, un refus de l'app ou du bot —
+  se lit en haut de la vue d'ensemble et sous la ligne visée, et la toucher ouvre la bonne fiche. Un
+  refus du bot sur un ordre s'efface quand on modifie cet ordre ; retirer un ordre efface ceux de toute
+  sa liste, dont les rangs ont glissé : ils accuseraient le voisin ;
+- **retirer** une branche ou un ordre demande confirmation : la corbeille d'une fiche est là où se
+  trouve « Save » sur la vue d'ensemble.
+
+Pas d'accordéons, la réponse la plus courante à une page trop longue. Le Nielsen Norman Group relève
+qu'ils désorientent, et qu'un contenu long une fois ouvert oblige à trop défiler pour le refermer et
+atteindre le reste ([Accordions on Mobile](https://www.nngroup.com/articles/mobile-accordions/)) : c'est
+le cas d'un ordre ou d'une branche ici. Le GDS britannique ne les recommande plus pour ses formulaires ;
+il conseille de partir d'une chose par page, avec une page à part pour tout relire et corriger
+([No more accordions](https://userresearch.blog.gov.uk/2015/08/13/no-more-accordions-how-to-choose-a-form-structure/)).
+
+⚠️ La **condition** d'un latent ou d'une protection se lit sur sa fiche mais ne s'y modifie pas : elle
+arrive par l'import d'une stratégie. Un ordre ajouté ici n'en a pas.
 
 L'éditeur d'opérande ouvre la même modale un cran plus bas pour chaque sous-opérande, et
 chaque niveau renvoie sa valeur au précédent à la fermeture. Aucun état partagé n'est
@@ -244,17 +276,19 @@ JSON par le presse-papier (`domain/strategy-transfer.util.ts`) reste la sauvegar
 copie, donc le bot continue de tourner. Voir
 [strategy-model.md](strategy-model.md#modifier-et-supprimer-sans-perte-depuis-le-2026-12-06).
 
-**La carte d'une paire dit ce qui est allumé, sans l'ouvrir** (depuis le 2026-12-28 pour les
-latents). Deux lignes de pastilles, `Rules` et `Latents`, côté par côté, puis les protections. Une
-seule règle pour toutes :
+**La carte d'une paire dit ce qui est allumé, sans l'ouvrir.** Depuis le 2026-12-30, un bloc par côté :
+ses règles, puis une barre par sorte d'ordre — latents, TP, SL — avec un segment par ordre
+(`bot-strategies/domain/side-overview.util.ts`, `OrderShareBarComponent`). Avant, des pastilles
+donnaient chaque ordre sans leur somme : savoir ce qui couvre la position demandait de l'additionner.
 
-- la **couleur** dit la nature : long et TP en vert, short et SL en rouge, comme les badges de côté
-  du reste de l'app ;
-- le **contour vide**, gris, dit éteint, et c'est toujours écrit (« Short off », « Long 1 of 2 »,
-  « · off » sur une protection).
-
-« conditional » marque la protection qu'une condition commande. Sans ce mot, deux TP de 100 % du
-même côté se lisent comme une erreur, alors que leurs conditions opposées n'en posent qu'un à la fois.
+- la **couleur** dit la nature : vert pour un long et un TP, rouge pour un short et un SL, comme dans
+  le reste de l'app ; les latents, qui ne sont ni l'un ni l'autre, prennent la couleur principale ;
+- un segment **plein** est toujours posé, un segment **hachuré** attend sa condition. Le texte le
+  redit (« 50% + 50% if ») : le dessin seul ne dirait rien à qui ne distingue pas les hachures, ni à
+  un lecteur d'écran, pour qui la barre est masquée ;
+- un ordre **éteint** n'a pas de segment, il est compté (« · 1 off »), et les règles s'écrivent
+  « Rules on » ou « Rules off » ;
+- au-delà de 100 %, la barre s'étend au total et un **trait** marque les 100 %.
 
 **Dans le builder, la limite de 100 % ne porte que sur les ordres sans condition** : les protections
 depuis le 2026-12-28, les latents d'un côté depuis le 2026-12-30 (types partagés 0.61.0). Ceux-là sont

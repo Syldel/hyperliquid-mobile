@@ -1,0 +1,94 @@
+<header class="head">
+  <span
+    class="dot dot--{{ side().key }}"
+    [class.dot--off]="hasRules() && !store.active()[side().key]"
+  ></span>
+  <h2>{{ side().label }}</h2>
+  <!-- Éteint, le côté n'entre plus et ses règles ne ferment plus jamais sa position ; latents et
+       protections continuent. Ses règles restent dans le document, pour le rallumer. -->
+  @if (hasRules()) {
+    <ion-toggle
+      [checked]="store.active()[side().key]"
+      [attr.aria-label]="side().label + ' rules'"
+      (ionChange)="store.setSideActive(side().key, $event.detail.checked)"
+    >
+      {{ store.active()[side().key] ? 'Rules on' : 'Rules off' }}
+    </ion-toggle>
+  }
+</header>
+@if (hasRules() && !store.active()[side().key]) {
+  <p class="off-note">
+    These rules open no {{ side().key }} position and never close one. They stay saved, to turn them
+    back on.
+  </p>
+}
+
+@for (row of ruleRows(); track row.path) {
+  <button type="button" class="row" (click)="openBranch.emit(row.path)">
+    <ion-badge class="tag tag--outline">{{ row.tag }}</ion-badge>
+    <span class="text">
+      <span class="main" [class.main--unused]="!row.used">{{ row.text }}</span>
+      @if (row.detail) {
+        <span class="detail">{{ row.detail }}</span>
+      }
+      @if (row.problem) {
+        <span class="problem">{{ row.problem }}</span>
+      }
+    </span>
+    <ion-icon [name]="row.used ? 'chevron-forward-outline' : 'add-outline'" aria-hidden="true" />
+  </button>
+}
+
+@for (group of orderGroups(); track $index) {
+  <div class="bars">
+    @for (bar of group.bars; track bar.kind) {
+      <div class="bar">
+        <span class="bar__label">{{ bar.label }}</span>
+        <app-order-share-bar [orders]="bar.orders" [tone]="bar.tone" />
+        <span>{{ bar.shares }}</span>
+      </div>
+      @if (bar.notice; as notice) {
+        <p [class]="notice.blocking ? 'problem' : 'notice'">{{ notice.text }}</p>
+      }
+    }
+  </div>
+  @for (row of group.rows; track row.path) {
+    <button type="button" class="row" (click)="openOrder.emit(row.ref)">
+      <ion-badge class="tag" [class.tag--outline]="!row.on" [color]="row.on ? row.tone : undefined">
+        {{ row.tag }}
+      </ion-badge>
+      <span class="text">
+        <span class="main">
+          @if (!row.on) {
+            Off ·
+          }
+          <strong>{{ row.share }}</strong>
+          at {{ row.price }}
+        </span>
+        @if (row.detail) {
+          <span class="detail">{{ row.detail }}</span>
+        }
+        @if (row.problem) {
+          <span class="problem">{{ row.problem }}</span>
+        }
+      </span>
+      <ion-icon name="chevron-forward-outline" aria-hidden="true" />
+    </button>
+  }
+}
+
+<div class="additions">
+  @for (addition of additions(); track addition.kind) {
+    <ion-button
+      fill="outline"
+      size="small"
+      [color]="addition.color"
+      [disabled]="addition.full"
+      [attr.aria-label]="'Add a ' + side().key + ' ' + addition.label"
+      (click)="add.emit(addition.kind)"
+    >
+      <ion-icon slot="start" name="add-outline" />
+      {{ addition.label }}
+    </ion-button>
+  }
+</div>

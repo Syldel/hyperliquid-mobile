@@ -1,12 +1,15 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   ElementRef,
   inject,
+  Injector,
   input,
   OnInit,
   signal,
+  viewChild,
 } from '@angular/core';
 import {
   AlertController,
@@ -17,55 +20,78 @@ import {
   IonIcon,
   IonInput,
   IonItem,
-  IonLabel,
   IonList,
   IonNote,
   IonSelect,
   IonSelectOption,
   IonSpinner,
-  IonText,
   IonTextarea,
   IonTitle,
-  IonToggle,
   IonToolbar,
   ModalController,
   ToastController,
 } from '@ionic/angular/standalone';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormGroup } from '@angular/forms';
 import { BotService } from '@services/bot.service';
 import {
   MAX_STRATEGY_DESCRIPTION_LENGTH,
   type ExitBehaviorMeta,
-  type LogicalGroup,
   type PublicStrategyValidationIssue,
   type StrategySideKey,
 } from '@syldel/trading-shared-types';
 import { addIcons } from 'ionicons';
-import { arrowBackOutline, arrowUndoOutline, chevronForwardOutline } from 'ionicons/icons';
-import { firstValueFrom } from 'rxjs';
-import { LatentListEditorComponent } from '../../../bot-strategies/components/latent-list-editor/latent-list-editor.component';
 import {
+  arrowBackOutline,
+  arrowUndoOutline,
+  chevronForwardOutline,
+  createOutline,
+  trashOutline,
+} from 'ionicons/icons';
+import { firstValueFrom } from 'rxjs';
+import {
+  latentEntryGroup,
   latentList,
   latentListValue,
   type LatentList,
-} from '../../../bot-strategies/components/latent-list-editor/latent-list.form';
-import { ProtectionListEditorComponent } from '../../../bot-strategies/components/protection-list-editor/protection-list-editor.component';
+} from '../../../bot-strategies/components/order-editor/latent-list.form';
+import { OrderEditorComponent } from '../../../bot-strategies/components/order-editor/order-editor.component';
+import { orderFieldProblems } from '../../../bot-strategies/components/order-editor/order-entry.form';
 import {
   protectionList,
   protectionListValue,
+  protectiveEntryGroup,
   type ProtectionList,
-} from '../../../bot-strategies/components/protection-list-editor/protection-list.form';
+} from '../../../bot-strategies/components/order-editor/protection-list.form';
+import { OrderShareBarComponent } from '../../../bot-strategies/components/order-share-bar/order-share-bar.component';
+import {
+  orderEntryShares,
+  shareNotice,
+} from '../../../bot-strategies/domain/order-entry-shares.util';
 import {
   pairStrategyOf,
   type PairStrategyEnvelope,
 } from '../../../bot-strategies/domain/pair-strategy.util';
+import { protectionShares } from '../../../bot-strategies/domain/protective-entry-form.util';
+import {
+  sideOverviews,
+  type OrderBarKind,
+} from '../../../bot-strategies/domain/side-overview.util';
 import type { SaveOutcome } from '../../domain/library-sync.util';
+import {
+  barShares,
+  locateOrder,
+  orderBarOf,
+  orderPath,
+  orderTitle,
+  type OrderRef,
+} from '../../domain/order-rows.util';
 import { locateIssue } from '../../domain/strategy-issues.util';
 import { createLogicalGroup } from '../../domain/strategy-node.factory';
-import { toLocalIssuePath } from '../../domain/strategy-path.util';
+import { parentPath, toLocalIssuePath } from '../../domain/strategy-path.util';
 import { closingRule } from '../../domain/strategy-readback.util';
 import { implicitExitBranchIds } from '../../domain/strategy-summary.util';
-import { getAtPath, isLogicalGroup } from '../../domain/strategy-tree.ops';
+import { getAtPath } from '../../domain/strategy-tree.ops';
 import {
   DEFAULT_STRATEGY_BRANCHES,
   toExchangeStrategy,
@@ -75,17 +101,34 @@ import {
 import { StrategyBuilderStore } from '../../services/strategy-builder.store';
 import { StrategyLibraryService } from '../../services/strategy-library.service';
 import { RuleTreeComponent } from '../rule-tree/rule-tree.component';
+import { StrategySideComponent, type SideSection } from '../strategy-side/strategy-side.component';
 
-/** Les branches d'un côté, et ce qui s'y règle d'un geste. */
-interface SideSection {
-  key: StrategySideKey;
-  label: string;
-  branches: StrategyBranch[];
+/** Une anomalie, et de quoi ouvrir la fiche où elle se corrige quand elle en a une. */
+interface IssueLine {
+  where: string;
+  message: string;
+  reveal?: () => void;
+}
+
+interface IssueGroup {
+  title: string;
+  note?: string;
+  issues: IssueLine[];
+}
+
+/** Ce que la corbeille de l'en-tête retire. */
+interface Removable {
+  name: string;
+  action: () => void;
 }
 
 /**
- * Éditeur d'une stratégie : son nom, sa description, son comportement de sortie, et pour chaque
- * côté ses branches de règles et leur interrupteur (le bloc du document 2).
+ * Éditeur d'une stratégie : une **vue d'ensemble** qui la montre en entier, et une **fiche** par
+ * chose à éditer — une branche de règles, un ordre, le nom et la sortie.
+ *
+ * Jusqu'au 2026-12-30, tout était déplié sur une page : 13 écrans de téléphone pour dix ordres. Des
+ * accordéons auraient rendu la page longue dès qu'on en ouvre un, défaut que leur connaît le Nielsen
+ * Norman Group ; le GDS ne les recommande plus (docs/strategies/overview.md).
  *
  * Le store est fourni ici (`providers`) et pas en racine : chaque ouverture
  * repart d'un brouillon propre, et l'arbre récursif y accède par injection
@@ -97,6 +140,7 @@ interface SideSection {
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [StrategyBuilderStore],
   imports: [
+    NgTemplateOutlet,
     IonHeader,
     IonToolbar,
     IonTitle,
@@ -106,18 +150,16 @@ interface SideSection {
     IonContent,
     IonList,
     IonItem,
-    IonLabel,
     IonInput,
     IonNote,
-    IonText,
     IonTextarea,
     IonSpinner,
     IonSelect,
     IonSelectOption,
-    IonToggle,
     RuleTreeComponent,
-    LatentListEditorComponent,
-    ProtectionListEditorComponent,
+    OrderEditorComponent,
+    OrderShareBarComponent,
+    StrategySideComponent,
   ],
   templateUrl: './strategy-builder-modal.component.html',
   styleUrls: ['./strategy-builder-modal.component.scss'],
@@ -149,6 +191,8 @@ export class StrategyBuilderModalComponent implements OnInit {
   private readonly toastCtrl = inject(ToastController);
   private readonly alertCtrl = inject(AlertController);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly content = viewChild(IonContent);
 
   /**
    * La fermeture est acquise. Une réponse du bot arrivée après un abandon ne doit plus fermer de
@@ -164,10 +208,13 @@ export class StrategyBuilderModalComponent implements OnInit {
   /** Les comportements de sortie, tels que le bot les déclare (`globalOptions.exitBehaviors`). */
   readonly exitBehaviors = signal<ExitBehaviorMeta[]>([]);
 
-  readonly exitBehaviorDescription = computed(
-    () =>
-      this.exitBehaviors().find((option) => option.value === this.store.exitBehavior())
-        ?.description ?? '',
+  private readonly exitBehaviorMeta = computed(() =>
+    this.exitBehaviors().find((option) => option.value === this.store.exitBehavior()),
+  );
+  readonly exitBehaviorDescription = computed(() => this.exitBehaviorMeta()?.description ?? '');
+  /** Le code brut quand le bot ne déclare pas ce comportement : mieux vaut lui qu'une ligne vide. */
+  readonly exitBehaviorLabel = computed(
+    () => this.exitBehaviorMeta()?.label ?? this.store.exitBehavior(),
   );
 
   /**
@@ -185,12 +232,6 @@ export class StrategyBuilderModalComponent implements OnInit {
   );
 
   /**
-   * Anomalies renvoyées par le bot au dernier enregistrement — il fait autorité.
-   * Conservées dans le store, que l'arbre consulte pour signaler ses lignes.
-   */
-  readonly serverIssues = this.store.serverIssues;
-
-  /**
    * Branches sous lesquelles annoncer la sortie implicite du moteur — voir
    * `implicitExitBranchIds`. Suit `store.rules()`, un vrai signal : `branches`
    * est une entrée de modale, constante pour la vie du composant.
@@ -200,9 +241,8 @@ export class StrategyBuilderModalComponent implements OnInit {
   );
 
   /**
-   * Les protections de chaque côté, éditées par le composant de la modale Protective (étape 4b).
-   * Le formulaire juge les champs ; le store reçoit les protections qu'il décrit à chaque
-   * changement (`onProtectionsChanged`), et c'est lui qui compose le bloc.
+   * Les protections de chaque côté (étape 4b). Le formulaire juge les champs ; le store reçoit les
+   * protections qu'il décrit à chaque changement (`onOrderChanged`), et c'est lui qui compose le bloc.
    */
   protections = new FormGroup<Record<StrategySideKey, ProtectionList>>({
     long: protectionList([]),
@@ -215,8 +255,167 @@ export class StrategyBuilderModalComponent implements OnInit {
     short: latentList([]),
   });
 
+  /**
+   * La fiche ouverte : un ordre, ou le nom et la sortie. Une branche de règles, elle, s'ouvre par
+   * `store.focusedPath`, que l'arbre récursif pousse lui-même vers ses groupes profonds.
+   */
+  readonly sheet = signal<OrderRef | 'settings' | null>(null);
+  readonly onOverview = computed(() => !this.sheet() && !this.store.focusedPath());
+
+  /** Où en était la vue d'ensemble quand on l'a quittée : la flèche y ramène. */
+  private overviewTop = 0;
+
+  /** La branche affichée, quand c'est elle et non un de ses groupes profonds. */
+  readonly openBranch = computed(() =>
+    this.branches().find((branch) => this.branchPath(branch) === this.store.focusedPath()),
+  );
+
+  readonly openOrder = computed(() => {
+    const ref = this.sheet();
+    if (!ref || ref === 'settings') return null;
+    const block = this.store.block();
+    const drawn = orderBarOf(block, ref);
+    return {
+      ref,
+      title: orderTitle(block, ref),
+      form: this.orderForm(ref),
+      drawn: drawn && { ...drawn, notice: shareNotice(barShares(drawn.bar)) },
+    };
+  });
+
+  readonly title = computed(() => {
+    if (this.store.focusedPath()) return this.openBranch()?.label ?? 'Condition group';
+    if (this.sheet() === 'settings') return this.pairCopy() ? 'Exit behavior' : 'Name and exit';
+    return this.openOrder()?.title ?? 'Edit strategy';
+  });
+
+  /** Ce que la corbeille retire : la branche ou l'ordre affiché. Rien sur la vue d'ensemble. */
+  readonly removable = computed<Removable | null>(() => {
+    const branch = this.openBranch();
+    if (branch) {
+      return {
+        name: branch.label,
+        action: () => this.store.setBranch(this.branchPath(branch), undefined),
+      };
+    }
+    const order = this.openOrder();
+    return order && { name: order.title, action: () => this.removeOrder(order.ref) };
+  });
+
+  /** La légende des barres n'a de sens qu'avec une barre à l'écran. */
+  readonly hasOrders = computed(() =>
+    sideOverviews(this.store.block()).some(({ bars }) => bars.length > 0),
+  );
+
+  /**
+   * Les ordres dont un champ est hors de ses bornes. Les formulaires ne sont pas des signaux : c'est
+   * le bloc, réécrit à chacune de leurs modifications, qui fait relire leur état.
+   */
+  private readonly invalidOrders = computed(() => {
+    const block = this.store.block();
+    return (['long', 'short'] as const).flatMap((side) =>
+      (['latent', 'protective'] as const).flatMap((list) =>
+        this.orderList(side, list).controls.flatMap((group, index) => {
+          const ref: OrderRef = { side, list, index };
+          const problems = orderFieldProblems(group.controls);
+          return problems.length > 0
+            ? [
+                {
+                  ref,
+                  title: orderTitle(block, ref),
+                  message: problems.map(({ message }) => message).join(' · '),
+                },
+              ]
+            : [];
+        }),
+      ),
+    );
+  });
+
+  /** Les anomalies de l'app et du bot, chacune sous la ligne de la vue d'ensemble qu'elle vise. */
+  private readonly locatedIssues = computed(() => {
+    const block = this.store.block();
+    const rules = this.store.rules();
+    return [...this.store.localIssues(), ...this.store.serverIssues()].flatMap(
+      ({ path, message }) => {
+        const order = locateOrder(block, path);
+        if (order) return [{ path: orderPath(order), message }];
+        const rule = locateIssue(rules, path);
+        return rule ? [{ path: branchPathOf(rule.groupPath), message }] : [];
+      },
+    );
+  });
+
+  /**
+   * Ce qui cloche, par ligne de la vue d'ensemble : une branche (`rules.long.entry`) ou un ordre
+   * (`strategy.long.latent[0]`). Un message par ligne, le premier ; la fiche et la liste du haut
+   * disent le reste.
+   */
+  readonly problems = computed<ReadonlyMap<string, string>>(() => {
+    const problems = new Map<string, string>();
+    const note = (path: string, message: string) => {
+      if (!problems.has(path)) problems.set(path, message);
+    };
+    for (const { ref, message } of this.invalidOrders()) note(orderPath(ref), message);
+    for (const { path, message } of this.locatedIssues()) note(path, message);
+    return problems;
+  });
+
+  /** Ce que l'app ou le bot reproche à la fiche ouverte. Un champ hors bornes, lui, le dit sur place. */
+  readonly sheetIssues = computed<string[]>(() => {
+    const focused = this.store.focusedPath();
+    const order = this.openOrder();
+    const here = focused ? branchPathOf(focused) : order && orderPath(order.ref);
+    return this.locatedIssues()
+      .filter(({ path }) => path === here)
+      .map(({ message }) => message);
+  });
+
+  /**
+   * Ce qui cloche, en tête de la vue d'ensemble et chacun menant à sa fiche. En bas de page jusqu'au
+   * 2026-12-30, treize écrans sous le bouton qui venait de refuser.
+   */
+  readonly issueGroups = computed<IssueGroup[]>(() => {
+    const overAllocated = sideOverviews(this.store.block()).flatMap(({ label, bars }) =>
+      bars.flatMap((bar) => {
+        const notice = shareNotice(barShares(bar));
+        return notice?.blocking ? [{ where: `${label} ${bar.label}`, message: notice.text }] : [];
+      }),
+    );
+    return [
+      {
+        title: 'Fix these before saving',
+        issues: [
+          ...this.invalidOrders().map(({ ref, title, message }) => ({
+            where: title,
+            message,
+            reveal: () => this.showOrder(ref),
+          })),
+          ...overAllocated,
+        ],
+      },
+      // Verdict de ce build, montré seulement après un enregistrement : un groupe vide est l'état de
+      // départ normal d'une branche, et l'accuser pendant la construction le rendrait inaudible.
+      {
+        title: 'These rules cannot run yet',
+        note: 'The bot was not asked: this build is sure of these.',
+        issues: this.store.localIssues().map((issue) => this.issueLine(issue)),
+      },
+      {
+        title: 'The bot rejected this strategy',
+        issues: this.store.serverIssues().map((issue) => this.issueLine(issue)),
+      },
+    ].filter(({ issues }) => issues.length > 0);
+  });
+
   constructor() {
-    addIcons({ arrowBackOutline, arrowUndoOutline, chevronForwardOutline });
+    addIcons({
+      arrowBackOutline,
+      arrowUndoOutline,
+      chevronForwardOutline,
+      createOutline,
+      trashOutline,
+    });
   }
 
   ngOnInit(): void {
@@ -251,43 +450,139 @@ export class StrategyBuilderModalComponent implements OnInit {
     return `rules.${branch.id}`;
   }
 
-  branchGroup(branch: StrategyBranch): LogicalGroup | null {
-    const node = getAtPath(this.store.rules(), this.branchPath(branch));
-    return isLogicalGroup(node) ? node : null;
-  }
-
-  enableBranch(branch: StrategyBranch): void {
-    this.store.setBranch(this.branchPath(branch), createLogicalGroup());
-  }
-
-  disableBranch(branch: StrategyBranch): void {
-    this.store.setBranch(this.branchPath(branch), undefined);
-  }
-
   hasImplicitExit(branch: StrategyBranch): boolean {
     return this.implicitExitBranches().has(branch.id);
-  }
-
-  onProtectionsChanged(side: StrategySideKey): void {
-    this.store.setProtections(side, protectionListValue(this.protections.controls[side]));
-  }
-
-  onLatentsChanged(side: StrategySideKey): void {
-    this.store.setLatents(side, latentListValue(this.latents.controls[side]));
-  }
-
-  /** Le côté porte-t-il des règles ? Sans elles, son interrupteur n'aurait aucun effet. */
-  sideHasRules(side: StrategySideKey): boolean {
-    return this.store.block()[side]?.signals !== undefined;
   }
 
   /**
    * Ce qui ferme une position de ce côté, en une phrase — la règle de l'étape 3 bis
    * (`docs/strategies/strategy-model.md`), lue sur le bloc qui serait enregistré, avec la
-   * rédaction de l'avis d'ordre manuel (`signalExitOf`).
+   * rédaction de l'avis d'ordre manuel (`signalExitOf`). Dite sur la fiche de la sortie, et `null`
+   * pour un côté sans règles, où elle ne parlerait que des protections.
    */
-  closingRule(side: SideSection): string {
-    return closingRule(this.store.block(), side.key);
+  closingRuleOf(branch: StrategyBranch): string | null {
+    const [side, half] = branch.id.split('.') as [StrategySideKey, string];
+    const block = this.store.block();
+    return half === 'exit' && block[side]?.signals ? closingRule(block, side) : null;
+  }
+
+  // ------------------------------------------------------------------ //
+  //  Ouvrir et quitter une fiche
+  // ------------------------------------------------------------------ //
+
+  async showSettings(): Promise<void> {
+    await this.leaveOverview();
+    this.sheet.set('settings');
+  }
+
+  /** Une branche que la stratégie n'a pas encore s'ouvre vide ; vide, l'enregistrement la retire. */
+  async showBranch(path: string): Promise<void> {
+    await this.leaveOverview();
+    if (getAtPath(this.store.rules(), path) === undefined) {
+      this.store.setBranch(path, createLogicalGroup());
+    }
+    this.store.focus(path);
+  }
+
+  async showOrder(ref: OrderRef): Promise<void> {
+    await this.leaveOverview();
+    // Une fiche rouverte montre d'emblée ce qui l'empêche d'être enregistrée.
+    const form = this.orderForm(ref);
+    if (form.invalid) form.markAllAsTouched();
+    this.sheet.set(ref);
+  }
+
+  private async leaveOverview(): Promise<void> {
+    this.overviewTop = (await this.content()?.getScrollElement())?.scrollTop ?? 0;
+    this.scrollTo(0);
+  }
+
+  private backToOverview(): void {
+    this.sheet.set(null);
+    this.store.focus(null);
+    this.scrollTo(this.overviewTop);
+  }
+
+  /** Après le rendu : la page qu'on quitte n'a pas la hauteur de celle qui arrive. */
+  private scrollTo(top: number): void {
+    afterNextRender(() => void this.content()?.scrollToPoint(null, top, 0), {
+      injector: this.injector,
+    });
+  }
+
+  /** Un pas en arrière, ou `false` sur la vue d'ensemble : d'un groupe profond vers sa branche. */
+  private goBack(): boolean {
+    if (this.onOverview()) return false;
+    const focused = this.store.focusedPath();
+    if (focused && focused !== branchPathOf(focused)) this.store.focus(branchPathOf(focused));
+    else this.backToOverview();
+    return true;
+  }
+
+  // ------------------------------------------------------------------ //
+  //  Les ordres
+  // ------------------------------------------------------------------ //
+
+  private orderList(side: StrategySideKey, list: OrderRef['list']): LatentList | ProtectionList {
+    return list === 'latent' ? this.latents.controls[side] : this.protections.controls[side];
+  }
+
+  private orderForm({ side, list, index }: OrderRef) {
+    return this.orderList(side, list).at(index);
+  }
+
+  /** Ajouté aux valeurs par défaut, puis ouvert : il prend ce que les autres sans condition laissent. */
+  async addOrder(side: StrategySideKey, kind: OrderBarKind): Promise<void> {
+    const list = kind === 'latent' ? 'latent' : 'protective';
+    if (kind === 'latent') {
+      const latents = this.latents.controls[side];
+      const sizePercent = 100 - orderEntryShares(latents.getRawValue()).always;
+      latents.push(latentEntryGroup({ sizePercent }));
+    } else {
+      const protections = this.protections.controls[side];
+      const sizePercent = 100 - protectionShares(protections.getRawValue(), kind).always;
+      protections.push(protectiveEntryGroup({ tpsl: kind, sizePercent }));
+    }
+    this.writeOrders(side, list);
+    await this.showOrder({ side, list, index: this.orderList(side, list).length - 1 });
+  }
+
+  onOrderChanged(ref: OrderRef): void {
+    this.writeOrders(ref.side, ref.list);
+    this.store.forgetServerIssues(orderPath(ref));
+  }
+
+  private removeOrder({ side, list, index }: OrderRef): void {
+    this.orderList(side, list).removeAt(index);
+    this.writeOrders(side, list);
+    this.store.forgetServerIssues(parentPath(orderPath({ side, list, index })) ?? '');
+  }
+
+  private writeOrders(side: StrategySideKey, list: OrderRef['list']): void {
+    if (list === 'latent') {
+      this.store.setLatents(side, latentListValue(this.latents.controls[side]));
+    } else {
+      this.store.setProtections(side, protectionListValue(this.protections.controls[side]));
+    }
+  }
+
+  /**
+   * Retire ce que la fiche montre, après confirmation : la corbeille est à la place du bouton Save
+   * de la vue d'ensemble, et un ordre retiré ne se retrouve pas — sa condition ne s'écrit pas ici.
+   */
+  async remove({ name, action }: Removable): Promise<void> {
+    const alert = await this.alertCtrl.create({
+      header: `Remove ${name}?`,
+      buttons: [
+        { text: 'Keep it', role: 'cancel' },
+        { text: 'Remove', role: 'destructive' },
+      ],
+    });
+    await alert.present();
+    if ((await alert.onDidDismiss()).role !== 'destructive') return;
+    // La fiche d'abord : elle ne doit pas se rendre sur un ordre qui n'est plus là.
+    this.backToOverview();
+    action();
   }
 
   /**
@@ -307,16 +602,10 @@ export class StrategyBuilderModalComponent implements OnInit {
 
     // Un latent ou une protection invalide ne s'enregistre pas, même en brouillon : ses valeurs
     // (une distance vide, une somme au-delà de 100 %) ne décrivent aucun ordre, et le bloc les
-    // porterait telles quelles. Les champs fautifs se montrent, plutôt qu'un bouton grisé sans
-    // raison, et le message nomme la liste en cause.
-    const invalid = [
-      ...(this.latents.invalid ? ['latent entries'] : []),
-      ...(this.protections.invalid ? ['protections'] : []),
-    ];
-    if (invalid.length > 0) {
-      this.latents.markAllAsTouched();
-      this.protections.markAllAsTouched();
-      await this.toast(`Not saved — fix the ${invalid.join(' and the ')} marked below.`, 'danger');
+    // porterait telles quelles. Ce qui l'empêche est listé en tête, plutôt qu'un bouton grisé sans
+    // raison.
+    if (this.latents.invalid || this.protections.invalid) {
+      await this.report('Not saved — fix what is listed at the top.', 'danger');
       return;
     }
 
@@ -366,7 +655,10 @@ export class StrategyBuilderModalComponent implements OnInit {
       // Interroger le bot n'apprendrait rien, il répéterait ces anomalies de
       // structure. Mais fermer sans un mot laissait croire qu'il avait validé.
       if (this.store.localIssues().length > 0) {
-        await this.toast('Saved as a draft — fix the issues below before it can run.', 'warning');
+        await this.report(
+          'Saved as a draft — fix what is listed at the top before it can run.',
+          'warning',
+        );
         return;
       }
 
@@ -393,7 +685,7 @@ export class StrategyBuilderModalComponent implements OnInit {
         }
 
         this.store.setServerIssues(result.issues);
-        await this.toast('Saved, but the bot rejected these rules — see below.', 'warning');
+        await this.report('Saved, but the bot rejected it — see the top.', 'warning');
       } catch {
         // La stratégie est écrite : seul le verdict manque. On rend le document
         // que la bibliothèque a écrit, horodatage compris — pas une
@@ -425,7 +717,7 @@ export class StrategyBuilderModalComponent implements OnInit {
 
     try {
       if (this.store.localIssues().length > 0) {
-        await this.toast('Not applied — fix the issues below first.', 'warning');
+        await this.report('Not applied — fix what is listed at the top first.', 'warning');
         return;
       }
 
@@ -434,7 +726,7 @@ export class StrategyBuilderModalComponent implements OnInit {
         const result = await firstValueFrom(this.bot.validateStrategy(strategy));
         if (!result.valid) {
           this.store.setServerIssues(result.issues);
-          await this.toast('Not applied — the bot rejected this strategy, see below.', 'warning');
+          await this.report('Not applied — the bot rejected it, see the top.', 'warning');
           return;
         }
       } catch {
@@ -458,36 +750,43 @@ export class StrategyBuilderModalComponent implements OnInit {
     return toLocalIssuePath(issue.path) ?? issue.path;
   }
 
-  /** `true` si l'anomalie désigne un nœud qu'on sait ouvrir. */
-  canReveal(issue: PublicStrategyValidationIssue): boolean {
-    return locateIssue(this.store.rules(), issue.path) !== null;
-  }
-
   /**
-   * Ouvre le groupe qui contient le nœud visé.
-   *
-   * On ouvre le groupe et non le nœud lui-même : une anomalie désigne souvent un
-   * opérande, et le montrer seul le priverait de ce qui le rend lisible — la
-   * condition qui l'entoure. La ligne fautive y est signalée par l'arbre.
+   * Une anomalie, et la fiche où elle se corrige : celle de l'ordre, ou le **groupe** qui contient le
+   * nœud visé. Le groupe et non le nœud : une anomalie désigne souvent un opérande, et le montrer
+   * seul le priverait de ce qui le rend lisible — la condition qui l'entoure. L'arbre y signale la
+   * ligne fautive.
    */
-  revealIssue(issue: PublicStrategyValidationIssue): void {
-    const located = locateIssue(this.store.rules(), issue.path);
-    if (located) this.store.focus(located.groupPath);
+  private issueLine(issue: PublicStrategyValidationIssue): IssueLine {
+    const block = this.store.block();
+    const order = locateOrder(block, issue.path);
+    if (order) {
+      return {
+        where: orderTitle(block, order),
+        message: issue.message,
+        reveal: () => this.showOrder(order),
+      };
+    }
+    const rule = locateIssue(this.store.rules(), issue.path);
+    return {
+      where: this.issuePath(issue),
+      message: issue.message,
+      ...(rule ? { reveal: () => this.showBranch(rule.groupPath) } : {}),
+    };
   }
 
   cancel(): void {
-    if (this.store.focusedPath()) {
-      this.store.focus(null);
-      return;
-    }
-    this.modalCtrl.dismiss(null, 'cancel');
+    if (!this.goBack()) void this.modalCtrl.dismiss(null, 'cancel');
   }
 
   /**
    * Ce qui ferme la modale passe ici (`canDismiss`) : des modifications non enregistrées ne se
    * perdent que sur demande. `confirm` est la fermeture d'un enregistrement, qui n'a rien à perdre.
+   *
+   * `backdrop` est aussi le bouton retour du téléphone : sur une fiche, il ramène à la vue
+   * d'ensemble, comme la flèche, au lieu de proposer d'abandonner l'édition.
    */
   async confirmDismiss(role?: string): Promise<boolean> {
+    if (role === 'backdrop' && this.goBack()) return false;
     if (role !== 'confirm' && this.store.dirty() && !(await this.askToDiscard())) return false;
     this.closed = true;
     return true;
@@ -538,8 +837,19 @@ export class StrategyBuilderModalComponent implements OnInit {
     await alert.onDidDismiss();
   }
 
+  /** Un refus dont le détail est listé en tête de la vue d'ensemble : on l'y amène. */
+  private async report(message: string, color: string): Promise<void> {
+    this.scrollTo(0);
+    await this.toast(message, color);
+  }
+
   private async toast(message: string, color: string): Promise<void> {
     const toast = await this.toastCtrl.create({ message, color, duration: 4000 });
     await toast.present();
   }
+}
+
+/** La branche d'un chemin de l'arbre : `rules.long.entry.conditions[0]` → `rules.long.entry`. */
+function branchPathOf(path: string): string {
+  return path.split('.').slice(0, 3).join('.');
 }

@@ -1,0 +1,65 @@
+:host {
+  display: block;
+}
+
+.field {
+  --background: var(--ion-background-color-step-50);
+  --border-radius: 10px;
+  --padding-start: 12px;
+  --inner-padding-end: 12px;
+  --min-height: 44px;
+
+  ion-toggle {
+    width: 100%;
+  }
+}
+
+.field--follows {
+  margin-top: 8px;
+}
+
+.field-label {
+  margin: 14px 2px 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ion-color-medium);
+}
+
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.condition,
+.hint {
+  margin: 5px 2px 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.hint {
+  color: var(--ion-color-medium);
+}
+
+.hint--price {
+  color: var(--ion-color-primary);
+}
+
+.hint--error {
+  color: var(--ion-color-danger);
+}
+
+.advice {
+  margin: 14px 2px 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--ion-color-medium);
+
+  ion-badge {
+    margin-inline-end: 4px;
+    opacity: 1;
+  }
+}

@@ -1,0 +1,111 @@
+<div [formGroup]="order()">
+  <ion-item lines="none" class="field">
+    <!-- Le drapeau que le bot lit au placement : éteint, l'ordre reste ici sans être posé. -->
+    <ion-toggle formControlName="enabled" (ionChange)="changed.emit()">Active</ion-toggle>
+  </ion-item>
+  @if (!order().controls.enabled.value) {
+    <p class="hint">Off: the bot does not place it, and its size is not counted.</p>
+  }
+  @if (unsupportedOrderType(); as orderType) {
+    <p class="hint hint--error">
+      Stored as a {{ orderType }} order, which the bot refuses: only a limit order can open a
+      position.
+    </p>
+  }
+
+  @if (conditionLabel(); as condition) {
+    <p class="field-label">Placed only while</p>
+    <p class="condition">{{ condition }}</p>
+    <p class="hint">Kept as it is: a condition cannot be edited here yet.</p>
+  }
+
+  <p class="field-label">Anchor</p>
+  <ion-item lines="none" class="field" button="true" detail="false" (click)="openAnchorEditor()">
+    <ion-label class="ion-text-wrap">{{ anchorLabel() }}</ion-label>
+    <ion-icon name="create-outline" slot="end" />
+  </ion-item>
+
+  <p class="field-label">Distance from the anchor</p>
+  <div class="field-pair">
+    <ion-item lines="none" class="field">
+      <ion-input
+        formControlName="distanceValue"
+        type="number"
+        inputmode="decimal"
+        [min]="minDistance"
+        step="0.1"
+        aria-label="Distance from the anchor"
+        (ionInput)="changed.emit()"
+      />
+    </ion-item>
+    <ion-item lines="none" class="field">
+      <ion-select
+        formControlName="distanceUnit"
+        interface="popover"
+        aria-label="Distance unit"
+        (ionChange)="changed.emit()"
+      >
+        @for (unit of distanceUnits; track unit.value) {
+          <ion-select-option [value]="unit.value">{{ unit.label }}</ion-select-option>
+        }
+      </ion-select>
+    </ion-item>
+  </div>
+  @if (problem('distanceValue'); as message) {
+    <p class="hint hint--error">{{ message }}</p>
+  } @else if (priceLabel(); as price) {
+    <p class="hint hint--price">
+      {{ price }} · {{ isAbove() ? '↑ above the anchor' : '↓ below the anchor' }}
+    </p>
+  }
+  @if (distanceUnitDescription(); as description) {
+    <p class="hint">{{ description }}</p>
+  }
+
+  <p class="field-label">{{ protection() ? 'Position size' : 'Size' }}</p>
+  <ion-item lines="none" class="field">
+    <ion-input
+      formControlName="sizePercent"
+      type="number"
+      inputmode="decimal"
+      min="1"
+      max="100"
+      step="1"
+      aria-label="Size, in percent"
+      (ionInput)="changed.emit()"
+    />
+    <ion-note slot="end">{{ protection() ? '% of the position' : '% of the allocation' }}</ion-note>
+  </ion-item>
+  @if (problem('sizePercent'); as message) {
+    <p class="hint hint--error">{{ message }}</p>
+  }
+
+  @if (protection()) {
+    <p class="field-label">Once placed, it may</p>
+    <ion-item lines="none" class="field">
+      <ion-select
+        formControlName="followMode"
+        interface="popover"
+        aria-label="Once placed, it may"
+        (ionChange)="changed.emit()"
+      >
+        @for (mode of followModes; track mode.value) {
+          <ion-select-option [value]="mode.value">{{ mode.label }}</ion-select-option>
+        }
+      </ion-select>
+    </ion-item>
+    <ion-item lines="none" class="field field--follows">
+      <ion-toggle formControlName="boundedByEntry" (ionChange)="changed.emit()">
+        <span class="ion-text-wrap">Never move past where it was at entry</span>
+      </ion-toggle>
+    </ion-item>
+
+    <!-- Ce que cette configuration fait réellement -->
+    @if (advice(); as verdict) {
+      <p class="advice">
+        <ion-badge [color]="verdict.color">{{ verdict.level }}</ion-badge>
+        {{ verdict.message }}
+      </p>
+    }
+  }
+</div>

@@ -37,3 +37,34 @@ export function orderEntryShares(rows: readonly OrderEntryRow[]): OrderEntryShar
   }
   return shares;
 }
+
+/** Ce qu'un total au-delà de 100 % veut dire. `blocking` : l'enregistrement est refusé. */
+export interface ShareNotice {
+  blocking: boolean;
+  text: string;
+}
+
+/**
+ * La même phrase pour les latents, les TP et les SL : le bot les sert de la même façon, dans l'ordre de la liste, jusqu'à
+ * 100 %. `null` tant que tout tient.
+ */
+export function shareNotice({ always, conditional }: OrderEntryShares): ShareNotice | null {
+  if (always > 100) {
+    return {
+      blocking: true,
+      text: `Orders without a condition total ${percent(always)}: they are placed together, so keep them at 100% or less.`,
+    };
+  }
+  if (always + conditional > 100) {
+    return {
+      blocking: false,
+      text: `Can reach ${percent(always + conditional)} when their conditions hold together: the bot serves them in this order, up to 100%, and the rest waits.`,
+    };
+  }
+  return null;
+}
+
+/** Sans le bruit des flottants : 33,3 + 33,3 + 33,4 + 0,1 s'écrit « 100.1% ». */
+function percent(value: number): string {
+  return `${Number(value.toFixed(2))}%`;
+}

@@ -205,10 +205,8 @@ npm run format:check      # Prettier sur src/ et docs/, sans rien écrire
 npm run verify            # typecheck, lint, format, tests, build — s'arrête au premier échec
 ```
 
-`verify` est le contrôle à lancer avant de proposer un commit. Les avertissements de budget de
-style au build (`latent-list-editor`, `protection-list-editor`, `watchlist-detail`) ne le font pas échouer.
-Les deux éditeurs de liste partagent le dessin de leurs cartes (`bot-strategies/components/_order-entry-list.scss`),
-que chacun compile : d'où leurs deux dépassements, de 0,4 à 0,5 kB.
+`verify` est le contrôle à lancer avant de proposer un commit. L'avertissement de budget de style au
+build (`watchlist-detail`) ne le fait pas échouer.
 
 **Le build est le seul contrôle qui type-vérifie les gabarits.** `tsc -p tsconfig.app.json`
 ne les lit pas : un changement de type qui passe `typecheck`, `lint` et les tests peut encore
