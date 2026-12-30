@@ -228,6 +228,21 @@ export function toProtectiveEntry(value: ProtectiveEntryFormValue): ProtectiveOr
 }
 
 /**
+ * Une protection avec ses défauts en toutes lettres, comme `toProtectiveEntry` les écrit : pour
+ * **comparer** deux configurations, jamais pour en ranger une. Absent ou écrit, le bot lit la même
+ * chose (`protective-plan.ts`).
+ *
+ * `??` et non `=== true` : une valeur que le bot refuserait doit rester une différence.
+ */
+export function withProtectiveDefaults(entry: ProtectiveOrderEntry): ProtectiveOrderEntry {
+  return {
+    ...entry,
+    followMode: entry.followMode ?? DEFAULT_FOLLOW_MODE,
+    boundedByEntry: entry.boundedByEntry ?? false,
+  };
+}
+
+/**
  * Reconstruit les protections d'un côté.
  *
  * Il n'y a plus de bloc à reconduire : depuis trading-shared-types 0.36.0, un

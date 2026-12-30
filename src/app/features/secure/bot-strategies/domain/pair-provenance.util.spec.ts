@@ -19,6 +19,7 @@ import {
   provenanceLine,
   type PairProvenanceStatus,
 } from './pair-provenance.util';
+import { toProtectiveEntries, toProtectiveEntryForm } from './protective-entry-form.util';
 
 const ABOVE_100: LogicalGroup = {
   type: 'logical',
@@ -52,6 +53,9 @@ const STOP: ProtectiveOrderEntry = {
   distance: { unit: 'ATR', value: 1.5 },
   sizePercent: 100,
 };
+
+/** `STOP` après un passage dans l'éditeur : les mêmes réglages, ses défauts en toutes lettres. */
+const [STOP_RESAVED] = toProtectiveEntries([toProtectiveEntryForm(STOP)]);
 
 /** Le document de la bibliothèque, à la version 3 du compte. */
 const DOCUMENT: StrategyDocument = {
@@ -142,6 +146,31 @@ describe('pairProvenanceStatus', () => {
     expect(pairProvenanceStatus(linked(reordered), libraryWith(entry()), true).kind).toBe(
       'current',
     );
+  });
+
+  // Vu le 2026-12-30 : une distance changée puis remise laissait « edited since » sur la carte.
+  it('reads a protection the editor wrote back unchanged as unchanged, in either direction', () => {
+    expect(STOP_RESAVED).not.toEqual(STOP);
+    const resaved = { ...APPLIED, long: { ...APPLIED.long, protective: [STOP_RESAVED] } };
+    expect(pairProvenanceStatus(linked(resaved), libraryWith(entry()), true).kind).toBe('current');
+
+    const document: StrategyDocument = {
+      ...DOCUMENT,
+      block: { ...DOCUMENT.block, long: resaved.long },
+    };
+    expect(pairProvenanceStatus(linked(), libraryWith(entry({ document })), true).kind).toBe(
+      'current',
+    );
+  });
+
+  // Ces deux réglages changent où le bot pose l'ordre : les confondre avec leur défaut tairait une
+  // vraie édition.
+  it.each<[string, Partial<ProtectiveOrderEntry>]>([
+    ['the follow mode', { followMode: 'TIGHTEN_ONLY' }],
+    ['the entry bound', { boundedByEntry: true }],
+  ])('still reads a pair as edited when %s leaves its default', (_, change) => {
+    const moved = { ...APPLIED, long: { ...APPLIED.long, protective: [{ ...STOP, ...change }] } };
+    expect(pairProvenanceStatus(linked(moved), libraryWith(entry()), true).kind).toBe('edited');
   });
 
   it('reads a pair whose copy changed since the version it names as edited', () => {
@@ -238,6 +267,14 @@ describe('describeStrategyChange', () => {
 
   it('says nothing when nothing changes', () => {
     expect(describeStrategyChange(APPLIED, APPLIED, label)).toEqual([]);
+  });
+
+  // Annoncer « protections change » avant d'appliquer ferait chercher un changement qui n'existe pas.
+  it('says nothing of protections that only differ by a default written out', () => {
+    const resaved = { ...APPLIED, long: { ...APPLIED.long, protective: [STOP_RESAVED] } };
+
+    expect(describeStrategyChange(resaved, APPLIED, label)).toEqual([]);
+    expect(describeStrategyChange(APPLIED, resaved, label)).toEqual([]);
   });
 
   it('names the exit behavior by its label', () => {

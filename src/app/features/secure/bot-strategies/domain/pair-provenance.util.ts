@@ -12,6 +12,7 @@ import {
   type StrategyDocument,
 } from '../../strategies/models/strategy-document.model';
 import { envelopeOf, pairStrategyOf } from './pair-strategy.util';
+import { withProtectiveDefaults } from './protective-entry-form.util';
 import { SIDE_KEYS, SIDE_LABELS } from './strategy-sides.util';
 
 /**
@@ -109,8 +110,8 @@ export function pairProvenanceStatus(
   }
   const same =
     pair.strategy !== undefined &&
-    canonicalJson(appliedStrategy(pair.strategy, blockOf(pair.strategy))) ===
-      canonicalJson(appliedStrategy(pair.strategy, entry.document.block));
+    canonicalJson(comparable(appliedStrategy(pair.strategy, blockOf(pair.strategy)))) ===
+      canonicalJson(comparable(appliedStrategy(pair.strategy, entry.document.block)));
   return { kind: same ? 'current' : 'edited', provenance, name };
 }
 
@@ -133,6 +134,21 @@ export function appliedStrategy(
   return pairStrategyOf(envelopeOf(current), block, true);
 }
 
+/**
+ * La stratégie, les défauts de ses protections en toutes lettres. Toucher une protection dans
+ * l'éditeur les écrit sur toutes celles du côté : sans ce passage, une paire revenue à l'identique
+ * se lisait « edited since » (vu le 2026-12-30 sur ETH).
+ */
+function comparable(strategy: IExchangeStrategy): IExchangeStrategy {
+  const read = { ...strategy };
+  for (const key of SIDE_KEYS) {
+    const side = strategy[key];
+    if (!side?.protective) continue;
+    read[key] = { ...side, protective: side.protective.map(withProtectiveDefaults) };
+  }
+  return read;
+}
+
 /** Le bloc d'une stratégie de paire, comme le builder le rouvre. */
 export function blockOf(strategy: IExchangeStrategy): StrategyBlock {
   return toStrategyDocument(strategy, 'pair-copy').block;
@@ -153,11 +169,13 @@ export function describeStrategyChange(
 ): string[] {
   const lines: string[] = [];
   if (current?.exitBehavior !== next.exitBehavior) {
-    const before = current?.exitBehavior ? exitLabel(current.exitBehavior) : 'none';
-    lines.push(`Exit: ${before} → ${exitLabel(next.exitBehavior)}.`);
+    const was = current?.exitBehavior ? exitLabel(current.exitBehavior) : 'none';
+    lines.push(`Exit: ${was} → ${exitLabel(next.exitBehavior)}.`);
   }
+  const before = current && comparable(current);
+  const after = comparable(next);
   for (const side of SIDE_KEYS) {
-    const changes = sideChanges(current?.[side], next[side]);
+    const changes = sideChanges(before?.[side], after[side]);
     if (changes.length > 0) lines.push(`${SIDE_LABELS[side]}: ${changes.join(', ')}.`);
   }
   return lines;

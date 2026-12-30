@@ -1099,7 +1099,10 @@ pures), la modale de paire et la page Bot Strategies (les gestes), `exchange-pai
   your library » ou « · library not synced ». Un document absent n'est déclaré parti qu'après un passage de
   synchronisation **lancé après la lecture des paires** — un autre appareil a pu le créer et y lier la paire entre-temps
   ; d'où la synchronisation à l'entrée de Bot Strategies. « Edited since » compare la copie au document passés tous
-  deux par `pairStrategyOf`, pour qu'un `settings: {}` d'un build plus ancien ne se lise pas comme une édition.
+  deux par `pairStrategyOf`, pour qu'un `settings: {}` d'un build plus ancien ne se lise pas comme une édition. Et
+  avec les défauts des protections en toutes lettres (`followMode`, `boundedByEntry`), depuis le 2026-12-30 : l'éditeur
+  les écrit sur tout un côté dès qu'on y touche une protection, et une paire revenue à l'identique restait « edited
+  since ». « Apply » compare de la même façon.
 - **« Apply »** dit ce qui change, côté par côté (règles, interrupteur, latents, protections, comportement de sortie),
   prévient si la paire est activée, demande le verdict du bot — un bot injoignable avertit et laisse passer, comme la
   modale — puis écrit à la version lue de la paire. Le bloc vient entier, comme dans la modale. Paire par paire :
