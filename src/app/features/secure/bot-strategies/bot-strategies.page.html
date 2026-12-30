@@ -149,45 +149,32 @@
               }
             </p>
             }
-            <div class="prot-summary">
-              <!-- Une seule règle pour toutes les pastilles : la couleur dit la nature (long et TP en
-                   vert, short et SL en rouge), le contour vide dit éteint, et c'est toujours écrit.
-                   Un côté éteint n'entre plus et ne fait plus sortir. -->
-              @for (states of stateRows(pair); track states.title) {
-              <div class="prot-row">
-                <span class="prot-side">{{ states.title }}</span>
-                @for (side of states.sides; track side.label) {
-                <ion-badge
-                  [color]="side.active ? side.tone : undefined"
-                  [class.badge--off]="!side.active"
-                >
-                  {{ side.label }}
-                </ion-badge>
+            <!-- Un bloc par côté : la couleur dit le côté, le rond vide dit éteint, et c'est toujours
+                 écrit. Puis une barre par sorte d'ordre, un segment par ordre allumé — un ordre éteint
+                 n'est pas posé par le bot : il n'est que compté. -->
+            <div class="sides">
+              @for (side of sideOverviews(pair.strategy); track side.key) {
+              <div class="side" [class.side--bars]="side.bars.length > 0">
+                <div class="side__title">
+                  <span
+                    class="side__dot side__dot--{{ side.tone }}"
+                    [class.side__dot--off]="side.rulesOn === false"
+                    aria-hidden="true"
+                  ></span>
+                  <strong>{{ side.label }}</strong>
+                  @if (side.rulesOn !== null) {
+                  <span class="side__rules">{{ side.rulesOn ? 'rules on' : 'rules off' }}</span>
+                  }
+                </div>
+                @for (bar of side.bars; track bar.kind) {
+                <div class="side__bar">
+                  <span class="side__label">{{ bar.label }}</span>
+                  <app-order-share-bar [orders]="bar.orders" [tone]="bar.tone" />
+                  <span>{{ bar.detail }}</span>
+                </div>
                 }
               </div>
-              } @for (row of protectionRows(pair); track $index) { @for (group of
-              protGroups(row.entries); track $index) {
-              <div class="prot-row">
-                @if ($first) {
-                <span class="prot-side">{{ sidesLabel(row.sides) }}</span>
-                } @for (e of group; track $index) {
-                <!-- Éteinte : le bot ne la pose pas (depuis le 2026-11-23). En contour, et dit. -->
-                <ion-badge
-                  [color]="e.enabled === false ? undefined : e.tpsl === 'tp' ? 'success' : 'danger'"
-                  [class.badge--off]="e.enabled === false"
-                  class="badge--glyph"
-                >
-                  <ion-icon
-                    class="badge-glyph"
-                    [name]="e.tpsl === 'tp' ? 'trending-up-outline' : 'trending-down-outline'"
-                  />
-                  {{ e.tpsl | uppercase }} {{ e.sizePercent }}% · {{
-                  protectiveDistanceLabel(e.distance) }} @if (e.condition) { · conditional } @if
-                  (e.enabled === false) { · off }
-                </ion-badge>
-                }
-              </div>
-              } }
+              }
             </div>
           </ion-label>
           <ion-toggle

@@ -1,4 +1,4 @@
-import { TitleCasePipe, UpperCasePipe } from '@angular/common';
+import { TitleCasePipe } from '@angular/common';
 import {
   Component,
   computed,
@@ -43,8 +43,6 @@ import {
   MAX_STRATEGY_NAME_LENGTH,
   PairDocument,
   PairRecord,
-  ProtectiveOrderEntry,
-  StrategySideKey,
 } from '@syldel/trading-shared-types';
 import { addIcons } from 'ionicons';
 import {
@@ -56,8 +54,6 @@ import {
   statsChartOutline,
   swapHorizontalOutline,
   trashOutline,
-  trendingDownOutline,
-  trendingUpOutline,
 } from 'ionicons/icons';
 import { firstValueFrom, forkJoin } from 'rxjs';
 import { StrategyBuilderModalComponent } from '../strategies/components/strategy-builder-modal/strategy-builder-modal.component';
@@ -92,14 +88,8 @@ import {
   LegacyMigrationResult,
 } from './components/legacy-migration-modal/legacy-migration-modal.component';
 import { botPairBacktestOf } from '../watchlist/utils/bot-pair-backtest.util';
-import {
-  latentStates,
-  protectionSummary,
-  ruleStates,
-  SIDE_LABELS,
-  type ProtectionSummaryRow,
-  type SideState,
-} from './domain/strategy-sides.util';
+import { OrderShareBarComponent } from './components/order-share-bar/order-share-bar.component';
+import { sideOverviews } from './domain/side-overview.util';
 import {
   dexesToLoad,
   dexLabel,
@@ -108,7 +98,6 @@ import {
   type PairMarketStatus,
   type PerpMarketCatalogue,
 } from './domain/pair-market-status.util';
-import { protectiveDistanceLabel } from './domain/protective-distance.util';
 import {
   isKnownUnexecutable,
   pairStrategyStatus,
@@ -162,7 +151,7 @@ export interface ToggleElement {
     IonFabButton,
     IonIcon,
     TitleCasePipe,
-    UpperCasePipe,
+    OrderShareBarComponent,
   ],
   templateUrl: './bot-strategies.page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -216,7 +205,7 @@ export class BotStrategiesPage extends MenuBasePage {
   readonly pending = signal<ReadonlySet<string>>(new Set());
 
   readonly exitBehaviorLabels = this.botService.exitBehaviorLabels;
-  readonly protectiveDistanceLabel = protectiveDistanceLabel;
+  readonly sideOverviews = sideOverviews;
   readonly refusalSummary = refusalSummary;
   readonly provenanceLine = provenanceLine;
 
@@ -245,8 +234,6 @@ export class BotStrategiesPage extends MenuBasePage {
       trashOutline,
       optionsOutline,
       swapHorizontalOutline,
-      trendingUpOutline,
-      trendingDownOutline,
       statsChartOutline,
       libraryOutline,
     });
@@ -955,34 +942,6 @@ export class BotStrategiesPage extends MenuBasePage {
     const { data, role } = await alert.onDidDismiss<{ values?: { name?: string } }>();
     const name = data?.values?.name?.trim() ?? '';
     return role === 'confirm' && name.length > 0 ? name : null;
-  }
-
-  protGroups(entries: ProtectiveOrderEntry[]) {
-    const tp = entries.filter((e) => e.tpsl === 'tp');
-    const sl = entries.filter((e) => e.tpsl === 'sl');
-    const singleLine = tp.length === 1 && sl.length === 1;
-    return singleLine ? [tp.concat(sl)] : [tp, sl].filter((g) => g.length);
-  }
-
-  /** Les protections de la paire, une ligne par côté — une seule si les deux sont identiques. */
-  protectionRows(pair: TradingPair): ProtectionSummaryRow[] {
-    return protectionSummary(pair.strategy);
-  }
-
-  /**
-   * « Long », « Short », ou « Both » pour une ligne qui vaut pour les deux.
-   * « Long · Short » renvoyait le SL à la ligne à 360 px (mesuré le 2026-11-23).
-   */
-  sidesLabel(sides: readonly StrategySideKey[]): string {
-    return sides.length > 1 ? 'Both' : SIDE_LABELS[sides[0]];
-  }
-
-  /** Ce qui est allumé, côté par côté : les règles, puis les latents. Une ligne vide ne se montre pas. */
-  stateRows(pair: TradingPair): { title: string; sides: SideState[] }[] {
-    return [
-      { title: 'Rules', sides: ruleStates(pair.strategy) },
-      { title: 'Latents', sides: latentStates(pair.strategy) },
-    ].filter((row) => row.sides.length > 0);
   }
 
   // ------------------------------------------------------------------ //

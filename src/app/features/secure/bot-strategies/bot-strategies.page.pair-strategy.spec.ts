@@ -167,11 +167,10 @@ describe('BotStrategiesPage — the strategy of a pair, from its card', () => {
     };
     const both = { ...RULED.strategy!, short: { latent: [latent, { ...latent, enabled: false }] } };
 
-    expect(page.stateRows({ ...RULED, strategy: both })).toEqual([
-      { title: 'Rules', sides: [{ label: 'Long on', tone: 'success', active: true }] },
-      { title: 'Latents', sides: [{ label: 'Short 1 of 2', tone: 'danger', active: true }] },
-    ]);
-    expect(page.stateRows(CODED)).toEqual([]);
+    const [long, short] = page.sideOverviews(both);
+    expect(long).toMatchObject({ label: 'Long', rulesOn: true });
+    expect(short).toMatchObject({ label: 'Short', rulesOn: null });
+    expect(short.bars.map((bar) => `${bar.label} ${bar.shares}`)).toEqual(['Latents 50% · 1 off']);
   });
 
   it('opens the builder on the copy of a coded pair, with no branch and no signal', async () => {

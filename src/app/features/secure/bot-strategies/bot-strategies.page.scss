@@ -6,11 +6,9 @@
   margin-bottom: 4px;
 }
 
-// Sans l'atténuation commune des badges (0,75), qui faisait tomber le vert en clair à 3,69:1 : ce
-// qui est allumé ou éteint est ce que cette carte doit montrer d'abord. Les icônes (l'alerte d'une
-// paire que le bot n'exécute pas, le sens d'une protection) se posent hors du texte (`styles.scss`).
-.pair-header,
-.prot-summary {
+// Sans l'atténuation commune des badges (0,75), qui faisait tomber le vert en clair à 3,69:1.
+// L'alerte d'une paire que le bot n'exécute pas se pose hors du texte (`styles.scss`).
+.pair-header {
   ion-badge {
     opacity: 1;
   }
@@ -20,37 +18,63 @@
   }
 }
 
-.prot-summary {
-  display: flex;
-  // Une ligne par côté : deux lignes côte à côte se liraient comme une seule.
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 4px;
-
-  // Éteint : le contour seul, sans la couleur du côté. L'ombre intérieure plutôt qu'une bordure,
-  // qui rendrait la pastille plus haute que ses voisines.
-  .badge--off {
-    --background: transparent;
-    --color: var(--ion-color-medium);
-    box-shadow: inset 0 0 0 1px var(--ion-color-medium);
-  }
-}
-
-.prot-row {
+// Un côté sans barres ne prend que sa place, pour que « Long » et « Short » tiennent sur une ligne.
+.sides {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
+  gap: 10px 14px;
+  margin-top: 8px;
+  font-size: 0.72rem;
 }
 
-// Ce que dit la ligne (« Rules », « Latents »), ou le côté auquel ses protections s'appliquent
-// (trading-shared-types 0.36.0) : une position prend les protections de son côté, et deux côtés
-// identiques tiennent sur une ligne.
-.prot-side {
-  font-size: 0.72rem;
-  font-weight: 600;
+.side--bars {
+  flex: 1 0 100%;
+}
+
+.side__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.side__rules,
+.side__label {
   color: var(--ion-color-medium);
-  margin-right: 2px;
+}
+
+.side__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--side-color);
+}
+
+.side__dot--success {
+  --side-color: var(--ion-color-success);
+}
+
+.side__dot--danger {
+  --side-color: var(--ion-color-danger);
+}
+
+// Éteint : le contour seul, sans la couleur du côté.
+.side__dot--off {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--ion-color-medium);
+}
+
+.side__bar {
+  display: grid;
+  grid-template-columns: 44px 58px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  margin-top: 5px;
+  // `ion-label` tronque par défaut : une distance coupée se lirait comme une autre.
+  white-space: normal;
+}
+
+.side__label {
+  font-weight: 600;
 }
 
 // La ligne de provenance (étape 5c2). Elle passe à la ligne : un nom de document va jusqu'à 120
