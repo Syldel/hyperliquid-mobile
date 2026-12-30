@@ -71,7 +71,7 @@ export const MAX_DISTANCE_BY_UNIT: Record<DistanceUnit, number> = {
 
 /**
  * Les protections **sans condition** d'un type (tp ou sl) ne prennent pas plus de 100 % ensemble.
- * Ce qui compte et ce qui ne compte pas : `protectionShares`.
+ * Ce qui compte et ce qui ne compte pas : `orderEntryShares`.
  */
 function sizePercentSumValidator(type: TpslType): ValidatorFn {
   return (control: AbstractControl): ValidationErrors | null => {

@@ -45,6 +45,21 @@ const filledGroup: LogicalGroup = {
   ],
 };
 
+/** Deux conditions contraires : jamais vraies ensemble. */
+const above: RuleNode = {
+  type: 'comparison',
+  left: { type: 'price', field: 'close' },
+  operator: 'GT',
+  right: { type: 'number', value: 100 },
+};
+const below: RuleNode = { ...above, operator: 'LTE' };
+
+/** Le texte de chaque élément trouvé, espaces repliés comme à l'écran. */
+const text = (editor: HTMLElement, selector: string) =>
+  [...editor.querySelectorAll(selector)].map((e) =>
+    (e.textContent ?? '').replace(/\s+/g, ' ').trim(),
+  );
+
 function document(rules: StrategyRules): StrategyDocument {
   return {
     id: 'st_1',
@@ -212,14 +227,6 @@ describe('StrategyBuilderModalComponent save flow', () => {
   });
 
   describe('the 100% limit on the protections of a side', () => {
-    const above: RuleNode = {
-      type: 'comparison',
-      left: { type: 'price', field: 'close' },
-      operator: 'GT',
-      right: { type: 'number', value: 100 },
-    };
-    const below: RuleNode = { ...above, operator: 'LTE' };
-
     function editorWith(...entries: Parameters<typeof protectiveEntryGroup>[0][]): HTMLElement {
       mount({ long: { entry: filledGroup } });
       const editor = fixture.debugElement.query(By.directive(ProtectionListEditorComponent));
@@ -230,10 +237,6 @@ describe('StrategyBuilderModalComponent save flow', () => {
       fixture.detectChanges();
       return editor.nativeElement as HTMLElement;
     }
-    const text = (editor: HTMLElement, selector: string) =>
-      [...editor.querySelectorAll(selector)].map((e) =>
-        (e.textContent ?? '').replace(/\s+/g, ' ').trim(),
-      );
 
     // Le bot n'en pose jamais qu'un : c'est la stratégie d'essai d'ETH, que le builder refusait.
     it('saves two take-profits of 100% that opposite conditions keep apart, and warns', async () => {
@@ -340,20 +343,74 @@ describe('StrategyBuilderModalComponent save flow', () => {
     expect(count(protections, '.field-error')).toBe(1);
   });
 
-  // Ensemble, les latents actifs d'un côté n'engagent pas plus que l'allocation : le bot le
-  // refuserait, et le builder le dit avant de rien écrire.
-  it('saves nothing while the latent entries of a side exceed the allocation, and says why', async () => {
-    mount({ long: { entry: filledGroup } });
+  // Même règle que pour les protections, et c'est celle du bot : les latents sans condition sont
+  // toujours au carnet ensemble ; les autres se partagent l'allocation à chaque passage.
+  describe('the 100% limit on the latent entries of a side', () => {
+    function editorWith(...entries: Parameters<typeof latentEntryGroup>[0][]): HTMLElement {
+      mount({ long: { entry: filledGroup } });
+      const editor = fixture.debugElement.query(By.directive(LatentListEditorComponent));
+      for (const entry of entries) {
+        component.latents.controls.long.push(latentEntryGroup(entry));
+      }
+      editor.componentInstance.onEntriesChanged();
+      fixture.detectChanges();
+      return editor.nativeElement as HTMLElement;
+    }
 
-    component.latents.controls.long.push(latentEntryGroup({ sizePercent: 60 }));
-    component.latents.controls.long.push(latentEntryGroup({ sizePercent: 50 }));
-    component.onLatentsChanged('long');
-    await component.save();
+    it('saves two entries of 100% that conditions command, and warns', async () => {
+      const editor = editorWith(
+        { sizePercent: 100, condition: above },
+        { sizePercent: 100, condition: below },
+      );
 
-    expect(saved).toEqual([]);
-    expect(validated).toEqual([]);
-    expect(toastCtrl.messages.at(-1)).toContain('fix the latent entries');
-    expect(modalCtrl.dismissed).toEqual([]);
+      expect(text(editor, '.global-error')).toEqual([
+        'Entries can total 200% when their conditions hold together: the bot serves them in this ' +
+          'order up to 100%, and the others wait.',
+      ]);
+      expect(text(editor, '.alloc-value')).toEqual(['200% conditional']);
+
+      await component.save();
+      for (const block of [saved[0]?.block, validated[0]]) {
+        expect(block?.long?.latent?.map((entry) => entry.sizePercent)).toEqual([100, 100]);
+      }
+    });
+
+    it('saves nothing while the entries without a condition exceed 100%, and says why', async () => {
+      const editor = editorWith(
+        { sizePercent: 60 },
+        { sizePercent: 50 },
+        { sizePercent: 30, condition: above },
+      );
+
+      expect(text(editor, '.global-error')).toEqual([
+        'Entries without a condition total 110% — a candle that crosses them all fills them all, ' +
+          'so keep them ≤ 100%.',
+      ]);
+
+      await component.save();
+      expect(saved).toEqual([]);
+      expect(validated).toEqual([]);
+      expect(toastCtrl.messages.at(-1)).toContain('fix the latent entries');
+      expect(modalCtrl.dismissed).toEqual([]);
+    });
+
+    // Un latent ajouté ici n'a pas de condition : seuls les autres sans condition lui prennent de la place.
+    it('leaves room for an entry without a condition next to conditional ones', () => {
+      editorWith({ sizePercent: 100, condition: above }, { sizePercent: 40 });
+      const editor = fixture.debugElement.query(By.directive(LatentListEditorComponent));
+
+      editor.componentInstance.addEntry();
+
+      expect(component.latents.controls.long.at(2).controls.sizePercent.value).toBe(60);
+      expect(component.latents.valid).toBe(true);
+    });
+
+    it('stays silent while the shares fit, conditional ones included', () => {
+      const editor = editorWith({ sizePercent: 50 }, { sizePercent: 50, condition: above });
+
+      expect(text(editor, '.global-error')).toEqual([]);
+      expect(text(editor, '.alloc-value')).toEqual(['50% + 50% conditional']);
+    });
   });
 
   // Un long et un short ne s'additionnent pas : chaque côté a ses 100 %. Le cas courant : les deux

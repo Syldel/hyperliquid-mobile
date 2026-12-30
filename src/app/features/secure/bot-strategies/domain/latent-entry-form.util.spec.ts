@@ -1,5 +1,5 @@
 import type { LatentOrderEntry, LogicalGroup } from '@syldel/trading-shared-types';
-import { activeLatentShare, toLatentEntry, toLatentEntryForm } from './latent-entry-form.util';
+import { toLatentEntry, toLatentEntryForm } from './latent-entry-form.util';
 
 /**
  * L'éditeur de latents (étape 4c) n'édite que l'ancre, la distance, la taille et l'interrupteur.
@@ -73,18 +73,5 @@ describe('toLatentEntryForm / toLatentEntry', () => {
       distance: { unit: 'PERCENT', value: 1.5 },
       sizePercent: 25,
     });
-  });
-});
-
-describe('activeLatentShare', () => {
-  // Un latent éteint n'est pas posé : il n'engage rien (`LATENT_SIZE_OVER_ALLOCATION`).
-  it('adds up the active latents only', () => {
-    const off = { ...toLatentEntryForm({ ...LATENT, sizePercent: 70 }), enabled: false };
-
-    expect(activeLatentShare([toLatentEntryForm(LATENT), toLatentEntryForm(LATENT), off])).toBe(80);
-  });
-
-  it('counts an empty size as nothing', () => {
-    expect(activeLatentShare([{ ...toLatentEntryForm(LATENT), sizePercent: '' }])).toBe(0);
   });
 });

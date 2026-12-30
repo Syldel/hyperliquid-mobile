@@ -256,14 +256,15 @@ seule règle pour toutes :
 « conditional » marque la protection qu'une condition commande. Sans ce mot, deux TP de 100 % du
 même côté se lisent comme une erreur, alors que leurs conditions opposées n'en posent qu'un à la fois.
 
-**Dans le builder, la limite de 100 % ne porte que sur les protections sans condition** (depuis le
-2026-12-28). Celles-là sont toutes posées ensemble : au-delà de 100 % de la position, l'enregistrement
-est refusé. Avec des conditions, un total plus haut est seulement **dit** : l'app ne sait pas si elles
-peuvent être vraies en même temps. Si elles le sont, le bot sert les protections dans l'ordre de la
-liste et la dernière prend ce qui reste, parfois rien. Avant, tout s'additionnait, et le builder
-refusait une stratégie que le bot accepte. Le calcul : `protectionShares`
-(`bot-strategies/domain/protective-entry-form.util.ts`). ⚠️ Les latents gardent leur limite, conditions
-comprises : c'est celle que le bot applique (`LATENT_SIZE_OVER_ALLOCATION`).
+**Dans le builder, la limite de 100 % ne porte que sur les ordres sans condition** : les protections
+depuis le 2026-12-28, les latents d'un côté depuis le 2026-12-30 (types partagés 0.61.0). Ceux-là sont
+tous posés ensemble : au-delà de 100 %, l'enregistrement est refusé. Avec des conditions, un total plus
+haut est seulement **dit** : l'app ne sait pas si elles peuvent être vraies en même temps. Si elles le
+sont, le bot sert les ordres dans l'ordre de la liste, jusqu'à 100 % : le dernier servi prend ce qui
+reste, les suivants ne sont pas posés tant qu'il ne reste rien. Avant, tout s'additionnait, et le
+builder refusait une stratégie que le bot accepte. Le calcul, commun aux deux listes :
+`orderEntryShares` (`bot-strategies/domain/order-entry-shares.util.ts`) ; la règle du bot pour les
+latents : `nest-trading-bot/docs/known-gaps.md`, « Deux latents de 100 % d'un même côté ».
 
 **Une paire que le bot n'exécute pas se signale, elle ne se répare pas toute seule.**
 Deux cas mènent au même résultat — pas de `shortname` du tout (paire héritée), ou un

@@ -15,15 +15,26 @@
   border-left-color: var(--ion-color-primary);
 }
 
-.global-error.share-error {
+.global-error {
   align-items: flex-start;
-  background: rgba(var(--ion-color-danger-rgb), 0.1);
-  color: var(--ion-color-danger);
-  border: 1px solid rgba(var(--ion-color-danger-rgb), 0.3);
   line-height: 1.4;
 
   ion-icon {
     margin-top: 2px;
+  }
+
+  &.share-error {
+    background: rgba(var(--ion-color-danger-rgb), 0.1);
+    color: var(--ion-color-danger);
+    border: 1px solid rgba(var(--ion-color-danger-rgb), 0.3);
+  }
+
+  // Un avis, pas une erreur : le couple mesuré de l'éditeur de protections (docs/theming.md).
+  &.share-notice {
+    background: rgba(var(--ion-color-warning-rgb), 0.12);
+    color: var(--ion-color-warning-shade);
+    border: 1px solid rgba(var(--ion-color-warning-rgb), 0.35);
+    font-weight: 500;
   }
 }
 

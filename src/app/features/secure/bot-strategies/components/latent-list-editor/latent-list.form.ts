@@ -9,11 +9,11 @@ import {
 } from '@angular/forms';
 import type { DistanceUnit, LatentOrderEntry, PriceAnchor } from '@syldel/trading-shared-types';
 import {
-  activeLatentShare,
   toLatentEntry,
   toLatentEntryForm,
   type CarriedLatentFields,
 } from '../../domain/latent-entry-form.util';
+import { orderEntryShares } from '../../domain/order-entry-shares.util';
 import { MAX_DISTANCE_BY_UNIT } from '../protection-list-editor/protection-list.form';
 
 /**
@@ -22,8 +22,8 @@ import { MAX_DISTANCE_BY_UNIT } from '../protection-list-editor/protection-list.
  * Les latents d'un côté, sous forme de `FormArray`, tels que
  * `LatentListEditorComponent` les édite (étape 4c). Mêmes bornes de distance
  * que les protections ; la taille et la somme sont celles que la validation
- * partagée impose depuis 0.39.0, recopiées en pré-contrôle — le verdict du bot
- * à l'enregistrement reste celui qui fait autorité.
+ * partagée impose, recopiées en pré-contrôle — le verdict du bot à
+ * l'enregistrement reste celui qui fait autorité.
  * ============================================================================
  */
 
@@ -38,20 +38,19 @@ export type LatentEntryGroup = FormGroup<{
 
 export type LatentList = FormArray<LatentEntryGroup>;
 
-/** La borne d'un côté : ses latents actifs n'engagent pas plus que l'allocation de la paire. */
+/** La borne d'un côté : ses latents sans condition n'engagent pas plus que l'allocation de la paire. */
 export const MAX_SIDE_LATENT_PERCENT = 100;
 
 /**
- * Les latents actifs d'un côté dépassent-ils l'allocation ensemble ? Une bougie qui les traverse
- * tous les remplit tous avant le passage suivant (`nest-trading-bot/docs/known-gaps.md`, « Deux
- * latents d'un même côté s'annulaient l'un l'autre »).
+ * Les latents **sans condition** d'un côté dépassent-ils l'allocation ensemble ? Ils sont toujours au
+ * carnet ensemble, et une bougie qui les traverse tous les remplit tous. Ceux qu'une condition
+ * commande ne comptent pas depuis les types partagés 0.61.0 : le bot partage l'allocation à chaque
+ * passage (`nest-trading-bot/docs/known-gaps.md`, « Deux latents de 100 % d'un même côté »).
  */
 const latentShareValidator: ValidatorFn = (control: AbstractControl): ValidationErrors | null => {
   if (!(control instanceof FormArray)) return null;
-  const share = activeLatentShare((control as LatentList).getRawValue());
-  return share > MAX_SIDE_LATENT_PERCENT
-    ? { latentShareOver100: { sum: Math.round(share * 10) / 10 } }
-    : null;
+  const { always } = orderEntryShares((control as LatentList).getRawValue());
+  return always > MAX_SIDE_LATENT_PERCENT ? { latentShareOver100: true } : null;
 };
 
 /**
@@ -99,7 +98,7 @@ export function latentEntryGroup(entry?: Partial<LatentOrderEntry>): LatentEntry
   });
 }
 
-/** La liste d'un côté, avec la borne de 100 % sur ses latents actifs. */
+/** La liste d'un côté, avec la borne de 100 % sur ses latents sans condition. */
 export function latentList(entries: readonly Partial<LatentOrderEntry>[]): LatentList {
   return new FormArray(
     entries.map((entry) => latentEntryGroup(entry)),

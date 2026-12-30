@@ -80,13 +80,3 @@ export function toLatentEntry(value: LatentEntryFormValue): LatentOrderEntry {
     ...(value.enabled ? (storedFlag === undefined ? {} : { enabled: true }) : { enabled: false }),
   };
 }
-
-/**
- * La part de l'allocation que les latents **actifs** d'un côté engagent ensemble. Un latent éteint
- * n'est pas posé : il ne compte pas (`LATENT_SIZE_OVER_ALLOCATION`, types partagés 0.39.0).
- */
-export function activeLatentShare(values: readonly LatentEntryFormValue[]): number {
-  return values
-    .filter((value) => value.enabled)
-    .reduce((sum, value) => sum + (Number(value.sizePercent) || 0), 0);
-}

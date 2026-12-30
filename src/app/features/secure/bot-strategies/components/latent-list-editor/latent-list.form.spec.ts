@@ -1,10 +1,9 @@
-import type { LatentOrderEntry } from '@syldel/trading-shared-types';
+import type { LatentOrderEntry, LogicalGroup } from '@syldel/trading-shared-types';
 import { latentEntryGroup, latentList, latentListValue } from './latent-list.form';
 
 /**
- * Le pré-contrôle des latents d'un côté : les bornes que la validation partagée impose depuis
- * 0.39.0 (taille dans ]0, 100], latents actifs ≤ 100 % ensemble), et le plafond de distance de
- * l'unité choisie.
+ * Le pré-contrôle des latents d'un côté : les bornes que la validation partagée impose (taille dans
+ * ]0, 100], latents sans condition ≤ 100 % ensemble), et le plafond de distance de l'unité choisie.
  */
 
 const latent = (sizePercent: number, extra: Partial<LatentOrderEntry> = {}): LatentOrderEntry => ({
@@ -20,10 +19,16 @@ describe('latentList', () => {
     expect(latentList([latent(60), latent(40)]).valid).toBe(true);
   });
 
-  it('refuses active latents that engage more than the allocation together, and says how much', () => {
-    const list = latentList([latent(60), latent(50)]);
+  it('refuses latents without a condition that engage more than the allocation together', () => {
+    expect(latentList([latent(60), latent(50)]).errors).toEqual({ latentShareOver100: true });
+  });
 
-    expect(list.errors).toEqual({ latentShareOver100: { sum: 110 } });
+  // Le bot les partage à chaque passage, dans l'ordre de la liste (`latent-share.ts`, 2026-12-30).
+  it('accepts more than the allocation when a condition commands the entries', () => {
+    const condition: LogicalGroup = { type: 'logical', operator: 'AND', conditions: [] };
+
+    expect(latentList([latent(100, { condition }), latent(100, { condition })]).valid).toBe(true);
+    expect(latentList([latent(100, { condition }), latent(100)]).valid).toBe(true);
   });
 
   it('leaves a latent switched off out of the sum', () => {

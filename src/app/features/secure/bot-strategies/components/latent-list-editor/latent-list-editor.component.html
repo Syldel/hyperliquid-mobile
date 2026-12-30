@@ -7,34 +7,49 @@
           <ion-icon name="enter-outline" />
           Of the pair's allocation
         </span>
-        <span class="alloc-value" [class.over]="shareOver()">
-          {{ share() | number: '1.0-1' }}%
-          @if (!shareOver() && shareRemaining() > 0) {
-            <span class="alloc-remaining">· {{ shareRemaining() | number: '1.0-0' }}% free</span>
-          }
-          @if (shareOver()) {
+        <span class="alloc-value" [class.over]="share().over">
+          @if (share().over) {
+            {{ share().always | number: '1.0-1' }}%
             <span class="alloc-warn">⚠ exceeds 100%</span>
+          } @else if (share().conditional > 0) {
+            @if (share().always > 0) {
+              {{ share().always | number: '1.0-1' }}% +
+            }
+            {{ share().conditional | number: '1.0-1' }}% conditional
+          } @else {
+            {{ share().always | number: '1.0-1' }}%
+            @if (share().free > 0) {
+              <span class="alloc-remaining">· {{ share().free | number: '1.0-0' }}% free</span>
+            }
           }
         </span>
       </div>
       <ion-progress-bar
-        [value]="shareProgress()"
-        [color]="shareOver() ? 'danger' : 'primary'"
+        [value]="share().progress"
+        [color]="share().over ? 'danger' : 'primary'"
         class="alloc-bar"
       />
     </div>
   </section>
 }
 
-<!-- Une bougie qui traverse tous les latents d'un côté les remplit tous avant le passage suivant :
-     ensemble, ils n'engagent pas plus que l'allocation (LATENT_SIZE_OVER_ALLOCATION, types
-     partagés 0.39.0). -->
-@if (entries().errors?.['latentShareOver100']) {
+<!-- Refusés sans condition : ils sont toujours au carnet ensemble (LATENT_SIZE_OVER_ALLOCATION).
+     Avec des conditions, seulement dit : l'app ne sait pas si elles peuvent être vraies en même
+     temps, et le bot partage alors l'allocation à chaque passage. -->
+@if (share().over) {
   <div class="global-error share-error">
     <ion-icon name="warning-outline" />
     <span>
-      Active entries total {{ entries().errors?.['latentShareOver100']?.sum }}% — a candle that
+      Entries without a condition total {{ share().always | number: '1.0-1' }}% — a candle that
       crosses them all fills them all, so keep them ≤ 100%.
+    </span>
+  </div>
+} @else if (share().mayExceed) {
+  <div class="global-error share-notice">
+    <ion-icon name="warning-outline" />
+    <span>
+      Entries can total {{ share().total | number: '1.0-1' }}% when their conditions hold together:
+      the bot serves them in this order up to 100%, and the others wait.
     </span>
   </div>
 }
@@ -196,7 +211,7 @@
     color="primary"
     (click)="addEntry()"
     class="add-btn"
-    [disabled]="share() >= 100"
+    [disabled]="share().free === 0"
   >
     <ion-icon name="add-outline" slot="start" />
     Add latent entry

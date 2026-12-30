@@ -7,6 +7,7 @@ import type {
   TpslType,
 } from '@syldel/trading-shared-types';
 import { DEFAULT_FOLLOW_MODE } from '@syldel/trading-shared-types';
+import { orderEntryShares, type OrderEntryShares } from './order-entry-shares.util';
 
 /**
  * ============================================================================
@@ -240,39 +241,10 @@ export function toProtectiveEntries(
   return values.map(toProtectiveEntry);
 }
 
-/** Une condition commande cette protection : le bot ne la pose que quand elle est vraie. */
-export function hasCondition(row: Pick<ProtectiveEntryFormValue, 'carried'>): boolean {
-  return !!row.carried.condition;
-}
-
-/** Ce que les protections actives d'un type prennent de la position, en pourcent. */
-export interface ProtectionShares {
-  /** Les protections sans condition : toujours posées, toutes ensemble. */
-  always: number;
-  /** Celles qu'une condition commande : peut-être jamais posées ensemble. */
-  conditional: number;
-}
-
-/**
- * Les parts d'un type (tp ou sl), séparées selon qu'une condition les commande ou non.
- *
- * Seul `always` se borne à 100 %. Deux TP de 100 % à conditions opposées n'en posent jamais qu'un ;
- * les additionner refusait d'enregistrer une stratégie que le bot accepte (2026-12-28). Rien ici ne
- * sait si deux conditions peuvent être vraies ensemble : c'est donc un avertissement, pas un refus.
- * Quand elles le sont, le bot sert les protections actives dans l'ordre de la liste et la dernière
- * prend ce qui reste, parfois rien (`planProtections`, `protective-plan.ts`).
- *
- * Une protection éteinte ne compte pas : le bot ne la pose pas (`hl-protection.service.ts`, depuis
- * le 2026-11-23), et la compter interdirait de garder un jeu de réserve éteint.
- */
+/** Les parts d'un type (tp ou sl) : chacun prend sa part de la position. Ce qui compte : `orderEntryShares`. */
 export function protectionShares(
   rows: readonly Pick<ProtectiveEntryFormValue, 'tpsl' | 'sizePercent' | 'enabled' | 'carried'>[],
   type: TpslType,
-): ProtectionShares {
-  const shares: ProtectionShares = { always: 0, conditional: 0 };
-  for (const row of rows) {
-    if (row.tpsl !== type || !row.enabled) continue;
-    shares[hasCondition(row) ? 'conditional' : 'always'] += Number(row.sizePercent) || 0;
-  }
-  return shares;
+): OrderEntryShares {
+  return orderEntryShares(rows.filter((row) => row.tpsl === type));
 }

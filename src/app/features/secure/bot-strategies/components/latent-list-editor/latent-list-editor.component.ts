@@ -39,7 +39,7 @@ import {
   warningOutline,
 } from 'ionicons/icons';
 import { anchorLabel } from '../../domain/order-entry-wording.util';
-import { activeLatentShare } from '../../domain/latent-entry-form.util';
+import { hasCondition, orderEntryShares } from '../../domain/order-entry-shares.util';
 import { distanceUnitSuffix } from '../../domain/protective-distance.util';
 import { AnchorEditorModalComponent } from '../anchor-editor-modal/anchor-editor-modal.component';
 import {
@@ -99,14 +99,22 @@ export class LatentListEditorComponent {
   /** Le `FormArray` n'est pas un signal : voir le même compteur dans l'éditeur de protections. */
   private readonly revision = signal(0);
 
-  /** La part de l'allocation que les latents actifs engagent ensemble. */
+  /** La répartition de l'allocation : ce que montre la barre, et ce que disent l'erreur et l'avis. */
   readonly share = computed(() => {
     this.revision();
-    return activeLatentShare(this.entries().getRawValue());
+    const { always, conditional } = orderEntryShares(this.entries().getRawValue());
+    const total = always + conditional;
+    return {
+      always,
+      conditional,
+      total,
+      free: Math.max(0, MAX_SIDE_LATENT_PERCENT - always),
+      over: always > MAX_SIDE_LATENT_PERCENT,
+      /** Dépasse 100 % seulement si des conditions sont vraies ensemble : dit, jamais refusé. */
+      mayExceed: always <= MAX_SIDE_LATENT_PERCENT && total > MAX_SIDE_LATENT_PERCENT,
+      progress: Math.min(total / MAX_SIDE_LATENT_PERCENT, 1),
+    };
   });
-  readonly shareOver = computed(() => this.share() > MAX_SIDE_LATENT_PERCENT);
-  readonly shareProgress = computed(() => Math.min(this.share() / MAX_SIDE_LATENT_PERCENT, 1));
-  readonly shareRemaining = computed(() => Math.max(0, MAX_SIDE_LATENT_PERCENT - this.share()));
 
   readonly distanceUnits = this.bot.distanceUnits();
 
@@ -125,9 +133,9 @@ export class LatentListEditorComponent {
     return this.entries().at(i);
   }
 
-  /** Un latent neuf prend ce qui reste de l'allocation : le bouton est éteint quand il n'en reste rien. */
+  /** Un latent neuf n'a pas de condition : il prend ce que les autres sans condition laissent, et le bouton s'éteint à zéro. */
   addEntry(): void {
-    this.entries().push(latentEntryGroup({ sizePercent: this.shareRemaining() }));
+    this.entries().push(latentEntryGroup({ sizePercent: this.share().free }));
     this.onEntriesChanged();
   }
 
@@ -160,7 +168,7 @@ export class LatentListEditorComponent {
 
   /** Une condition rangée : gardée telle quelle, pas encore éditable ici. */
   hasCondition(i: number): boolean {
-    return this.entryGroup(i).controls.carried.value.condition !== undefined;
+    return hasCondition(this.entryGroup(i).getRawValue());
   }
 
   distanceValue(i: number): number | null {

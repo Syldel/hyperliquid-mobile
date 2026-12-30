@@ -51,11 +51,8 @@ import {
 } from 'ionicons/icons';
 import { anchorLabel, FOLLOW_MODE_LABELS } from '../../domain/order-entry-wording.util';
 import { distanceUnitSuffix } from '../../domain/protective-distance.util';
-import {
-  hasCondition,
-  protectionShares,
-  toProtectiveEntry,
-} from '../../domain/protective-entry-form.util';
+import { hasCondition } from '../../domain/order-entry-shares.util';
+import { protectionShares, toProtectiveEntry } from '../../domain/protective-entry-form.util';
 import { AnchorEditorModalComponent } from '../anchor-editor-modal/anchor-editor-modal.component';
 import {
   protectiveEntryGroup,
