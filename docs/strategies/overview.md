@@ -142,6 +142,13 @@ maintenant en 1 504 px, deux écrans, et la fiche d'un ordre en un écran enviro
   se lit en haut de la vue d'ensemble et sous la ligne visée, et la toucher ouvre la bonne fiche. Un
   refus du bot sur un ordre s'efface quand on modifie cet ordre ; retirer un ordre efface ceux de toute
   sa liste, dont les rangs ont glissé : ils accuseraient le voisin ;
+- **ajouter** un ordre passe par « + Latent », « + TP » et « + SL ». Quand ceux d'une sorte, sans
+  condition, prennent déjà 100 %, un cadre gris dit la part prise (« TP 100% ») à la place du bouton.
+  Désactivé, ce bouton était à moitié transparent : son vert terni passait pour une mauvaise couleur, et
+  rien ne disait pourquoi il ne répondait plus (2026-12-30). Le GDS britannique déconseille d'ailleurs les
+  boutons désactivés, peu contrastés et déroutants
+  ([Button](https://design-system.service.gov.uk/components/button/)). Pour faire de la place, on ouvre
+  un ordre et on baisse sa part ;
 - **retirer** une branche ou un ordre demande confirmation : la corbeille d'une fiche est là où se
   trouve « Save » sur la vue d'ensemble.
 

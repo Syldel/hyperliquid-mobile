@@ -79,16 +79,19 @@
 
 <div class="additions">
   @for (addition of additions(); track addition.kind) {
-    <ion-button
-      fill="outline"
-      size="small"
-      [color]="addition.color"
-      [disabled]="addition.full"
-      [attr.aria-label]="'Add a ' + side().key + ' ' + addition.label"
-      (click)="add.emit(addition.kind)"
-    >
-      <ion-icon slot="start" name="add-outline" />
-      {{ addition.label }}
-    </ion-button>
+    @if (addition.taken) {
+      <span class="taken">{{ addition.label }} {{ addition.taken }}</span>
+    } @else {
+      <ion-button
+        fill="outline"
+        size="small"
+        [color]="addition.color"
+        [attr.aria-label]="'Add a ' + side().key + ' ' + addition.label"
+        (click)="add.emit(addition.kind)"
+      >
+        <ion-icon slot="start" name="add-outline" />
+        {{ addition.label }}
+      </ion-button>
+    }
   }
 </div>

@@ -5,7 +5,7 @@ import type { StrategySideKey } from '@syldel/trading-shared-types';
 import { addIcons } from 'ionicons';
 import { addOutline, chevronForwardOutline } from 'ionicons/icons';
 import { OrderShareBarComponent } from '../../../bot-strategies/components/order-share-bar/order-share-bar.component';
-import { shareNotice } from '../../../bot-strategies/domain/order-entry-shares.util';
+import { percentLabel, shareNotice } from '../../../bot-strategies/domain/order-entry-shares.util';
 import {
   sideBars,
   type OrderBarKind,
@@ -102,7 +102,7 @@ export class StrategySideComponent {
   private readonly bars = computed(() =>
     sideBars(this.store.block()[this.side().key]).map((bar) => {
       const shares = barShares(bar);
-      return { ...bar, full: shares.always >= 100, notice: shareNotice(shares) };
+      return { ...bar, always: shares.always, notice: shareNotice(shares) };
     }),
   );
 
@@ -132,12 +132,15 @@ export class StrategySideComponent {
       }));
   });
 
-  /** Un ordre neuf n'a pas de condition : sans place sous 100 %, il ferait refuser l'enregistrement. */
+  /**
+   * Un ordre neuf n'a pas de condition : sans place sous 100 %, il ferait refuser l'enregistrement.
+   * `taken` dit alors ce que prennent les ordres déjà là, à la place du bouton.
+   */
   readonly additions = computed(() =>
-    ADDITIONS.map((addition) => ({
-      ...addition,
-      full: this.bars().some(({ kind, full }) => kind === addition.kind && full),
-    })),
+    ADDITIONS.map((addition) => {
+      const always = this.bars().find(({ kind }) => kind === addition.kind)?.always ?? 0;
+      return { ...addition, taken: always >= 100 ? percentLabel(always) : null };
+    }),
   );
 
   constructor() {

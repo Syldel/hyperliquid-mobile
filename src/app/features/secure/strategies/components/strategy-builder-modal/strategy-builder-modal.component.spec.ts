@@ -410,6 +410,42 @@ describe('StrategyBuilderModalComponent save flow', () => {
       expect(modalCtrl.dismissed).toEqual([]);
     });
 
+    // Un bouton éteint se peint à moitié transparent : son vert terni passait pour une mauvaise couleur,
+    // et rien ne disait pourquoi on ne pouvait plus ajouter.
+    describe('the buttons that add an order', () => {
+      const additions = () => text('app-strategy-side:first-of-type .additions > *');
+      const addButtons = () => text('app-strategy-side:first-of-type .additions ion-button');
+
+      it('says how much is taken in place of the button once a kind has no room left', () => {
+        mount({ long: { entry: filledGroup } });
+        withLatents({ sizePercent: 100 });
+        withProtections({ tpsl: 'tp', sizePercent: 50 }, { tpsl: 'tp', sizePercent: 50 });
+
+        expect(additions()).toEqual(['Latent 100%', 'TP 100%', 'SL']);
+        expect(addButtons()).toEqual(['SL']);
+      });
+
+      it('never rounds a total beyond the limit down to 100%', () => {
+        mount({ long: { entry: filledGroup } });
+        withProtections({ tpsl: 'sl', sizePercent: 70 }, { tpsl: 'sl', sizePercent: 50 });
+
+        expect(additions()).toEqual(['Latent', 'TP', 'SL 120%']);
+      });
+
+      // Ni l'un ni l'autre ne prend de place à un ordre neuf, qui n'a pas de condition.
+      it('keeps the button next to orders that wait for a condition or are off', () => {
+        mount({ long: { entry: filledGroup } });
+        withLatents({ sizePercent: 100, condition: above });
+        withProtections(
+          { tpsl: 'tp', sizePercent: 60 },
+          { tpsl: 'tp', sizePercent: 40, condition: above },
+          { tpsl: 'sl', sizePercent: 100, enabled: false },
+        );
+
+        expect(addButtons()).toEqual(['Latent', 'TP', 'SL']);
+      });
+    });
+
     it('opens a new order at once', async () => {
       mount({ long: { entry: filledGroup } });
 

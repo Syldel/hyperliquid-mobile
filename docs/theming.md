@@ -245,8 +245,10 @@ tombait à 2,83:1. La taille et le poids hiérarchisent ; l'opacité, sur du tex
 ne fait que le rendre illisible.
 
 Les contrôles **désactivés** font exception : Ionic les passe à `opacity: .5` et
-la WCAG (1.4.3) exempte explicitement les composants inactifs. Les boutons
-« Add TP » / « Add SL » à 2,68:1 en sont, ce n'est pas un défaut.
+la WCAG (1.4.3) exempte explicitement les composants inactifs. Exempté ne veut pas
+dire clair : « + TP » désactivé, à 2,94:1 en sombre et 2,18:1 en clair, passait pour
+un vert mal choisi. Depuis le 2026-12-30, un cadre gris qui dit la part prise le
+remplace (`strategy-side`), à 5,25:1 et 5,79:1.
 
 ### Une chaîne `var()` doit finir sur une variable définie
 

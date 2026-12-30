@@ -52,19 +52,19 @@ export function shareNotice({ always, conditional }: OrderEntryShares): ShareNot
   if (always > 100) {
     return {
       blocking: true,
-      text: `Orders without a condition total ${percent(always)}: they are placed together, so keep them at 100% or less.`,
+      text: `Orders without a condition total ${percentLabel(always)}: they are placed together, so keep them at 100% or less.`,
     };
   }
   if (always + conditional > 100) {
     return {
       blocking: false,
-      text: `Can reach ${percent(always + conditional)} when their conditions hold together: the bot serves them in this order, up to 100%, and the rest waits.`,
+      text: `Can reach ${percentLabel(always + conditional)} when their conditions hold together: the bot serves them in this order, up to 100%, and the rest waits.`,
     };
   }
   return null;
 }
 
 /** Sans le bruit des flottants : 33,3 + 33,3 + 33,4 + 0,1 s'écrit « 100.1% ». */
-function percent(value: number): string {
+export function percentLabel(value: number): string {
   return `${Number(value.toFixed(2))}%`;
 }
