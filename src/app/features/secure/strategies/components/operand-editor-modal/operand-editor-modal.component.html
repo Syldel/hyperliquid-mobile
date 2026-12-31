@@ -230,12 +230,16 @@
               <h3>{{ label(argument) }}</h3>
             </ion-label>
             @if (canRemoveArgument()) {
-              <ion-icon
+              <ion-button
                 slot="end"
-                name="close-circle"
+                class="remove-argument"
+                fill="clear"
                 color="medium"
+                [attr.aria-label]="'Remove argument ' + ($index + 1)"
                 (click)="removeArgument($index); $event.stopPropagation()"
-              />
+              >
+                <ion-icon slot="icon-only" name="close-circle" />
+              </ion-button>
             }
           </ion-item>
         }

@@ -13,7 +13,11 @@
   </span>
 }
 
-<button class="remove-btn" (click)="confirmRemove($event)" aria-label="Remove">
+<button
+  class="remove-btn touch-target touch-target--icon"
+  (click)="confirmRemove($event)"
+  aria-label="Remove"
+>
   <ion-icon name="close-outline" />
 </button>
 
@@ -58,7 +62,11 @@
       <ion-skeleton-text animated class="wl-card__badge-skeleton" />
     }
 
-    <button class="edit-btn" (click)="openEditModal($event)" aria-label="Edit">
+    <button
+      class="edit-btn touch-target touch-target--icon"
+      (click)="openEditModal($event)"
+      aria-label="Edit"
+    >
       <ion-icon name="ellipsis-horizontal-outline" />
     </button>
   </ion-card-content>

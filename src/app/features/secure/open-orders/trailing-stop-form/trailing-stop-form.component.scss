@@ -39,6 +39,8 @@ app-notice {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 6px;
+  // La liste qui suit n'a pas de marge en haut : sans ces 8 px, elle couperait la zone touchée des boutons.
+  margin-bottom: 8px;
 
   // Cinq colonnes à 360 px (« Rest » s'est ajouté) : ~61 px chacune, où le rembourrage par défaut renvoyait
   // « 100 % » sur deux lignes (mesuré le 2026-11-19).
@@ -101,8 +103,10 @@ app-notice {
   gap: 8px;
   margin-top: 16px;
 
+  // La taille d'un bouton qui envoie un ordre (docs/conventions.md).
   ion-button {
     margin: 0;
+    min-height: 48px;
   }
 }
 
@@ -115,6 +119,6 @@ app-notice {
 
   ion-button {
     margin: 0;
-    min-width: 36px;
+    min-width: 40px;
   }
 }

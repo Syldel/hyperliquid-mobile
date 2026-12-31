@@ -473,16 +473,27 @@ bouton de Google, lui, se dessine à 40 dp, 32 pour le petit (`ButtonSmallTokens
 `ButtonXSmallTokens.kt`, Material 3 pour Compose), et sa zone s'étend seule. La WCAG demande 24 px
 au moins (2.5.8), 44 à son niveau le plus strict (2.5.5).
 
-| bouton                                                        | dessin | zone touchée |
-| ------------------------------------------------------------- | ------ | ------------ |
-| courant, et celui d'un `app-notice`                           | 40 px  | 48 px        |
-| celui qui envoie un ordre ou y mène, et son voisin « Cancel » | 48 px  | 48 px        |
-| sans cadre visible (une croix, un « Add » en texte)           | —      | 48 px        |
+| bouton                                                             | dessin  | zone touchée |
+| ------------------------------------------------------------------ | ------- | ------------ |
+| courant, et celui d'un `app-notice`                                | 40 px   | 48 px        |
+| en bas d'une feuille d'ordre : celui qui envoie, et « Cancel »     | 48 px   | 48 px        |
+| petits choix en rangée (25 / 50 / 75 / 100 %, 24h / 7d), `compact` | 32 px   | 48 px        |
+| puce (`ion-chip`), intervalle du chart                             | 32 px   | 48 px        |
+| texte d'un en-tête (« Save », « Cancel »), sans cadre visible      | 32 px   | 48 px        |
+| natif posé sur une carte (la croix et le crayon de la watchlist)   | le sien | 48 px        |
 
-- La classe `touch-target` donne les deux tailles à un `ion-button` ; ceux d'un `app-notice` les ont sans rien
-  demander (`src/styles.scss`).
-- Le débord fait 4 px en haut et en bas : deux boutons superposés gardent 8 px d'écart, et un parent en
-  `overflow: hidden` (une `ion-list` en `inset`) laisse 4 px de marge intérieure.
+- **Rien à demander pour un `ion-button` ou une `ion-chip`** : `src/styles.scss` leur donne ces tailles. Seules les
+  exceptions se déclarent. `size="small"` ne change plus que le texte et les marges.
+- `compact` se réserve aux choix en rangée et au geste secondaire d'une ligne serrée, jamais à ce qui envoie un ordre.
+- Un `<button>` natif prend la classe `touch-target`, avec `touch-target--icon` s'il est étroit et sans voisin, ou fait
+  48 px lui-même. Une icône ou un texte ne se rend pas cliquable : c'est un `ion-button`.
+- Les boutons d'une fenêtre de confirmation et la croix d'un toast sont ceux d'Ionic : `src/styles.scss` les met à 48 px.
+- **La zone déborde du dessin, donc il lui faut la place** : 4 px au-dessus et en dessous d'un bouton de 40, 8 pour un de 32.
+  Une liste collée dessous la recouvre, un parent en `overflow: hidden` la coupe. Ça se mesure à 360 px.
+- En largeur, 40 px suffisent : dans une rangée serrée, une zone plus large prendrait celle du voisin. L'exception est le
+  crayon et la croix **dans** une puce, 24 et 31 px de large sur 32 de haut (la WCAG en demande 24).
+- `src/app/shared/testing/touch-target.spec.ts` garde la règle et porte la liste des exceptions. Il lit les gabarits et les
+  styles, il ne mesure rien : une zone recouverte lui échappe.
 - Dessinés à 48 px le 2026-12-31, les boutons ont paru trop grands le jour même : la règle parlait déjà de la
   zone touchée, le code avait agrandi le dessin.
 

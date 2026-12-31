@@ -37,6 +37,8 @@ app-notice {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
+  // La liste qui suit n'a pas de marge en haut : sans ces 8 px, elle couperait la zone touchée des boutons.
+  margin-bottom: 8px;
 
   ion-button {
     margin: 0;

@@ -61,7 +61,6 @@
       <ion-list inset>
         <div class="side-pills">
           <ion-button
-            class="touch-target"
             [fill]="isBuy() ? 'solid' : 'outline'"
             [color]="isBuy() ? 'success' : 'medium'"
             (click)="isBuy.set(true)"
@@ -69,7 +68,6 @@
             {{ usesBuySell() ? 'Buy' : 'Long' }}
           </ion-button>
           <ion-button
-            class="touch-target"
             [fill]="!isBuy() ? 'solid' : 'outline'"
             [color]="!isBuy() ? 'danger' : 'medium'"
             (click)="isBuy.set(false)"

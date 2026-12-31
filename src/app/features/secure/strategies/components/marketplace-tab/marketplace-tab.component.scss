@@ -38,10 +38,9 @@ ion-label ion-note {
   line-height: 1.4;
 }
 
-// Un bouton dans une ligne est « small » : 27 px de haut, trop peu pour un doigt.
+.bar ion-button,
 .more,
 .foot ion-button {
-  height: 44px;
   margin: 0;
 }
 

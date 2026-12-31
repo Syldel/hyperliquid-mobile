@@ -156,7 +156,7 @@
               {{ provenanceText }} @if (provenance.kind === 'newer') { ·
               <button
                 type="button"
-                class="provenance__apply"
+                class="provenance__apply touch-target"
                 [disabled]="isPending(pair.id)"
                 (click)="applyLibraryVersion(pair, $event)"
                 [attr.aria-label]="'Apply v' + provenance.version + ' to ' + pair.name"

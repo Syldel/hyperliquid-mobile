@@ -72,7 +72,7 @@
   <div class="interval-scroll">
     @for (iv of intervals; track iv) {
     <button
-      class="iv-btn"
+      class="iv-btn touch-target"
       [class.iv-btn--active]="selectedInterval() === iv"
       (click)="onIntervalChange(iv)"
     >
@@ -86,8 +86,16 @@
     <ion-chip [outline]="!ind.visible" (click)="toggleIndicatorVisibility(ind.id)">
       <span class="indicator-dot" [style.background]="dotColor(ind)"></span>
       <span>{{ indicatorLabel(ind) }}</span>
-      <ion-icon name="create-outline" (click)="editIndicator(ind); $event.stopPropagation()" />
-      <ion-icon name="close-circle" (click)="removeIndicator(ind.id); $event.stopPropagation()" />
+      <ion-icon
+        class="chip-action"
+        name="create-outline"
+        (click)="editIndicator(ind); $event.stopPropagation()"
+      />
+      <ion-icon
+        class="chip-action"
+        name="close-circle"
+        (click)="removeIndicator(ind.id); $event.stopPropagation()"
+      />
     </ion-chip>
     }
     <ion-chip color="primary" outline (click)="openIndicatorPicker()">
@@ -102,7 +110,11 @@
     <ion-chip [outline]="!botPairVisible()" (click)="toggleBotPairVisibility()">
       <span class="strategy-dot" [style.background]="botPairColor()"></span>
       <span>{{ pair.name }}</span>
-      <ion-icon name="close-circle" (click)="detachBotPair(); $event.stopPropagation()" />
+      <ion-icon
+        class="chip-action"
+        name="close-circle"
+        (click)="detachBotPair(); $event.stopPropagation()"
+      />
     </ion-chip>
     } @for (ref of strategyRefs(); track ref.strategyId) {
     <ion-chip [outline]="!ref.visible" (click)="toggleStrategyVisibility(ref.strategyId)">
@@ -112,6 +124,7 @@
       <ion-icon name="alert-circle-outline" color="danger" title="Not evaluated — not sent" />
       }
       <ion-icon
+        class="chip-action"
         name="close-circle"
         (click)="detachStrategy(ref.strategyId); $event.stopPropagation()"
       />
@@ -186,7 +199,11 @@
       <ion-icon name="alert-circle-outline" color="warning" />
       <span class="expression-gaps">{{ gaps }}</span>
       }
-      <ion-icon name="close-circle" (click)="removeExpression(row.id); $event.stopPropagation()" />
+      <ion-icon
+        class="chip-action"
+        name="close-circle"
+        (click)="removeExpression(row.id); $event.stopPropagation()"
+      />
     </ion-chip>
     }
     <ion-chip color="primary" outline (click)="openExpressionPicker()">

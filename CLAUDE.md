@@ -186,8 +186,8 @@ un nom court. Ce qui se mesure, les largeurs de référence et ce qu'elles valen
   pour un vert mal choisi ;
 - au-delà de **trois écrans** de téléphone, proposer un découpage avant de coder ;
 - une proposition montre **chaque état** : vide, plein, en erreur, en attente, éteint ;
-- un bouton se **dessine à 40 px et se touche à 48** (classe `touch-target`) ; celui qui envoie un ordre se dessine
-  à 48.
+- un bouton se **dessine à 40 px et se touche à 48** ; celui qui envoie un ordre se dessine à 48, une rangée de petits
+  choix à 32 (`compact`). `src/styles.scss` le fait seul, `touch-target.spec.ts` le garde.
 
 Les standards et le détail :
 [docs/conventions.md](docs/conventions.md#un-écran-se-comprend-sans-quon-lexplique).

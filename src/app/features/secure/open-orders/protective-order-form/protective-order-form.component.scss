@@ -41,6 +41,11 @@
   white-space: nowrap;
 }
 
+/* La taille d'un bouton qui envoie un ordre (docs/conventions.md). */
+ion-footer ion-button {
+  min-height: 48px;
+}
+
 /* La raison qui bloque « Add order » (`NoticeComponent`), aux bords du bouton : 16 px de son padding, 2 px
    de sa marge. */
 app-notice {

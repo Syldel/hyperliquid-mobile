@@ -51,6 +51,7 @@
   <div class="percents" role="group" aria-label="Share of the position">
     @for (p of percents; track p) {
       <ion-button
+        class="compact"
         size="small"
         [fill]="percent() === p ? 'solid' : 'outline'"
         color="medium"
@@ -61,6 +62,7 @@
       </ion-button>
     }
     <ion-button
+      class="compact"
       size="small"
       [fill]="percent() === 'rest' ? 'solid' : 'outline'"
       color="medium"
@@ -100,6 +102,7 @@
       />
       <div slot="end" class="units" role="group" aria-label="Retracement unit">
         <ion-button
+          class="compact"
           size="small"
           [fill]="unit() === 'pct' ? 'solid' : 'outline'"
           color="medium"
@@ -109,6 +112,7 @@
           %
         </ion-button>
         <ion-button
+          class="compact"
           size="small"
           [fill]="unit() === 'px' ? 'solid' : 'outline'"
           color="medium"
@@ -186,6 +190,7 @@
             <span class="muted small">OID {{ s.oid }}{{ s.replaced ? ' · to replace' : '' }}</span>
             @if (s.replaceable && !s.replaced && !locked()) {
               <ion-button
+                class="compact"
                 size="small"
                 fill="outline"
                 color="medium"
@@ -205,6 +210,7 @@
             <span class="muted small">OID {{ e.oid }}{{ e.replaced ? ' · to replace' : '' }}</span>
             @if (!e.replaced && !locked()) {
               <ion-button
+                class="compact"
                 size="small"
                 fill="outline"
                 color="medium"

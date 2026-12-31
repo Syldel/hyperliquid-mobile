@@ -7,3 +7,8 @@ ion-item {
   --inner-padding-end: 0;
   --padding-start: 0;
 }
+
+// Un bouton dans une ligne est « small » : sa croix ferait 13 px.
+.remove-argument ion-icon {
+  font-size: 20px;
+}

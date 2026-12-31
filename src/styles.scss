@@ -274,20 +274,76 @@ ion-alert.alert--lines .alert-wrapper .alert-message {
   white-space: pre-line;
 }
 
-/* 40 px dessinés, 48 px touchés (docs/conventions.md, « Un bouton se dessine à 40 px et se touche à 48 ») : le débord de 4 px en
-   haut et en bas appartient au bouton, un appui y déclenche son clic. Il lui faut 4 px libres de chaque côté : un
-   parent en `overflow: hidden` le couperait, et deux boutons superposés gardent 8 px d'écart. Glissé derrière le
-   dessin : un appui sur le bouton lui-même suit son chemin habituel dans Ionic. */
-ion-button.touch-target,
-app-notice ion-button {
+/* La taille des boutons (docs/conventions.md, « Un bouton se dessine à 40 px et se touche à 48 »), gardée par
+   `touch-target.spec.ts`. Tout `ion-button` se dessine à 40 px au moins et se touche sur 48 : la zone déborde du
+   dessin, elle appartient au bouton, un appui y déclenche son clic. Elle grandit seule quand le dessin est plus bas
+   (8 px de chaque côté pour 32) et disparaît à 48. Deux conditions : cette place reste libre au-dessus et en dessous, et
+   aucun parent en `overflow: hidden` ne la coupe.
+
+   Glissée derrière le dessin : un appui sur le bouton lui-même suit son chemin habituel dans Ionic. Les boutons d'un
+   en-tête gardent le dessin d'Ionic, 32 px, que sa règle plus précise impose ; leur zone fait bien 48. */
+ion-button,
+.touch-target {
   position: relative;
   isolation: isolate;
-  min-height: 40px;
 
   &::after {
     content: '';
     position: absolute;
-    inset: -4px 0;
+    inset: min(0px, (100% - 48px) / 2) 0;
     z-index: -1;
   }
+}
+
+/* Une icône seule et sans voisine : la zone déborde aussi sur les côtés. */
+.touch-target--icon::after {
+  inset: min(0px, (100% - 48px) / 2);
+}
+
+ion-button {
+  min-height: 40px;
+
+  &.button-has-icon-only {
+    min-width: 40px;
+  }
+
+  /* Une rangée de petits choix, ou un geste secondaire dans une ligne serrée : jamais ce qui envoie un ordre. */
+  &.compact {
+    min-height: 32px;
+  }
+}
+
+/* Une puce se dessine à 32 px dans une boîte de 48. Le débord d'un bouton n'y va pas : `overflow: hidden`, qui arrondit
+   l'effet d'appui, le couperait. Un bord transparent fait partie de la puce, donc se touche, et laisse le dessin dedans.
+   Le rayon vertical compte ces 8 px. Le contour, qu'Ionic trace avec ce bord, passe en ombre intérieure. */
+ion-chip {
+  box-sizing: border-box;
+  min-height: 48px;
+  margin-block: 0;
+  border: 0 solid transparent;
+  border-block-width: 8px;
+  border-radius: 16px / 24px;
+  background-clip: padding-box;
+
+  &.chip-outline {
+    border-width: 8px 0;
+    border-color: transparent;
+    box-shadow: inset 0 0 0 1px rgba(var(--ion-text-color-rgb, 0, 0, 0), 0.32);
+  }
+
+  &.chip-outline.ion-color {
+    box-shadow: inset 0 0 0 1px rgba(var(--ion-color-base-rgb), 0.32);
+  }
+}
+
+/* Les boutons qu'Ionic dessine lui-même : ceux d'une fenêtre de confirmation, dont l'annulation d'un ordre, et la croix
+   d'un toast. Leur `overflow: hidden` couperait un débord ; sans cadre visible, ils font 48 px eux-mêmes. */
+.alert-wrapper .alert-button-group .alert-button {
+  /* Plus les 20 px de sa marge intérieure, qu'Ionic compte à part. */
+  min-height: 28px;
+}
+
+ion-toast::part(button) {
+  min-width: 48px;
+  min-height: 48px;
 }

@@ -550,7 +550,7 @@ sans garde, comme les autres champs du rapport.
 
 **3b-2, codée le 2026-12-10** (types partagés 0.52.0) : toucher un trade ouvre « Why this trade », par-dessus le rapport.
 
-- La ligne d'un trade ou d'une position ouverte ouvre l'explication ; son bouton cible (44 × 44 px) garde le centrage
+- La ligne d'un trade ou d'une position ouverte ouvre l'explication ; son bouton cible (48 × 48 px) garde le centrage
   sur le chart. **Décidé le 2026-12-10.**
 - Le bot rejoue la requête qui a produit le rapport, **au champ près** (`POST /analysis/explain`), retrouve la position,
   la compare au bit près à celle que l'app a montrée, et rend les traces de la règle d'entrée et de ce qui a décidé
@@ -1051,10 +1051,11 @@ Les trois écarts relevés le 2026-12-30 sont corrigés : le bouton d'envoi dit 
 n'a plus de protections, et « + Latent », « + TP », « + SL » se touchent sur 48 px, comme les boutons du formulaire d'ordre
 ([market-orders.md](market-orders.md#pourquoi-un-ordre-est-bloqué)).
 
-⚠️ L'app n'a pas été relue écran par écran : un `ion-button` sans la classe `touch-target` fait 36 px, 27 en
-`size="small"`, sans zone ajoutée. C'est le cas de « Review trailing stop » (`trailing-stop-form`) et de « Refresh » dans la confirmation
-d'un ordre au marché. À reprendre quand on touche à l'écran. La zone de 48 px, vue au navigateur, reste
-à essayer au doigt.
+La taille des boutons vaut dans toute l'app depuis le même jour, et un test la garde. Le compte de départ : 142 éléments à
+toucher, 49 à la bonne taille ; les boutons de fermeture d'une position se touchaient sur 27 px. Mesuré à 360 px dans l'app
+connectée (positions factices, listes de la marketplace reconstituées). ⚠️ La zone de 48 px reste à essayer au doigt. Pas
+ouverts, donc pas mesurés : le bandeau d'écart de version, le choix d'un conflit entre appareils, la jonction d'un chart au
+compte et la migration d'une ancienne paire ; ils n'ont que la règle générale.
 
 Un quatrième l'est aussi : la fermeture, le trailing stop et l'ajout d'une protection bloquaient leur bouton sans un mot
 quand un champ était vide ([market-orders.md](market-orders.md#pourquoi-un-ordre-est-bloqué)). Vu dans l'app

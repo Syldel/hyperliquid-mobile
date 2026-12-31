@@ -127,7 +127,7 @@
 .preset-strip {
   display: flex;
   gap: 6px;
-  padding: 4px 16px;
+  padding: 0 16px;
   overflow-x: auto;
   scrollbar-width: none;
   &::-webkit-scrollbar {
@@ -139,7 +139,6 @@
     --padding-end: 10px;
     font-size: 12px;
     font-weight: 600;
-    height: 28px;
     cursor: pointer;
   }
 }
@@ -148,7 +147,8 @@
 .interval-scroll {
   display: flex;
   gap: 0;
-  padding: 6px 16px;
+  // Les 8 px que la zone touchée ajoute aux boutons : la bande coupe ce qui la dépasse.
+  padding: 8px 16px;
   overflow-x: auto;
   scrollbar-width: none;
   &::-webkit-scrollbar {
@@ -162,6 +162,8 @@
   border: none;
   font-size: 12px;
   font-weight: 500;
+  min-width: 40px;
+  min-height: 32px;
   padding: 4px 10px;
   border-radius: 6px;
   cursor: pointer;
@@ -227,7 +229,7 @@
 .indicators-strip {
   display: flex;
   flex-wrap: nowrap;
-  padding: 4px 16px 8px;
+  padding: 0 16px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -237,32 +239,12 @@
     display: none;
   }
 
-  ion-chip {
-    flex: 0 0 auto;
-    font-size: 12px;
-    font-weight: 600;
-    height: 28px;
-    gap: 10px;
-
-    ion-icon {
-      cursor: pointer;
-      font-size: 14px;
-
-      &:not(:first-child) {
-        margin-left: 0;
-      }
-      &:not(:last-child) {
-        margin-right: 0;
-      }
-    }
-
-    .indicator-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      display: inline-block;
-      cursor: pointer;
-    }
+  .indicator-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    cursor: pointer;
   }
 }
 
@@ -275,7 +257,7 @@
 .expressions-strip {
   display: flex;
   flex-wrap: nowrap;
-  padding: 0 16px 8px;
+  padding: 0 16px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -284,12 +266,15 @@
   &::-webkit-scrollbar {
     display: none;
   }
+}
 
+.indicators-strip,
+.strategies-strip,
+.expressions-strip {
   ion-chip {
     flex: 0 0 auto;
     font-size: 12px;
     font-weight: 600;
-    height: 28px;
     gap: 10px;
 
     ion-icon {
@@ -301,6 +286,18 @@
       }
       &:not(:last-child) {
         margin-right: 0;
+      }
+
+      // Modifier ou retirer, dans une puce dont le reste affiche ou masque : 24 px de large et toute la hauteur
+      // dessinée. Plus large, la zone prendrait celle d'à côté ; la croix, elle, va jusqu'au bord.
+      &.chip-action {
+        padding: 9px 5px;
+        margin: -9px -5px;
+
+        &:last-child {
+          padding-right: 12px;
+          margin-right: -12px;
+        }
       }
     }
   }
@@ -330,6 +327,7 @@
   flex-direction: column;
   gap: 3px;
   width: 100%;
+  min-height: 48px;
   padding: 6px 10px;
   border: 0;
   border-radius: 6px;

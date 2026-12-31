@@ -10,7 +10,13 @@
           <span class="group-name" (click)="editNode()">{{ name }}</span>
         }
         @if (depth() > 0) {
-          <ion-button fill="clear" size="small" color="medium" (click)="removeNode()">
+          <ion-button
+            fill="clear"
+            size="small"
+            color="medium"
+            aria-label="Remove"
+            (click)="removeNode()"
+          >
             <ion-icon slot="icon-only" name="trash-outline" />
           </ion-button>
         }
@@ -26,14 +32,14 @@
         <p class="empty">No condition yet.</p>
       }
 
-      <ion-button fill="clear" size="small" (click)="addCondition()">
+      <ion-button class="compact" fill="clear" size="small" (click)="addCondition()">
         <ion-icon slot="start" name="add-outline" />
         Add condition
       </ion-button>
     </div>
   } @else if (collapsed()) {
     <!-- Trop profond pour rester lisible en ligne : résumé cliquable -->
-    <div class="row" [class.faulty]="faulty() || blocking()" (click)="focusHere()">
+    <div class="row row--link" [class.faulty]="faulty() || blocking()" (click)="focusHere()">
       <span class="label">{{ group()!.operator }} · {{ summaryLabel() }}</span>
       <ion-icon name="chevron-forward-outline" color="medium" />
     </div>
@@ -51,11 +57,17 @@
           <ion-badge color="warning">newer version</ion-badge>
         }
       } @else {
-        <ion-button fill="clear" size="small" color="medium" (click)="editNode()">
+        <ion-button fill="clear" size="small" color="medium" aria-label="Edit" (click)="editNode()">
           <ion-icon slot="icon-only" name="create-outline" />
         </ion-button>
       }
-      <ion-button fill="clear" size="small" color="medium" (click)="removeNode()">
+      <ion-button
+        fill="clear"
+        size="small"
+        color="medium"
+        aria-label="Remove"
+        (click)="removeNode()"
+      >
         <ion-icon slot="icon-only" name="trash-outline" />
       </ion-button>
     </div>
