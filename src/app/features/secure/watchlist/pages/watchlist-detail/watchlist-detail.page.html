@@ -232,7 +232,14 @@
   </div>
   } @if (visibleStrategyResults().length > 0 && showBacktest()) {
   <div class="backtest-strip">
-    @for (result of visibleStrategyResults(); track result.strategyId) { @let report =
+    <!-- Au-dessus des chiffres qu'il concerne : +12 % sur 52 jours ne se lit pas comme sur 90. -->
+    @if (lateStarts().length > 0) {
+    <app-notice tone="warning">
+      @for (line of lateStarts(); track line) {
+      <p>{{ line }}</p>
+      }
+    </app-notice>
+    } @for (result of visibleStrategyResults(); track result.strategyId) { @let report =
     result.report; @let sides = result.sides;
     <!-- Un bloc compact par stratégie : le rapport complet (côtés, courbe,
          trades) s'ouvre dans une modale. Tous les chiffres viennent du bot. -->

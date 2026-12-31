@@ -5,6 +5,7 @@ import {
   computed,
   inject,
   input,
+  LOCALE_ID,
   OnInit,
   signal,
 } from '@angular/core';
@@ -48,6 +49,8 @@ import {
   formatDuration,
   formatPercent,
   formatPriceForDisplay,
+  lateStartNote,
+  measuredPeriod,
   NO_ORDERS,
   percentTone,
   positionHow,
@@ -170,7 +173,10 @@ export class BacktestReportModalComponent implements OnInit {
   readonly formingOpenTime = input<number | null>(null);
 
   private readonly modalCtrl = inject(ModalController);
+  private readonly locale = inject(LOCALE_ID);
 
+  readonly period = computed(() => measuredPeriod(this.report(), this.locale));
+  readonly lateStart = computed(() => lateStartNote(this.report(), this.locale));
   readonly limits = computed(() => backtestLimits([this.report().fees]));
   readonly notes = computed(() => simulationNotes(this.report()));
   /** Les noms des branches de la stratégie envoyée avec ce rapport (types partagés 0.53.0). */

@@ -126,6 +126,7 @@ function report(overrides: Partial<BacktestReport> = {}): BacktestReport {
   return {
     from: H,
     to: 10 * H,
+    lateStart: null,
     // Paliers de base, écrits en clair : un test ne gagne rien à relire la
     // constante du paquet, et il dirait alors la même chose qu'elle.
     fees: { maker: 0.00015, taker: 0.00045 },
@@ -188,6 +189,50 @@ describe('BacktestReportModalComponent', () => {
     });
     modalCtrl = TestBed.inject(ModalController) as unknown as typeof modalCtrl;
     modalCtrl.dismissed.length = 0;
+  });
+
+  /**
+   * La période est celle que le rapport a **mesurée**. L'en-tête disait « Visible range » et répétait la
+   * date demandée, même sans bougie pour la couvrir (mesuré le 2026-12-31 : 90 jours annoncés, 52 mesurés).
+   */
+  it('gives the measured period, with no warning when it is the one requested', () => {
+    const host = mount(report());
+
+    expect(host.querySelector('.window')?.textContent).toMatch(/^\s*Measured: .+ → .+/);
+    expect(host.querySelector('app-notice')).toBeNull();
+  });
+
+  it('warns above the figures when the measure starts later than requested', () => {
+    const host = mount(
+      report({ lateStart: { requestedFrom: -80 * H, firstCandle: 0, warmupCandles: 22 } }),
+    );
+
+    const notice = host.querySelector('app-notice[data-tone="warning"]')!;
+    expect(notice.textContent).toContain('Measured over 9 h of the 3 d 18 h requested.');
+    expect(notice.textContent).toContain('The rules need 22 candles');
+    expect(
+      notice.compareDocumentPosition(host.querySelector('.stats')!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  // Sans quoi un tableau de zéros se lirait « cette stratégie n'a pas tradé ».
+  it('says nothing was measured on a market too young for the rules', () => {
+    const host = mount(
+      report({
+        from: null,
+        to: null,
+        hold: null,
+        trades: [],
+        equity: [],
+        lateStart: { requestedFrom: H, firstCandle: 5 * H, warmupCandles: 200 },
+      }),
+    );
+
+    expect(host.querySelector('.window')?.textContent?.trim()).toBe('Measured: nothing');
+    expect(host.querySelector('app-notice')?.textContent).toContain(
+      'Nothing could be measured over the period requested.',
+    );
   });
 
   // Newest first : le trade visé est le premier de la liste, celui de 5h.

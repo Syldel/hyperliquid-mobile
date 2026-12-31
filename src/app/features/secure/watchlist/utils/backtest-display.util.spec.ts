@@ -22,6 +22,9 @@ import {
   formatDuration,
   formatPercent,
   formatPriceForDisplay,
+  lateStartLines,
+  lateStartNote,
+  measuredPeriod,
   percentTone,
   positionHow,
   simulationNotes,
@@ -62,6 +65,7 @@ function report(overrides: Partial<BacktestReport> = {}): BacktestReport {
   return {
     from: H,
     to: 2 * H,
+    lateStart: null,
     // Paliers de base, écrits en clair : un test ne gagne rien à relire la
     // constante du paquet, et il dirait alors la même chose qu'elle.
     fees: { maker: 0.00015, taker: 0.00045 },
@@ -90,6 +94,105 @@ function report(overrides: Partial<BacktestReport> = {}): BacktestReport {
     ...overrides,
   };
 }
+
+/**
+ * Hyperliquid ne garde que les 5 000 dernières bougies d'un intervalle. Mesuré le 2026-12-31 en 3M/15m :
+ * l'écran annonçait 90 jours et n'en mesurait que 52, sans un mot. Depuis les types partagés 0.62.0 le
+ * rapport le dit (`lateStart`), et l'écran n'a pas le droit de le taire.
+ */
+describe('a measure that starts later than requested', () => {
+  const DAY = 24 * H;
+  const FIRST = new Date('2026-11-09T15:30').getTime();
+  const START = FIRST + DAY;
+  const END = START + 50 * DAY;
+  const late = (overrides: Partial<BacktestReport> = {}) =>
+    report({
+      from: START,
+      to: END,
+      lateStart: { requestedFrom: END - 90 * DAY, firstCandle: FIRST, warmupCandles: 22 },
+      ...overrides,
+    });
+
+  it('says nothing when the whole period was measured', () => {
+    expect(lateStartNote(report(), 'en-US')).toBeNull();
+    expect(lateStartLines([{ name: 'A', report: report() }], 'en-US')).toEqual([]);
+  });
+
+  it('says how much was measured, how far candles go back, and what the rules need', () => {
+    expect(lateStartNote(late(), 'en-US')).toEqual({
+      measured: 'Measured over 50 d of the 90 d requested.',
+      candles: 'On this interval, candles only go back to Nov 9, 2026, 15:30.',
+      warmup:
+        'The rules need 22 candles before they can decide, so the measure starts after them. ' +
+        'Buy and hold covers the same period.',
+    });
+  });
+
+  // Un marché listé depuis peu : zéro trade n'y est pas un résultat.
+  it('says nothing could be measured, rather than showing a period', () => {
+    expect(lateStartNote(late({ from: null, to: null }), 'en-US')).toEqual({
+      measured: 'Nothing could be measured over the period requested.',
+      candles: 'On this interval, candles only go back to Nov 9, 2026, 15:30.',
+      warmup: 'The rules need 22 candles before they can decide, and there are not enough yet.',
+    });
+  });
+
+  it('names no date when there is no candle at all', () => {
+    const empty = { requestedFrom: 0, firstCandle: null, warmupCandles: 22 };
+
+    expect(lateStartNote(late({ from: null, to: null, lateStart: empty }), 'en-US')?.candles).toBe(
+      'No candle could be read on this interval.',
+    );
+  });
+
+  it('needs no name for a single strategy', () => {
+    expect(lateStartLines([{ name: 'EMA', report: late() }], 'en-US')).toEqual([
+      'Measured over 50 d of the 90 d requested.',
+      'On this interval, candles only go back to Nov 9, 2026, 15:30.',
+    ]);
+  });
+
+  // Chaque stratégie a son amorçage : seule la série leur est commune.
+  it('names each strategy when several are shown, and the candles once', () => {
+    const slow = late({ from: END - 30 * DAY });
+
+    expect(
+      lateStartLines(
+        [
+          { name: 'EMA', report: late() },
+          { name: 'Slow', report: slow },
+          { name: 'Whole', report: report() },
+        ],
+        'en-US',
+      ),
+    ).toEqual([
+      'EMA: measured over 50 d of the 90 d requested.',
+      'Slow: measured over 30 d of the 90 d requested.',
+      'On this interval, candles only go back to Nov 9, 2026, 15:30.',
+    ]);
+  });
+});
+
+describe('measuredPeriod', () => {
+  const at = (iso: string) => new Date(iso).getTime();
+
+  it('gives the dates without their year when they share it', () => {
+    expect(
+      measuredPeriod(report({ from: at('2026-11-09T21:00'), to: at('2026-12-31T17:15') }), 'en-US'),
+    ).toBe('Nov 9, 21:00 → Dec 31, 17:15');
+  });
+
+  // Sur un an, « Dec 31 → Dec 31 » ne disait pas laquelle était laquelle.
+  it('gives the year when the period spans two', () => {
+    expect(
+      measuredPeriod(report({ from: at('2025-12-31T00:00'), to: at('2026-12-31T00:00') }), 'en-US'),
+    ).toBe('Dec 31, 2025, 00:00 → Dec 31, 2026, 00:00');
+  });
+
+  it('is absent when nothing was measured', () => {
+    expect(measuredPeriod(report({ from: null, to: null }), 'en-US')).toBeNull();
+  });
+});
 
 describe('backtestLimits', () => {
   const BASE: BacktestFees = { maker: 0.00015, taker: 0.00045 };
@@ -344,6 +447,8 @@ describe('underwaterWindow', () => {
     // `BacktestReport.to` est nul quand la fenêtre n'a aucune bougie : il n'y a
     // alors pas d'instant présent à opposer au sommet.
     expect(underwaterWindow({ depthPercent: 3, peakTime: H }, H, null)).toBeNull();
+    // Depuis les types partagés 0.62.0, une fenêtre vide n'a pas de début non plus.
+    expect(underwaterWindow({ depthPercent: 3, peakTime: null }, null, null)).toBeNull();
   });
 });
 

@@ -255,6 +255,22 @@ consécutives s'écartent de **0,25 % en médiane et jusqu'à 1,25 %** — le `v
 donc d'un quart à la moitié de sa valeur sans qu'aucune bougie ne se soit fermée. Calé, le
 saut arrive quand une bougie se ferme, en même temps qu'une nouvelle apparaît.
 
+**La période mesurée peut être plus courte que demandé, et l'écran le dit** (types partagés 0.62.0, 2026-12-31).
+Hyperliquid ne garde que les 5 000 dernières bougies d'un intervalle : 3M/15m en demande 8 640. Jusque-là le rapport
+répétait la date demandée, et l'écran annonçait 90 jours pour 52 mesurés. Le bot avance maintenant le début à la première
+bougie plus l'amorçage des règles, pour la stratégie et pour l'achat-conservation
+(`nest-trading-bot/docs/trading/analysis-api.md`), et l'app le montre :
+
+- un cadre `app-notice` jaune **au-dessus** des blocs du bandeau (`lateStartLines`) : « Measured over 51 d 20 h of the 90 d
+  requested. », et jusqu'où remontent les bougies ; chaque stratégie est nommée quand plusieurs sont affichées, leur
+  amorçage n'étant pas le même ;
+- le même en tête du rapport, avec l'amorçage (`lateStartNote`), sous « Measured: Nov 9, 22:30 → Dec 31, 18:45 ». La ligne
+  disait « Visible range » ; l'année s'y ajoute quand la période en couvre deux ;
+- « Nothing could be measured » sur un marché trop récent : zéro trade n'y est pas un résultat.
+
+La cause n'est pas affirmée : la limite des 5 000 bougies et un marché récent donnent la même série trop courte. ⚠️ Un bot
+d'avant 0.62.0 n'envoie pas `lateStart` : l'écran ne peut alors rien signaler. Déployer le bot avant l'app.
+
 ⚠️ Ça ne fige pas les chiffres pour autant : la **dernière** bougie est en cours, sa clôture
 bouge avec le prix, et l'écran le dit déjà. Seul le bord gauche est stabilisé. Et `1M` n'est
 pas calé du tout — un mois n'a pas de durée fixe.
@@ -341,6 +357,11 @@ hors de la fenêtre par défaut.
 La courbe vit dans un petit chart à part (`EquityCurveComponent`), pas dans un pane du chart
 principal, dont la hauteur est déjà rationnée. Son dernier point est signalé provisoire
 quand il tombe sur la bougie en cours.
+
+Elle montre **toute** la période, et c'est `minBarSpacing` qui le permet : par défaut, lightweight-charts ne descend pas
+sous un demi-pixel par point, et `fitContent` ne montrait que la fin sans le dire — mesuré le 2026-12-31 à 360 px, 548
+points sur 4 978, soit 6 jours sur 52, et ce chart ne se défile pas. Le chart principal a la même limite, mais il se
+défile et ses dates se lisent.
 
 **La référence à battre est tracée avec la stratégie** (types partagés 0.33.0) : une
 quatrième courbe, grise et pointillée, l'achat-conservation sur la même fenêtre. « Ne rien

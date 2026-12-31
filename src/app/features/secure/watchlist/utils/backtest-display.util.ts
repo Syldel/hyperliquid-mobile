@@ -1,3 +1,4 @@
+import { formatDate } from '@angular/common';
 import {
   signalRulesOf,
   type BacktestCurrentDrawdown,
@@ -262,9 +263,10 @@ export interface DrawdownWindow {
 
 export function drawdownWindow(
   drawdown: BacktestDrawdown,
-  rangeStart: number,
+  rangeStart: number | null,
 ): DrawdownWindow | null {
-  if (drawdown.troughTime === null) return null;
+  // Un début `null` est une fenêtre sans bougie (types partagés 0.62.0), donc sans creux non plus.
+  if (drawdown.troughTime === null || rangeStart === null) return null;
 
   const fromTime = drawdown.peakTime ?? rangeStart;
   return {
@@ -288,7 +290,7 @@ export function drawdownWindow(
  */
 export function underwaterWindow(
   current: BacktestCurrentDrawdown,
-  rangeStart: number,
+  rangeStart: number | null,
   lastCandleTime: number | null,
 ): DrawdownWindow | null {
   // Jugé sur la valeur **affichée**, comme `percentTone` : un recul de 0,004 %
@@ -617,6 +619,87 @@ export function entryGroupTables(
 /** `0.5` → `50%`, `0.333…` → `33%` : une part, pas une mesure — l'entier suffit. */
 function shareOf(fraction: number): string {
   return `${Math.round(fraction * 100)}%`;
+}
+
+/**
+ * Pourquoi la mesure est plus courte que la période demandée, en trois phrases : combien a été mesuré,
+ * jusqu'où remontent les bougies, ce que les règles demandent avant de pouvoir décider.
+ */
+export interface LateStartNote {
+  measured: string;
+  candles: string;
+  warmup: string;
+}
+
+/**
+ * `null` quand toute la période demandée est mesurée.
+ *
+ * La cause n'est pas affirmée : la limite des 5 000 bougies d'Hyperliquid et un marché listé depuis peu
+ * donnent la même série trop courte, et le rapport ne les distingue pas (`BacktestLateStart`).
+ */
+export function lateStartNote(
+  { from, to, lateStart }: Pick<BacktestReport, 'from' | 'to' | 'lateStart'>,
+  locale: string,
+): LateStartNote | null {
+  if (!lateStart) return null;
+
+  const { requestedFrom, firstCandle, warmupCandles } = lateStart;
+  const nothing = from === null || to === null;
+  return {
+    measured: nothing
+      ? 'Nothing could be measured over the period requested.'
+      : `Measured over ${from === to ? 'one candle' : formatDuration(to - from)} of the ` +
+        `${formatDuration(to - requestedFrom)} requested.`,
+    candles:
+      firstCandle === null
+        ? 'No candle could be read on this interval.'
+        : `On this interval, candles only go back to ${formatDate(firstCandle, 'MMM d, y, HH:mm', locale)}.`,
+    warmup:
+      `The rules need ${warmupCandles} candles before they can decide` +
+      (nothing
+        ? ', and there are not enough yet.'
+        : ', so the measure starts after them. Buy and hold covers the same period.'),
+  };
+}
+
+/**
+ * Le même avertissement pour le bandeau, au-dessus des blocs : une ligne par stratégie écourtée, nommée
+ * quand plusieurs sont affichées, puis les bougies une seule fois — elles viennent de la même réponse.
+ * L'amorçage, propre à chaque stratégie, est dans son rapport.
+ */
+export function lateStartLines(
+  results: readonly { name: string; report: BacktestReport }[],
+  locale: string,
+): string[] {
+  const late = results.flatMap(({ name, report }) => {
+    const note = lateStartNote(report, locale);
+    return note ? [{ name, note }] : [];
+  });
+  if (late.length === 0) return [];
+
+  return [
+    ...late.map(({ name, note: { measured } }) =>
+      results.length === 1
+        ? measured
+        : `${name}: ${measured.charAt(0).toLowerCase()}${measured.slice(1)}`,
+    ),
+    late[0]!.note.candles,
+  ];
+}
+
+/**
+ * La période mesurée, `null` si elle est vide. L'année n'apparaît que si la période en couvre deux : sur
+ * un an, « Dec 31 → Dec 31 » ne disait pas laquelle était laquelle.
+ */
+export function measuredPeriod(
+  { from, to }: Pick<BacktestReport, 'from' | 'to'>,
+  locale: string,
+): string | null {
+  if (from === null || to === null) return null;
+
+  const sameYear = new Date(from).getFullYear() === new Date(to).getFullYear();
+  const format = sameYear ? 'MMM d, HH:mm' : 'MMM d, y, HH:mm';
+  return `${formatDate(from, format, locale)} → ${formatDate(to, format, locale)}`;
 }
 
 /**

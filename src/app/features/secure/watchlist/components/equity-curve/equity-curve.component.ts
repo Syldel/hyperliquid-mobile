@@ -67,7 +67,10 @@ export class EquityCurveComponent implements AfterViewInit, OnDestroy {
         horzLines: { color: 'rgba(128,128,128,0.1)' },
       },
       rightPriceScale: { borderVisible: false },
-      timeScale: { borderVisible: false, timeVisible: true },
+      // Sans ce minimum, `fitContent` s'arrête à un demi-pixel par point et ne montre que la fin : mesuré
+      // le 2026-12-31 à 360 px, 548 points sur 4 978, soit 6 jours d'un backtest de 52, sans défilement
+      // pour voir le reste. À 0,01 px, 5 000 bougies tiennent dans 50 px.
+      timeScale: { borderVisible: false, timeVisible: true, minBarSpacing: 0.01 },
       handleScroll: false,
       handleScale: false,
     });

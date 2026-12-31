@@ -11,12 +11,15 @@
 </ion-header>
 
 <ion-content class="ion-padding">
-  <p class="window">
-    Visible range: {{ report().from | date: 'MMM d, HH:mm' }}
-    @if (report().to !== null) {
-      → {{ report().to | date: 'MMM d, HH:mm' }}
-    }
-  </p>
+  <!-- Ce que le bot a mesuré, pas ce que le chart montre : les deux diffèrent quand les bougies manquent. -->
+  <p class="window">Measured: {{ period() ?? 'nothing' }}</p>
+
+  @if (lateStart(); as late) {
+    <app-notice tone="warning">
+      <p>{{ late.measured }}</p>
+      <p>{{ late.candles }} {{ late.warmup }}</p>
+    </app-notice>
+  }
 
   <!--
     Ce que la simulation a tranché seule, ou retenu : à lire avec les chiffres,
@@ -380,7 +383,7 @@
   }
 
   @if (report().carriedIn.length > 0) {
-    <h2>Opened before the visible range</h2>
+    <h2>Opened before the measured period</h2>
     <p class="note">Not counted in any figure: their entry is outside what you see.</p>
     <ion-list inset>
       @for (position of report().carriedIn; track position.entryTime + position.side) {
@@ -458,7 +461,7 @@
 
   <h2>Trades</h2>
   @if (tradesNewestFirst().length === 0) {
-    <p class="note">No trade opened and closed on the visible range.</p>
+    <p class="note">No trade opened and closed over the measured period.</p>
   } @else {
     <!--
       La ligne « comment » ne paraît que lorsqu'elle distingue le trade (voir

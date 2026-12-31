@@ -7,6 +7,7 @@ import {
   OnInit,
   effect,
   inject,
+  LOCALE_ID,
   signal,
   untracked,
   viewChild,
@@ -157,6 +158,7 @@ import {
   drawdownWindow,
   formatDuration,
   formatPercent,
+  lateStartLines,
   percentTone,
   statsOf,
   tradeFocusRange,
@@ -274,6 +276,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   private openedCoin: string | null = null;
   private readonly strategyLibrary = inject(StrategyLibraryService);
   private readonly userService = inject(UserService);
+  private readonly locale = inject(LOCALE_ID);
 
   // ── View refs ──────────────────────────────────────────────────────────────
   readonly chartEl = viewChild<ElementRef<HTMLDivElement>>('chartEl');
@@ -2322,6 +2325,8 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   );
   readonly formatPercent = formatPercent;
   readonly percentTone = percentTone;
+  /** Les stratégies mesurées sur moins que la période demandée, à dire avant leurs chiffres. */
+  readonly lateStarts = computed(() => lateStartLines(this.visibleStrategyResults(), this.locale));
   readonly statsOf = statsOf;
   readonly drawdownWindow = drawdownWindow;
   readonly formatDuration = formatDuration;
