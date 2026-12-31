@@ -31,6 +31,7 @@ import { HyperliquidCandleService } from '@services/hyperliquid-candle.service';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
 import { IndicatorPickerComponent } from '@shared/components/indicator-picker/indicator-picker.component';
 import { ActiveIndicator } from '@shared/components/indicator-picker/models/indicator.model';
+import { NoticeComponent } from '@shared/components/notice/notice.component';
 import { RefreshableLayoutComponent } from '@shared/components/refreshable-layout/refreshable-layout.component';
 import {
   CANDLE_INTERVAL_MINUTES,
@@ -126,6 +127,7 @@ import {
   type ExpressionSeries,
   type RawExpressionPoint,
 } from '../../utils/expression-series.util';
+import { chartReadFailure, NO_CANDLES, type ChartFailure } from '../../utils/chart-failure.util';
 import {
   formingCandleOpenTime,
   strategiesSignallingOnFormingCandle,
@@ -217,6 +219,13 @@ interface StrategyRunResult extends StrategySignalLayer {
 /** Un élément de `AnalysisRequest.strategies`. */
 type AnalysisStrategyRequest = NonNullable<AnalysisRequest['strategies']>[number];
 
+/** Ce qu'une analyse emporte : voir `askedOfBot`. */
+interface AskedOfBot {
+  indicators: ActiveIndicator[];
+  strategies: AnalysisStrategyRequest[];
+  expressions: StrategyExpression[];
+}
+
 @Component({
   selector: 'app-watchlist-detail',
   standalone: true,
@@ -230,6 +239,7 @@ type AnalysisStrategyRequest = NonNullable<AnalysisRequest['strategies']>[number
     IonBadge,
     RefreshableLayoutComponent,
     ChartConflictBannerComponent,
+    NoticeComponent,
   ],
   providers: [
     IndicatorOverlayService,
@@ -276,7 +286,9 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
    */
   readonly coin = signal<string | null>(null);
   loading = signal(true);
-  hasError = signal(false);
+  /** Pourquoi le chart n'a aucune bougie à montrer, ou `null`. Voir `failChart`. */
+  readonly chartFailure = signal<ChartFailure | null>(null);
+  readonly hasError = computed(() => this.chartFailure() !== null);
   currentPrice = signal<string>('—');
   priceChange = signal<number>(0);
   priceChangeAbs = signal<string>('—');
@@ -872,7 +884,7 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       }
 
       this.loading.set(true);
-      this.hasError.set(false);
+      this.chartFailure.set(null);
       this.candlesAgeNotice.set(null);
 
       const token = ++this.loadToken;
@@ -889,19 +901,20 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
         endTime - preset.days * 86_400_000,
         this.selectedInterval(),
       );
-      const hasOverlayData =
-        this.activeIndicators().some((i) => i.visible) ||
-        this.strategyRefs().some((r) => r.visible) ||
-        this.expressionRefs().length > 0;
+      const asked = this.askedOfBot();
 
       try {
-        if (hasOverlayData) {
-          await this.fetchViaAnalysis(coin, startTime, endTime, token, fresh);
+        if (asked !== null) {
+          await this.fetchViaAnalysis(coin, startTime, endTime, token, fresh, asked);
         } else {
           await this.fetchViaCandles(coin, startTime, endTime, token, fresh);
         }
-      } catch {
-        if (token === this.loadToken) this.hasError.set(true);
+      } catch (error) {
+        if (token === this.loadToken) {
+          // L'écran dit la raison en une phrase ; la cause entière est ici.
+          console.error('[WatchlistDetail] chart not loaded', error);
+          this.failChart(chartReadFailure(error));
+        }
       } finally {
         // Un chargement périmé ne rend pas la main à l'écran : le suivant est
         // encore en cours, et éteindre le voile ferait croire qu'il a fini.
@@ -910,32 +923,48 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     };
   }
 
-  private async fetchViaAnalysis(
-    coin: string,
-    displayStartTime: number,
-    endTime: number,
-    token: number,
-    fresh: boolean,
-  ): Promise<void> {
-    const active = this.activeIndicators();
+  /**
+   * Ce que ce chart demande au bot : tout ce qui est attaché, visible ou non. `null` : rien, et les
+   * bougies nues suffisent.
+   *
+   * Le choix de la route se lit sur la requête elle-même. Une condition écrite à part la doublait, et s'en
+   * était écartée deux fois (2026-12-25) : elle ignorait la paire du bot, dont le backtest n'était jamais
+   * demandé quand elle était seule, et elle jugeait la visibilité, donc un indicateur masqué pendant un
+   * changement d'intervalle ne se traçait plus une fois réaffiché, sa puce pourtant allumée.
+   */
+  private askedOfBot(): AskedOfBot | null {
+    const indicators = this.activeIndicators();
     // Une stratégie sans côté à évaluer fait rejeter la requête d'analyse
     // ENTIÈRE (`collectExecutableStrategyRulesIssues` côté serveur), donc
     // emporterait aussi les indicateurs. On ne joint que celles qui passent la
     // validation locale — et les autres sont **marquées** dans la bande de
     // puces, depuis la même partition (attached-strategies.util.ts) : elles
     // restaient jusqu'ici attachées, pas envoyées, et sans un mot.
-    // Lu une fois : la bougie en cours se juge sur l'intervalle demandé, pas sur
-    // celui qu'un changement pendant l'appel aurait mis à la place.
-    const interval = this.selectedInterval();
     // La paire du bot ne part qu'à son intervalle : voir `botPairOffInterval`.
     const pair = this.botPair();
     const strategies: AnalysisStrategyRequest[] = [
-      ...(pair && pair.interval === interval
+      ...(pair && pair.interval === this.selectedInterval()
         ? [{ id: pair.id, name: pair.name, strategy: pair.strategy }]
         : []),
       ...this.attachedPartition().evaluated.map(toAnalysisRequest),
     ];
     const expressions = this.attachedExpressions();
+
+    const nothing = indicators.length + strategies.length + expressions.length === 0;
+    return nothing ? null : { indicators, strategies, expressions };
+  }
+
+  private async fetchViaAnalysis(
+    coin: string,
+    displayStartTime: number,
+    endTime: number,
+    token: number,
+    fresh: boolean,
+    { indicators: active, strategies, expressions }: AskedOfBot,
+  ): Promise<void> {
+    // Lu une fois : la bougie en cours se juge sur l'intervalle demandé, pas sur
+    // celui qu'un changement pendant l'appel aurait mis à la place.
+    const interval = this.selectedInterval();
 
     /**
      * Trois intervalles d'Hyperliquid n'ont aucun code `/analysis` : 8h, 12h et
@@ -951,10 +980,11 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
      */
     const chartInterval = chartIntervalFor(interval);
     if (chartInterval === null) {
-      await this.fetchViaCandles(coin, displayStartTime, endTime, token, fresh);
-      await this.notifyOverlaysUnavailable(
-        `the bot cannot analyse ${INTERVAL_LABELS[interval]} candles.`,
-      );
+      if (await this.fetchViaCandles(coin, displayStartTime, endTime, token, fresh)) {
+        await this.notifyOverlaysUnavailable(
+          `the bot cannot analyse ${INTERVAL_LABELS[interval]} candles.`,
+        );
+      }
       return;
     }
 
@@ -987,19 +1017,21 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     try {
       const res = await firstValueFrom(this.chartAnalysis.analyze(request, { fresh }));
       const receivedAt = Date.now();
+
+      // Une réponse qui n'est plus celle qu'on attend ne peint rien : voir
+      // `loadToken`. Elle est simplement abandonnée — pas d'erreur, rien n'a
+      // échoué, c'est l'écran qui est passé à autre chose. Avant toute autre
+      // lecture : vide, elle posait une erreur sur le chart qui l'a remplacée.
+      if (token !== this.loadToken) return;
+
       if (!res.candles.length) {
-        this.hasError.set(true);
+        this.failChart(NO_CANDLES);
         return;
       }
 
       // Les surcouches sont revenues : le prochain échec, même identique, aura
       // de nouveau le droit de se faire entendre.
       this.announcedFailure = null;
-
-      // Une réponse qui n'est plus celle qu'on attend ne peint rien : voir
-      // `loadToken`. Elle est simplement abandonnée — pas d'erreur, rien n'a
-      // échoué, c'est l'écran qui est passé à autre chose.
-      if (token !== this.loadToken) return;
 
       const candles = this.toCandleSnapshots(res.candles);
       this.lastCandles = candles;
@@ -1040,8 +1072,9 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       // panne du service d'analyse se lisait comme « cet indicateur ne donne
       // rien », ce qui est le pire diagnostic possible sur un outil de trading.
       if (token !== this.loadToken) return;
-      await this.fetchViaCandles(coin, displayStartTime, endTime, token, fresh);
-      await this.notifyOverlaysUnavailable(overlayFailureReason(error));
+      if (await this.fetchViaCandles(coin, displayStartTime, endTime, token, fresh)) {
+        await this.notifyOverlaysUnavailable(overlayFailureReason(error));
+      }
     }
   }
 
@@ -1206,13 +1239,14 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     });
   }
 
+  /** Rend `true` si ces bougies sont à l'écran : c'est ce qui permet d'annoncer un chart sans indicateurs. */
   private async fetchViaCandles(
     coin: string,
     startTime: number,
     endTime: number,
     token: number,
     fresh: boolean,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const { candles, readAt } = await firstValueFrom(
       this.hlCandle.getCandlesWithTime(
         {
@@ -1225,14 +1259,14 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
       ),
     );
 
-    if (!candles.length) {
-      this.hasError.set(true);
-      return;
-    }
-
     // Même garde que dans `fetchViaAnalysis` : la réponse d'un intervalle qu'on a
-    // quitté ne doit pas repeindre le chart de celui qu'on regarde.
-    if (token !== this.loadToken) return;
+    // quitté ne doit ni repeindre le chart de celui qu'on regarde, ni l'effacer.
+    if (token !== this.loadToken) return false;
+
+    if (!candles.length) {
+      this.failChart(NO_CANDLES);
+      return false;
+    }
 
     this.lastCandles = candles;
     this.displayRangeStart = startTime;
@@ -1246,6 +1280,33 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     // restaient sous un chart passé en 4H, alors que le toast annonçait un
     // chart sans surcouches. Vider le cache fait aussi qu'un basculement de
     // stratégie redemande un backtest au lieu de redessiner l'ancien.
+    this.clearAnalysis();
+    this.scheduleOverlayDraw();
+    return true;
+  }
+
+  /**
+   * Aucune bougie à montrer : rien de la fenêtre précédente ne reste, et la raison prend sa place.
+   *
+   * L'ancien chart restait affiché sous le nouvel intervalle, avec son prix et son backtest : vu le
+   * 2026-12-25, les chiffres du 2H sous un sélecteur en 30m, l'erreur écrite sous le chart, hors de l'écran.
+   */
+  private failChart(failure: ChartFailure): void {
+    this.lastCandles = [];
+    // Sans bougie, la bibliothèque lève « Value is null » quand on lui demande une plage : le prochain
+    // redimensionnement la redemanderait.
+    this.requestedRange = null;
+    this.candleSeries?.setData([]);
+    this.volumeSeries?.setData([]);
+    this.clearAnalysis();
+    this.currentPrice.set('—');
+    this.candlesAsOf.set(null);
+    this.chartFailure.set(failure);
+    this.scheduleOverlayDraw();
+  }
+
+  /** Retire tout ce que le bot a calculé : résultats, séries, et ce qui en est dessiné. */
+  private clearAnalysis(): void {
     this.strategyResults.set(new Map());
     this.formingOpenTime.set(null);
     this.strategySignals.clear();
@@ -1254,7 +1315,6 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
     this.indicatorSeriesCache.clear();
     this.expressionSeriesCache.set(new Map());
     this.activeIndicators().forEach((i) => this.indicatorOverlay.remove(i.id));
-    this.scheduleOverlayDraw();
   }
 
   /**

@@ -1097,7 +1097,7 @@ dans les gabarits et les feuilles de style :
   rouge et une barre jaune), `strategy-import-modal`, `order-editor` (`.hint--error`), `anchor-editor-modal`,
   `operand-editor-modal` et `expression-picker-modal` (`ion-note`) ;
 - **la bibliothèque** : `strategies.page` (`.sync-problem`) et `marketplace-tab` (`.failed`) ;
-- **le chart** : `watchlist-detail` (`.strip-note`, `.chart-error`) et la liste « What the simulation ran into » du
+- **le chart** : `watchlist-detail` (`.strip-note`) et la liste « What the simulation ran into » du
   rapport de backtest ;
 - **les sélecteurs** : `market-picker-modal` et `indicator-picker` (jaune de base, 1,59:1 en clair), `dex-selector` ;
 - **le reste** : `refreshable-layout` (`.stale-bar`, `.icon-note`, donc toutes les pages de liste), `agent-wallet`,
@@ -1111,6 +1111,21 @@ des écrans convertis n'en pose une ailleurs que sur ce fond.
 
 `agent-expiry-notice` et le bandeau de version gardent leur forme : ce sont des rappels qui accompagnent tout l'écran, pas
 un message sur ce qu'on est en train de faire. Une ligne discrète pour le premier a été choisie le 2026-11-05.
+
+## La ligne de backtest sous le chart : deux chiffres à ne pas lire tels quels (2026-12-31)
+
+Mesuré les 2026-12-25 et 31 sur `/analysis`, croisement HMA 9/21, `BTC` et `xyz:BRENTOIL`. ⚠️ Pas corrigé ; dans
+l'ordre proposé :
+
+1. **La période annoncée peut ne pas être celle qui est mesurée.** Hyperliquid ne rend que 5 000 bougies : en 3M/15m, le
+   rapport dit commencer le 2 octobre, et ses données le 9 novembre. L'achat-conservation de `xyz:BRENTOIL` s'y lit
+   −3,67 % en 15m et −12,57 % en 4H, sous la même période. Touchés, par le calcul : 1W/1m, 1M/5m, 3M/15m, 6M/30m, 1Y/1H,
+   et tout intervalle plus fin. Le bot sait déjà le voir (`candleCoverage`, `pair-review-inputs.ts`), mais `/analysis` ne
+   s'en sert pas. Demande une version des types partagés : le rapport doit dire d'où il part vraiment.
+2. **« vs hold » compare des trades fermés à un cours valorisé jusqu'à la dernière bougie.** L'écart est le résultat de la
+   position ouverte, dans un sens ou dans l'autre : `BTC` 1W/1D affiche 0,00 % pour −2,50 % avec elle, 3M/15m −34,29 %
+   pour −30,73 %. `equity.at(-1).total` porte le chiffre comparable. La ligne devrait aussi dire son intervalle, ses
+   dates et son nombre de bougies : une paire en 4H s'ouvre sur 1W, donc sur 43 bougies.
 
 ## Le navigateur peut envoyer un ordre deux fois — corrigé (2026-12-08)
 

@@ -509,6 +509,12 @@ Basculer une puce ne coûte donc aucun aller-retour — les séries sont en cach
   demandée sur cette fenêtre ;
 - rendre visible une stratégie **sans résultat en cache** aussi, pour la même raison.
 
+**Le choix entre l'analyse et les bougies nues se lit sur la requête** (`askedOfBot`) : si elle
+porte quelque chose, elle part au bot ; sinon, les bougies viennent d'Hyperliquid. Une condition
+écrite à part la doublait jusqu'au 2026-12-31, et s'en était écartée deux fois : une paire du bot
+ouverte seule n'était jamais backtestée, sans un mot, et un indicateur masqué pendant un
+changement d'intervalle ne se traçait plus une fois réaffiché, sa puce pourtant allumée.
+
 Une stratégie qui ne passe pas `isLocallyExecutable` est attachée mais **pas envoyée**
 dans `strategies[]` : le serveur rejetterait la requête d'analyse entière, emportant
 aussi les indicateurs.
@@ -587,6 +593,32 @@ Le motif n'est donc annoncé qu'**une fois par occurrence** : un motif identique
 réannonce pas, un succès réarme l'annonce, un seul toast existe à la fois, et il est
 refermé en quittant la page. Mesuré : un toast de 0 à 6 s, trois rechargements sans
 nouvelle annonce, puis une annonce de nouveau après un chargement réussi.
+
+## Sans bougie, le chart se vide
+
+Quand ni le bot ni Hyperliquid ne rendent de bougies, rien de la fenêtre précédente ne reste
+(`failChart`) : bougies, prix, indicateurs, signaux, backtest. Un cadre `app-notice` prend la
+place du chart et donne la raison (`chart-failure.util.ts`) :
+
+- **la lecture a échoué** : en rouge, avec la raison des pages de liste (`loadFailureReason`) et
+  un bouton Retry ;
+- **Hyperliquid a répondu, et il n'a rien** sur cette période : en gris, sans Retry. Ce n'est pas
+  une panne.
+
+Vu le 2026-12-25 avant cette règle : les bougies et le backtest du 2H restaient sous un sélecteur
+en 30m, et l'erreur s'écrivait sous le chart, hors de l'écran.
+
+Trois conséquences dans le code :
+
+- **le numéro du chargement se lit avant tout le reste** : la réponse vide d'un intervalle quitté
+  posait une erreur sur le chart qui l'avait remplacée ;
+- **la plage demandée s'oublie avec les bougies** : sans elles, `setVisibleRange` lève « Value is
+  null », et le redimensionnement suivant la redemandait ;
+- **« Chart loaded without indicators » ne s'annonce que si des bougies sont à l'écran**, et sur
+  l'intervalle qu'on regarde.
+
+⚠️ Un tirer-pour-rafraîchir raté vide aussi le chart, alors qu'une page de liste garde son contenu
+et dit de quand il date. Retry le ramène depuis les caches quand ils sont encore valables.
 
 ---
 

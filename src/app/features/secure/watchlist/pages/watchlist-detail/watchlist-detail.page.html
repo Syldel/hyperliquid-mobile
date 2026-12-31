@@ -34,6 +34,8 @@
     <ion-skeleton-text animated class="stats-header__change-skel" />
     } @else {
     <div class="stats-header__price">{{ currentPrice() }}</div>
+    <!-- Sans bougie, ni variation ni heure de lecture : « +0.00% » serait un chiffre inventé. -->
+    @if (!chartFailure()) {
     <div
       class="stats-header__change"
       [class.stats-header__change--up]="priceChange() >= 0"
@@ -52,7 +54,7 @@
         {{ candlesAsOf() }}
       </span>
     </div>
-    } }
+    } } }
   </div>
 
   <div class="preset-strip">
@@ -203,10 +205,17 @@
     <div class="chart-loading">
       <ion-skeleton-text animated class="chart-loading__skel" />
     </div>
-    } @if (hasError()) {
+    }
+    <!-- À la place du chart, et non dessous : sa hauteur le repoussait hors de l'écran. -->
+    @if (chartFailure(); as failure) {
     <div class="chart-error">
-      <p>Failed to load candles.</p>
-      <ion-button fill="clear" (click)="loadData()">Retry</ion-button>
+      <app-notice [tone]="failure.tone">
+        <p><strong>{{ failure.title }}</strong></p>
+        <p>{{ failure.detail }}</p>
+        @if (failure.tone === 'danger') {
+        <ion-button fill="outline" color="danger" (click)="loadData()">Retry</ion-button>
+        }
+      </app-notice>
     </div>
     }
   </div>
