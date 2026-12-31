@@ -41,7 +41,6 @@ import {
   IExchangeStrategy,
   isLegacyPair,
   MAX_STRATEGY_NAME_LENGTH,
-  PairDocument,
   PairRecord,
 } from '@syldel/trading-shared-types';
 import { addIcons } from 'ionicons';
@@ -91,11 +90,13 @@ import { OrderShareBarComponent } from './components/order-share-bar/order-share
 import { SaveFailureNoticeComponent } from './components/save-failure-notice/save-failure-notice.component';
 import {
   failuresAfterLoad,
+  rebasedWrite,
   saveFailureOf,
-  saveTargetKey,
-  type SaveAction,
+  saveRequestKey,
+  unsettledFailures,
+  type PairWriteRequest,
   type SaveFailure,
-  type SaveTarget,
+  type SaveRequest,
 } from './domain/save-failure.util';
 import { sideOverviews } from './domain/side-overview.util';
 import {
@@ -121,6 +122,8 @@ import { AgentExpiryNoticeComponent } from '@shared/components/agent-expiry-noti
 import {
   describePairConflict,
   exchangeEntriesOf,
+  isSamePair,
+  nameTakenBy,
   sendablePair,
   staleConflictOf,
   unmigratedPairsOf,
@@ -216,15 +219,28 @@ export class BotStrategiesPage extends MenuBasePage {
   readonly pending = signal<ReadonlySet<string>>(new Set());
 
   /**
-   * Les enregistrements qui n'ont pas abouti, par endroit de l'écran (`saveTargetKey`). Chacun reste jusqu'à
-   * ce que le compte prenne une écriture au même endroit, ou qu'une relecture montre qu'il l'avait prise.
+   * Les enregistrements qui n'ont pas abouti, par sorte de demande (`saveRequestKey`). Chacun reste jusqu'à
+   * ce que le compte en prenne une de la même sorte, ou soit dans l'état demandé.
    */
   readonly saveFailures = signal<ReadonlyMap<string, SaveFailure>>(new Map());
 
   /** Les paires qui n'ont pas pu s'ajouter : sans carte, elles se disent en haut de la page. */
   readonly addFailures = computed(() =>
-    [...this.saveFailures().values()].filter((failure) => failure.target.kind === 'new-pair'),
+    [...this.saveFailures().values()].filter((failure) => failure.request.kind === 'new-pair'),
   );
+
+  /** Les autres, par `id` de paire : ils se disent sur sa carte. */
+  readonly pairFailures = computed(() => {
+    const byPair = new Map<string, SaveFailure[]>();
+    for (const failure of this.saveFailures().values()) {
+      const { request } = failure;
+      if (request.kind === 'new-pair' || request.kind === 'exchange') continue;
+      byPair.set(request.record.id, [...(byPair.get(request.record.id) ?? []), failure]);
+    }
+    return byPair;
+  });
+
+  readonly saveRequestKey = saveRequestKey;
 
   readonly exitBehaviorLabels = this.botService.exitBehaviorLabels;
   readonly sideOverviews = sideOverviews;
@@ -293,6 +309,10 @@ export class BotStrategiesPage extends MenuBasePage {
 
   isPending(key: string): boolean {
     return this.pending().has(key);
+  }
+
+  isSending(failure: SaveFailure): boolean {
+    return this.isPending(pendingKeyOf(failure.request));
   }
 
   // ------------------------------------------------------------------ //
@@ -455,6 +475,11 @@ export class BotStrategiesPage extends MenuBasePage {
     },
   });
 
+  /** Les marchés lus, ou `null` : pas encore, ou illisibles. `value()` lève sur un échec, et la page avec. */
+  private readonly markets = computed(() =>
+    this.marketMeta.hasValue() ? this.marketMeta.value() : null,
+  );
+
   /**
    * Le catalogue sous la forme qu'attend le domaine. Tant que la réponse n'est
    * pas là, `dexNames: null` fait rendre `unverified` et rien n'est signalé —
@@ -462,7 +487,7 @@ export class BotStrategiesPage extends MenuBasePage {
    * allumer toutes les paires en rouge.
    */
   private readonly marketCatalogue = computed<PerpMarketCatalogue>(() => {
-    const meta = this.marketMeta.value();
+    const meta = this.markets();
 
     return {
       dexNames: meta ? meta.dexes.flatMap((dex) => (dex ? [dex.name] : [])) : null,
@@ -480,7 +505,7 @@ export class BotStrategiesPage extends MenuBasePage {
    * l'a pas — le libellé reste alors générique au lieu d'inventer un nom.
    */
   marketDexLabel(pair: TradingPair): string | null {
-    return dexLabel(hlPerpDexOf(pair.name) ?? '', this.marketMeta.value()?.dexes ?? null);
+    return dexLabel(hlPerpDexOf(pair.name) ?? '', this.markets()?.dexes ?? null);
   }
 
   /**
@@ -550,13 +575,24 @@ export class BotStrategiesPage extends MenuBasePage {
   // périmée en rendant ce qu'il range, et l'écran montre le conflit au lieu d'écraser.
 
   private async applyAdd({ exchangeKey, pair }: TradingPairModalResult): Promise<void> {
-    const target: SaveTarget = { kind: 'new-pair', exchange: exchangeKey, name: pair.name };
+    const request: SaveRequest = { kind: 'new-pair', exchange: exchangeKey, pair };
+    const key = pendingKeyOf(request);
+    this.setPending(key, true);
     try {
       const created = await firstValueFrom(this.pairsApi.create(exchangeKey, sendablePair(pair)));
       this.records.update((records) => [...records, created]);
-      this.clearSaveFailure(target);
+      this.clearSaveFailure(request);
     } catch (error) {
-      this.showSaveFailure(saveFailureOf({ target, action: 'add', name: pair.name }, error));
+      const taken = nameTakenBy(error);
+      // La liste ne la montrait pas : ajoutée ailleurs, ou par notre propre envoi, dont la réponse s'est
+      // perdue. Dans ce second cas, il n'y a plus d'échec à dire.
+      if (taken && !this.records().some((record) => record.id === taken.id)) {
+        this.records.update((records) => [...records, taken]);
+      }
+      if (taken && isSamePair(taken, pair)) this.clearSaveFailure(request);
+      else this.showSaveFailure(saveFailureOf(request, error));
+    } finally {
+      this.setPending(key, false);
     }
   }
 
@@ -568,17 +604,36 @@ export class BotStrategiesPage extends MenuBasePage {
     // plutôt que d'envoyer une écriture vouée au refus.
     if (exchangeKey !== record.exchange) {
       this.showSaveFailure({
-        target: pairTarget(record),
-        action: 'edit',
-        name: record.name,
+        request: { kind: 'content', record, pair },
         reason:
           `A pair cannot move from ${record.exchange} to ${exchangeKey}: ` +
           `remove it, then add it on ${exchangeKey}.`,
         unsure: false,
+        retryable: false,
       });
       return;
     }
-    await this.writePair(record, pair, 'edit');
+    await this.writePair({ kind: 'content', record, pair });
+  }
+
+  /**
+   * « Try again » : renvoie ce qui n'a pas abouti, sans rouvrir l'éditeur. Sans risque de doublon : une
+   * paire s'écrit à une version, et un nom ne se prend qu'une fois.
+   */
+  async retrySave({ request }: SaveFailure): Promise<void> {
+    if (this.isPending(pendingKeyOf(request))) return;
+    switch (request.kind) {
+      case 'new-pair':
+        return this.applyAdd({ exchangeKey: request.exchange, pair: request.pair });
+      case 'exchange':
+        return this.onExchangeToggle(request.exchange, request.enabled);
+      case 'removal':
+        return this.removePair(request.record);
+      default: {
+        const shown = this.records().find((record) => record.id === request.record.id);
+        return this.writePair(shown ? rebasedWrite(request, shown) : request);
+      }
+    }
   }
 
   /**
@@ -588,26 +643,26 @@ export class BotStrategiesPage extends MenuBasePage {
    * aboutisse porte un contenu antérieur, et l'écrire sur la version suivante effacerait ce geste sans un mot. Le
    * compte refuse alors, et le choix revient à l'utilisateur.
    */
-  private async writePair(
-    record: PairRecord,
-    pair: PairDocument,
-    action: SaveAction,
-  ): Promise<void> {
-    const target = pairTarget(record);
+  private async writePair(request: PairWriteRequest): Promise<void> {
+    const { record, pair } = request;
     this.setPending(record.id, true);
     try {
       const saved = await firstValueFrom(
         this.pairsApi.replace(record.id, sendablePair(pair), record.version),
       );
       this.records.update((records) => withRecord(records, saved));
-      this.clearSaveFailure(target);
+      this.clearSaveFailure(request);
     } catch (error) {
       const current = staleConflictOf(error);
       if (current === undefined) {
-        this.showSaveFailure(saveFailureOf({ target, action, name: record.name }, error));
+        this.showSaveFailure(saveFailureOf(request, error));
+      } else if (current !== null && isSamePair(current, pair)) {
+        // Notre propre écriture : elle était passée, seule sa réponse s'est perdue. Rien à trancher.
+        this.records.update((records) => withRecord(records, current));
+        this.clearSaveFailure(request);
       } else {
-        this.clearSaveFailure(target);
-        await this.resolveConflict(record, pair, current, action);
+        this.clearSaveFailure(request);
+        await this.resolveConflict(request, current);
       }
     } finally {
       this.setPending(record.id, false);
@@ -619,10 +674,8 @@ export class BotStrategiesPage extends MenuBasePage {
    * actuelle) ou prendre celle du compte. Rien n'est réécrit sans ce choix.
    */
   private async resolveConflict(
-    record: PairRecord,
-    mine: PairDocument,
+    { kind, record, pair: mine }: PairWriteRequest,
     current: PairRecord | null,
-    action: SaveAction,
   ): Promise<void> {
     const deleted = current === null;
     const alert = await this.alertCtrl.create({
@@ -645,7 +698,7 @@ export class BotStrategiesPage extends MenuBasePage {
     }
 
     this.records.update((records) => withRecord(records, current));
-    if (role === 'confirm') await this.writePair(current, mine, action);
+    if (role === 'confirm') await this.writePair({ kind, record: current, pair: mine });
   }
 
   /**
@@ -670,19 +723,19 @@ export class BotStrategiesPage extends MenuBasePage {
   }
 
   private async removePair(record: PairRecord): Promise<void> {
-    const target = pairTarget(record);
+    const request: SaveRequest = { kind: 'removal', record };
     this.setPending(record.id, true);
     try {
       await firstValueFrom(this.pairsApi.remove(record.id, record.version));
       this.records.update((records) => records.filter((r) => r.id !== record.id));
-      this.clearSaveFailure(target);
+      this.clearSaveFailure(request);
     } catch (error) {
       const current = staleConflictOf(error);
       if (current === undefined) {
-        this.showSaveFailure(saveFailureOf({ target, action: 'remove', name: record.name }, error));
+        this.showSaveFailure(saveFailureOf(request, error));
         return;
       }
-      this.clearSaveFailure(target);
+      this.clearSaveFailure(request);
       if (current === null) {
         this.records.update((records) => records.filter((r) => r.id !== record.id));
         await this.toast(`${record.name} was already removed from the account.`, 'medium');
@@ -711,7 +764,7 @@ export class BotStrategiesPage extends MenuBasePage {
   }
 
   async onPairToggle(record: PairRecord, enabled: boolean, toggle?: ToggleElement): Promise<void> {
-    await this.writePair(record, { ...record, enabled }, enabled ? 'turn-on' : 'turn-off');
+    await this.writePair({ kind: 'switch', record, pair: { ...record, enabled } });
     this.syncToggle(toggle, this.records().find((r) => r.id === record.id)?.enabled === true);
   }
 
@@ -720,8 +773,8 @@ export class BotStrategiesPage extends MenuBasePage {
     enabled: boolean,
     toggle?: ToggleElement,
   ): Promise<void> {
-    const target: SaveTarget = { kind: 'exchange', exchange: exchangeKey, enabled };
-    const key = saveTargetKey(target);
+    const request: SaveRequest = { kind: 'exchange', exchange: exchangeKey, enabled };
+    const key = pendingKeyOf(request);
     this.setPending(key, true);
     try {
       const state = await firstValueFrom(this.pairsApi.setExchangeEnabled(exchangeKey, enabled));
@@ -736,11 +789,9 @@ export class BotStrategiesPage extends MenuBasePage {
           },
         };
       });
-      this.clearSaveFailure(target);
+      this.clearSaveFailure(request);
     } catch (error) {
-      const name = new TitleCasePipe().transform(exchangeKey);
-      const action = enabled ? 'turn-on' : 'turn-off';
-      this.showSaveFailure(saveFailureOf({ target, action, name }, error));
+      this.showSaveFailure(saveFailureOf(request, error));
     } finally {
       this.setPending(key, false);
       this.syncToggle(toggle, this.user()?.tradingSettings?.[exchangeKey]?.enabled === true);
@@ -871,9 +922,10 @@ export class BotStrategiesPage extends MenuBasePage {
     }
     if (!accepted) return;
 
-    await this.writePair(
+    await this.writePair({
+      kind: 'content',
       record,
-      {
+      pair: {
         ...record,
         strategy: next,
         provenance: {
@@ -882,8 +934,7 @@ export class BotStrategiesPage extends MenuBasePage {
           name: status.document.name,
         },
       },
-      'edit',
-    );
+    });
   }
 
   /**
@@ -969,7 +1020,7 @@ export class BotStrategiesPage extends MenuBasePage {
       );
       return;
     }
-    await this.writePair(record, { ...record, provenance }, 'edit');
+    await this.writePair({ kind: 'content', record, pair: { ...record, provenance } });
   }
 
   private async askLibraryName(suggested: string): Promise<string | null> {
@@ -1063,15 +1114,16 @@ export class BotStrategiesPage extends MenuBasePage {
    */
   private showSaveFailure(failure: SaveFailure): void {
     this.saveFailures.update((failures) =>
-      new Map(failures).set(saveTargetKey(failure.target), failure),
+      new Map(failures).set(saveRequestKey(failure.request), failure),
     );
   }
 
-  private clearSaveFailure(target: SaveTarget): void {
+  /** La demande a abouti : son échec s'efface, avec ceux que le nouvel état du compte dément. */
+  private clearSaveFailure(request: SaveRequest): void {
     this.saveFailures.update((failures) => {
       const next = new Map(failures);
-      next.delete(saveTargetKey(target));
-      return next;
+      next.delete(saveRequestKey(request));
+      return unsettledFailures(next, this.user(), this.records());
     });
   }
 
@@ -1081,9 +1133,11 @@ export class BotStrategiesPage extends MenuBasePage {
   }
 }
 
-/** La paire telle que l'écran l'a lue : sa version dira, à la relecture, si le compte a bougé depuis. */
-function pairTarget(record: PairRecord): SaveTarget {
-  return { kind: 'pair', id: record.id, version: record.version };
+/** Une seule écriture à la fois par paire, quelle qu'elle soit : une seconde partirait sur une version dépassée. */
+function pendingKeyOf(request: SaveRequest): string {
+  return request.kind === 'new-pair' || request.kind === 'exchange'
+    ? saveRequestKey(request)
+    : request.record.id;
 }
 
 /** La clé d'une paire dans les verdicts : l'exchange et le nom, comme le `track` de la liste. */

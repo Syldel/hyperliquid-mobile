@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TradingPair } from '@models/user.interface';
 import { AvailableCapitalService } from '@services/available-capital.service';
 import { BotService } from '@services/bot.service';
+import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
 import { AlertController, ModalController } from '@ionic/angular/standalone';
 import type {
   ExchangesMetaResponse,
@@ -14,7 +15,7 @@ import type {
   StrategyMeta,
 } from '@syldel/trading-shared-types';
 import type { AvailableCapital } from '@utils/available-capital.utils';
-import { NEVER, of, Subject, type Observable } from 'rxjs';
+import { NEVER, of, Subject, throwError, type Observable } from 'rxjs';
 import {
   documentRules,
   toStrategyDocument,
@@ -146,6 +147,20 @@ describe('TradingPairModalComponent prefill', () => {
     // Le comportement de sortie appartient à la stratégie depuis 0.36.0, et ne s'édite plus que dans
     // le builder (4d) : il voyage dans la copie, pas dans le formulaire.
     expect(component.strategyCopy()?.block.exitBehavior).toBe('NEVER');
+  });
+
+  // Lire `value()` d'une `resource` en échec lève une exception : la fiche ne s'affichait plus, et l'on ne
+  // pouvait plus désactiver une paire depuis elle quand Hyperliquid ne répondait pas.
+  it('still opens, and accuses no market, when the markets cannot be read', async () => {
+    vi.spyOn(TestBed.inject(HyperliquidMarketService), 'getPerpDexs').mockReturnValue(
+      throwError(() => new Error('unreachable')),
+    );
+    mount(pair());
+    await vi.waitFor(() => expect(component['marketMeta'].status()).toBe('error'));
+
+    expect(() => fixture.detectChanges()).not.toThrow();
+    expect(component.marketStatus()).toBe('unverified');
+    expect(component.showDeadMarket()).toBe(false);
   });
 
   /**

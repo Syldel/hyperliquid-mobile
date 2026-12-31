@@ -51,6 +51,7 @@ export class FakePairsApi implements Pick<
 
   /** Un échec à rendre à la prochaine requête, quelle qu'elle soit (réseau coupé, 500…). */
   private nextFailure: HttpErrorResponse | null = null;
+  private answerLost = false;
   private clock = Date.parse('2026-12-01T12:00:00.000Z');
   private nextId = 1;
 
@@ -64,6 +65,11 @@ export class FakePairsApi implements Pick<
 
   failNext(error: HttpErrorResponse): void {
     this.nextFailure = error;
+  }
+
+  /** La prochaine écriture passe, mais la connexion tombe avant sa réponse : l'app ne voit qu'une coupure. */
+  loseNextAnswer(): void {
+    this.answerLost = true;
   }
 
   /** Ce qu'un autre appareil fait : la paire change sur le compte, sans passer par l'écran. */
@@ -158,7 +164,10 @@ export class FakePairsApi implements Pick<
         this.nextFailure = null;
         return throwError(() => failure);
       }
-      return reply();
+      const result = reply();
+      if (!this.answerLost) return result;
+      this.answerLost = false;
+      return throwError(() => new HttpErrorResponse({ status: 0 }));
     });
   }
 

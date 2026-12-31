@@ -183,11 +183,11 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
     it('keeps the failure on the pair, and nowhere else, until the account stores a write of it', async () => {
       fake.failNext(refusal(0));
       await page.onPairToggle(shown(BTC_ID)!, false);
-      expect([...page.saveFailures().keys()]).toEqual([BTC_ID]);
+      expect([...page.pairFailures().keys()]).toEqual([BTC_ID]);
       expect(toasts.messages).toEqual([]);
 
       await page.onPairToggle(shown(BRENT_ID)!, true);
-      expect([...page.saveFailures().keys()]).toEqual([BTC_ID]);
+      expect([...page.pairFailures().keys()]).toEqual([BTC_ID]);
 
       await page.onPairToggle(shown(BTC_ID)!, false);
       expect(failures()).toEqual([]);
@@ -420,8 +420,8 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
         {
           title: 'No confirmation that Hyperliquid was turned on',
           detail:
-            'The server answered with an error (503). The account may hold either state: ' +
-            'pull down to read it again.',
+            'The server answered with an error (503). The account may have saved it: ' +
+            'trying again is safe.',
         },
       ]);
 
@@ -512,9 +512,202 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
           title: 'BTC was not changed',
           detail:
             'A pair cannot move from hyperliquid to other: remove it, then add it on other. ' +
-            'The account still holds the previous settings.',
+            'The account does not hold this change.',
         },
       ]);
+      // Le renvoi serait refusé ici même, sans partir : pas de bouton.
+      expect([...page.saveFailures().values()][0].retryable).toBe(false);
+    });
+  });
+
+  // L'éditeur est fermé quand l'échec arrive : sans renvoi, une stratégie modifiée était à refaire.
+  describe('trying again', () => {
+    const failure = () => [...page.saveFailures().values()][0];
+    /** Une modification de BTC qui échoue : `fail` choisit comment. */
+    const editBtc = async (fail: () => void) => {
+      modalAnswer = {
+        data: { exchangeKey: 'hyperliquid', pair: { ...BTC, ratio: 15 } },
+        role: 'confirm',
+      };
+      fail();
+      await page.openEditModal('hyperliquid', shown(BTC_ID)!);
+      expect(page.saveFailures().size).toBe(1);
+      modalAnswer = { data: undefined, role: 'cancel' };
+    };
+    const cutBefore = () => fake.failNext(refusal(0));
+    const cutAfter = () => fake.loseNextAnswer();
+
+    it('sends the same edit again, without opening the editor', async () => {
+      await editBtc(cutBefore);
+
+      await page.retrySave(failure());
+
+      expect(fake.writes[1]).toEqual(fake.writes[0]);
+      expect(shown(BTC_ID)).toMatchObject({ ratio: 15, version: 2 });
+      expect(failures()).toEqual([]);
+    });
+
+    it('keeps the edit when it fails again', async () => {
+      await editBtc(cutBefore);
+      cutBefore();
+
+      await page.retrySave(failure());
+
+      expect(failures()).toHaveLength(1);
+      await page.retrySave(failure());
+      expect(stored(BTC_ID)).toMatchObject({ ratio: 15 });
+    });
+
+    // La réponse s'est perdue, pas l'écriture. Le compte refuse alors le renvoi pour version périmée, et
+    // demander de choisir entre deux contenus identiques n'aurait aucun sens.
+    it('takes an edit the account had already stored for a success, without asking', async () => {
+      await editBtc(cutAfter);
+      expect(shown(BTC_ID)?.ratio).toBe(10);
+
+      await page.retrySave(failure());
+
+      expect(alerts).toEqual([]);
+      expect(failures()).toEqual([]);
+      expect(shown(BTC_ID)).toEqual(stored(BTC_ID));
+      expect(stored(BTC_ID)).toMatchObject({ ratio: 15, version: 2 });
+    });
+
+    it('shows a pair the account had already added, once, and as a success', async () => {
+      const ETH: PairDocument = { name: 'ETH', ratio: 3, interval: '15', enabled: false };
+      modalAnswer = { data: { exchangeKey: 'hyperliquid', pair: ETH }, role: 'confirm' };
+      cutAfter();
+      await page.openAddModal();
+      expect(failures()[0].title).toBe('No confirmation that ETH was added');
+
+      await page.retrySave(failure());
+
+      expect(failures()).toEqual([]);
+      expect(page.records().filter((record) => record.name === 'ETH')).toHaveLength(1);
+      expect(fake.records.filter((record) => record.name === 'ETH')).toHaveLength(1);
+    });
+
+    // Une autre paire du même nom n'est pas la nôtre : l'échec reste dit, et la carte apparaît.
+    it('still says an added pair was refused when the name belongs to another one', async () => {
+      const other = pairRecord(
+        { name: 'ETH', ratio: 50, interval: '60', enabled: true },
+        { id: 'pr_00000000000000000000000c' },
+      );
+      fake.records.push(other);
+      const ETH: PairDocument = { name: 'ETH', ratio: 3, interval: '15', enabled: false };
+      modalAnswer = { data: { exchangeKey: 'hyperliquid', pair: ETH }, role: 'confirm' };
+
+      await page.openAddModal();
+
+      expect(failures()).toEqual([
+        { title: 'ETH was not added', detail: 'hyperliquid already has a pair named ETH.' },
+      ]);
+      expect(shown(other.id)).toEqual(other);
+    });
+
+    // Le danger du renvoi : l'ancienne modification porte « activée », la paire a été coupée depuis.
+    it('does not turn a pair back on when it was turned off after the failed edit', async () => {
+      await editBtc(cutBefore);
+      await page.onPairToggle(shown(BTC_ID)!, false);
+      expect(failures()[0].title).toBe('No confirmation that BTC was changed');
+
+      await page.retrySave(failure());
+
+      expect(alerts).toEqual([]);
+      expect(stored(BTC_ID)).toMatchObject({ ratio: 15, enabled: false, version: 3 });
+      expect(failures()).toEqual([]);
+    });
+
+    it('turns a pair off on its current settings, changed since the switch failed', async () => {
+      cutBefore();
+      await page.onPairToggle(shown(BTC_ID)!, false);
+      modalAnswer = {
+        data: { exchangeKey: 'hyperliquid', pair: { ...BTC, ratio: 15 } },
+        role: 'confirm',
+      };
+      await page.openEditModal('hyperliquid', shown(BTC_ID)!);
+      // Toujours activée : la modification réussie ne fait pas oublier l'interrupteur.
+      expect(failures()[0].title).toBe('No confirmation that BTC was turned off');
+
+      await page.retrySave(failure());
+
+      expect(alerts).toEqual([]);
+      expect(stored(BTC_ID)).toMatchObject({ ratio: 15, enabled: false });
+      expect(failures()).toEqual([]);
+    });
+
+    it('shows what differs before writing over a pair changed on another device', async () => {
+      await editBtc(cutBefore);
+      fake.changeElsewhere(BTC_ID, { interval: '240' });
+      alertRoles = ['cancel'];
+
+      await page.retrySave(failure());
+
+      expect(alerts[0].header).toBe('BTC changed on the account');
+      expect(stored(BTC_ID)).toMatchObject({ ratio: 10, interval: '240' });
+      expect(shown(BTC_ID)).toEqual(stored(BTC_ID));
+    });
+
+    it('asks again before removing a pair that changed since the first yes', async () => {
+      cutBefore();
+      alertRoles = ['destructive', 'cancel'];
+      await page.deletePair(shown(BTC_ID)!);
+      fake.changeElsewhere(BTC_ID, { ratio: 20 });
+
+      await page.retrySave(failure());
+
+      expect(alerts).toHaveLength(2);
+      expect(stored(BTC_ID)).toBeDefined();
+    });
+
+    it('switches the exchange again', async () => {
+      cutBefore();
+      await page.onExchangeToggle('hyperliquid', true);
+
+      await page.retrySave(failure());
+
+      expect(fake.exchanges['hyperliquid']).toBe(true);
+      expect(failures()).toEqual([]);
+    });
+
+    it('forgets a failed switch once an edit has set it', async () => {
+      cutBefore();
+      await page.onPairToggle(shown(BTC_ID)!, false);
+      modalAnswer = {
+        data: { exchangeKey: 'hyperliquid', pair: { ...BTC, enabled: false } },
+        role: 'confirm',
+      };
+
+      await page.openEditModal('hyperliquid', shown(BTC_ID)!);
+
+      expect(failures()).toEqual([]);
+    });
+
+    it('adds a pair once when the button is pressed twice', async () => {
+      const ETH: PairDocument = { name: 'ETH', ratio: 3, interval: '15', enabled: false };
+      modalAnswer = { data: { exchangeKey: 'hyperliquid', pair: ETH }, role: 'confirm' };
+      cutBefore();
+      await page.openAddModal();
+
+      const pressed = failure();
+      await Promise.all([page.retrySave(pressed), page.retrySave(pressed)]);
+
+      expect(fake.writes.map((write) => write.method)).toEqual(['POST', 'POST']);
+    });
+
+    it('sends nothing more while the first try is in flight', async () => {
+      await editBtc(cutBefore);
+      const gate = new Subject<void>();
+      const replace = fake.replace.bind(fake);
+      fake.replace = (...args) => replace(...args).pipe(delayWhen(() => gate));
+
+      const pressed = failure();
+      const done = page.retrySave(pressed);
+      expect(page.isSending(pressed)).toBe(true);
+      await page.retrySave(pressed);
+      gate.next();
+      await done;
+
+      expect(fake.writes).toHaveLength(2);
     });
   });
 });

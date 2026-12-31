@@ -5,8 +5,10 @@ import {
   type IExchange,
   type PairConflict,
   type PairDocument,
+  type PairNameTaken,
   type PairRecord,
 } from '@syldel/trading-shared-types';
+import { canonicalJson } from '@utils/canonical-json.util';
 
 /**
  * ============================================================================
@@ -107,6 +109,21 @@ export function staleConflictOf(error: unknown): PairRecord | null | undefined {
   const body = error.error as Partial<PairConflict> | null;
   if (body?.code !== 'STALE_VERSION') return undefined;
   return body.current ?? null;
+}
+
+/** La paire qui porte déjà ce nom, quand le compte refuse un ajout pour cette raison ; `null` sinon. */
+export function nameTakenBy(error: unknown): PairRecord | null {
+  if (!(error instanceof HttpErrorResponse) || error.status !== 409) return null;
+  const body = error.error as Partial<PairNameTaken> | null;
+  return body?.code === 'PAIR_NAME_TAKEN' ? (body.current ?? null) : null;
+}
+
+/**
+ * Le compte range-t-il exactement ce qu'on a écrit, provenance comprise ? Dit d'un conflit s'il vient de
+ * notre propre écriture, passée alors que sa réponse s'est perdue.
+ */
+export function isSamePair(a: PairDocument, b: PairDocument): boolean {
+  return canonicalJson(storablePairOf(a)) === canonicalJson(storablePairOf(b));
 }
 
 /**

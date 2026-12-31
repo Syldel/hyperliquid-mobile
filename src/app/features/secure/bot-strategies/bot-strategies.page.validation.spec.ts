@@ -290,6 +290,22 @@ describe('BotStrategiesPage — a strategy the bot refuses', () => {
     await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   });
 
+  // Lire `value()` d'une `resource` en échec lève une exception : la page entière cessait de s'afficher, le
+  // message d'un enregistrement raté avec elle, et justement quand le réseau est coupé.
+  it('still shows the pairs, and accuses none, when the markets cannot be read', async () => {
+    vi.spyOn(TestBed.inject(HyperliquidMarketService), 'getPerpDexs').mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 0 })),
+    );
+    const fixture = TestBed.createComponent(BotStrategiesPage);
+    page = fixture.componentInstance;
+    await load();
+    await vi.waitFor(() => expect(page['marketMeta'].status()).toBe('error'));
+    fixture.detectChanges();
+
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('SOL');
+    expect(page.marketStatus(pair('SOL'))).toBe('unverified');
+  });
+
   // Ce que `bot-strategies.page.spec.ts` ne voit pas : la place du message. Celui d'une paire sur la carte
   // d'une autre ferait croire que la mauvaise est encore active.
   it('shows each failed save next to what it is about', async () => {
@@ -329,5 +345,20 @@ describe('BotStrategiesPage — a strategy the bot refuses', () => {
     expect(placesOf('ETH was added')).toEqual([root]);
     // Chacun amené à l'écran, une fois.
     expect(scroll).toHaveBeenCalledTimes(3);
+
+    // Le bouton de chacun renvoie la demande de son propre message.
+    const sent = fake.writes.length;
+    const press = (title: string) =>
+      [...root.querySelectorAll('app-save-failure-notice')]
+        .find((el) => el.textContent?.includes(title))!
+        .querySelector<HTMLElement>('ion-button')!
+        .click();
+    press('SOL was turned off');
+    press('Hyperliquid was turned off');
+    press('ETH was added');
+    await vi.waitFor(() => expect(page.saveFailures().size).toBe(0));
+    expect(fake.writes.slice(sent).map((write) => write.method)).toEqual(['PUT', 'PATCH', 'POST']);
+    fixture.detectChanges();
+    expect(root.querySelectorAll('app-save-failure-notice')).toHaveLength(0);
   });
 });

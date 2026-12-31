@@ -1063,16 +1063,21 @@ secondes. Une paire qu'on croit désactivée est une paire que le bot trade enco
 carte de la paire, sous le rang de l'exchange, ou en haut de la page pour une paire qui n'a pas pu s'ajouter
 (`bot-strategies/domain/save-failure.util.ts`) :
 
-- il part quand le compte prend une écriture au même endroit, ou quand une relecture montre qu'il est dans l'état
-  demandé. Quitter la page l'efface aussi : elle relit le compte en revenant ;
+- il part quand le compte prend une demande de la même sorte, ou quand il est déjà dans l'état demandé. Changer d'écran
+  par le menu ne l'efface pas ; fermer ou recharger l'app, si ;
 - **une coupure n'est pas un refus.** Le toast affirmait « The account still holds the previous state » même sans réponse,
-  alors que l'écriture a pu passer. L'écran dit « No confirmation that… », et la relecture suivante tranche.
+  alors que l'écriture a pu passer. L'écran dit « No confirmation that… », et la relecture suivante tranche ;
+- **« Try again » renvoie la même demande**, l'éditeur étant déjà fermé quand l'échec arrive. Si l'écriture était passée,
+  le compte rend notre propre contenu, et c'est un succès, sans question. Une paire coupée depuis ne se rallume pas parce
+  qu'on renvoie sa stratégie (`rebasedWrite`). Tout autre changement survenu entre-temps passe par la question habituelle.
 
-Vu dans l'app connectée à 360 px, dans les deux thèmes, écritures bloquées dans la page ; pas sur le téléphone. Restent
-deux points sur cet écran :
+Trouvé en le vérifiant : **la page, et la fiche d'une paire, ne s'affichaient plus quand Hyperliquid ne répondait pas.**
+`value()` d'une `resource` en échec lève une exception, et le gabarit avec. Les deux passent par `hasValue()`, comme
+`hyperliquid-cache.service.ts` ; les marchés restent alors non vérifiés, sans rien accuser.
 
-- ⚠️ une modification qui ne s'enregistre pas est **perdue** : la fiche ou le builder est déjà fermé, il faut la refaire ;
-- « Save to library » dit encore ses échecs par un toast. Rien n'y change ce que le bot exécute.
+Vu à 360 px dans les deux thèmes : les messages dans l'app connectée, écritures bloquées ; « Try again » avec un faux
+compte dans la page. Pas sur le téléphone, ni après une vraie coupure. Reste sur cet écran : « Save to library » dit encore
+ses échecs par un toast. Rien n'y change ce que le bot exécute.
 
 Reste un cas voisin, noté dans [market-orders.md](market-orders.md#aucune-protection-avec--reduce-only-) : un ordre sans
 « Reduce only » qui réduit une position, avec un stop attaché.

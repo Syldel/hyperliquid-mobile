@@ -400,9 +400,14 @@ export class TradingPairModalComponent implements OnInit {
     }),
   });
 
+  /** Les marchés lus, ou `null` : pas encore, ou illisibles. `value()` lève sur un échec, et la fiche avec. */
+  private readonly markets = computed(() =>
+    this.marketMeta.hasValue() ? this.marketMeta.value() : null,
+  );
+
   readonly marketStatus = computed<PairMarketStatus>(() => {
     const pairName = this.formValue().pairName ?? '';
-    const meta = this.marketMeta.value();
+    const meta = this.markets();
     const dex = hlPerpDexOf(pairName);
 
     return pairMarketStatus(pairName, {
@@ -414,10 +419,7 @@ export class TradingPairModalComponent implements OnInit {
   readonly showDeadMarket = computed(() => isKnownUnexecutableMarket(this.marketStatus()));
 
   readonly marketDexName = computed(() =>
-    dexLabel(
-      hlPerpDexOf(this.formValue().pairName ?? '') ?? '',
-      this.marketMeta.value()?.dexes ?? null,
-    ),
+    dexLabel(hlPerpDexOf(this.formValue().pairName ?? '') ?? '', this.markets()?.dexes ?? null),
   );
 
   /**

@@ -6,7 +6,9 @@ import {
   ElementRef,
   inject,
   input,
+  output,
 } from '@angular/core';
+import { IonButton } from '@ionic/angular/standalone';
 import { NoticeComponent } from '@shared/components/notice/notice.component';
 import { describeSaveFailure, type SaveFailure } from '../../domain/save-failure.util';
 
@@ -20,14 +22,19 @@ import { describeSaveFailure, type SaveFailure } from '../../domain/save-failure
 @Component({
   selector: 'app-save-failure-notice',
   standalone: true,
-  imports: [NoticeComponent],
+  imports: [IonButton, NoticeComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <app-notice tone="danger">
+    <app-notice tone="danger" [busy]="busy()">
       <p>
         <strong>{{ text().title }}</strong>
       </p>
       <p>{{ text().detail }}</p>
+      @if (failure().retryable) {
+        <ion-button fill="outline" color="danger" [disabled]="busy()" (click)="retry.emit()">
+          Try again
+        </ion-button>
+      }
     </app-notice>
   `,
   // La marge de défilement du bas laisse la place du bouton flottant, qui couvrirait le message.
@@ -40,6 +47,9 @@ import { describeSaveFailure, type SaveFailure } from '../../domain/save-failure
 })
 export class SaveFailureNoticeComponent {
   readonly failure = input.required<SaveFailure>();
+  /** Une écriture au même endroit est en vol : l'indicateur d'attente dit pourquoi le bouton est éteint. */
+  readonly busy = input(false);
+  readonly retry = output<void>();
 
   protected readonly text = computed(() => describeSaveFailure(this.failure()));
 

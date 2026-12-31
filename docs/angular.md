@@ -62,9 +62,13 @@ qu'un formulaire d'édition a effacé la saisie de l'utilisateur pendant des moi
 
 ## `resource()` : lecture seule, et c'est Angular qui le dit
 
-Le projet en a trois, tous dans `hyperliquid-cache.service.ts`, et leur forme est le
-modèle à reprendre : des `params` calculés depuis des signaux avec un `equal` explicite,
-un `loader` qui `firstValueFrom` l'appel HTTP.
+Le modèle à reprendre est dans `hyperliquid-cache.service.ts` : des `params` calculés depuis
+des signaux avec un `equal` explicite, un `loader` qui `firstValueFrom` l'appel HTTP.
+
+⚠️ **`value()` lève une exception quand la lecture a échoué**, et le gabarit qui la lit cesse
+de s'afficher. Toujours passer par `hasValue()`. Rencontré deux fois : un chart resté sans
+lignes, puis Bot Strategies et la fiche d'une paire disparues quand Hyperliquid ne répondait
+pas (2026-12-31). Un test qui fait échouer la lecture le voit ; un test où elle réussit, jamais.
 
 ⚠️ **Ne jamais envelopper un ordre dans un `resource()`.** La documentation d'Angular est
 explicite dans ses propres types :
