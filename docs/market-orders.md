@@ -113,7 +113,7 @@ et un bouton « Retry protection » qui ne repose que celles qui manquent, une f
   place another one. ». Il redevenait actif pendant que les protections partaient, et un second appui
   passait un second ordre ;
 - **seules les protections affichées partent**, avec le sens, la taille et le prix de l'ordre envoyé.
-  « Trigger » les masque sans les effacer : elles partaient quand même avec lui ;
+  « Trigger » et « Reduce only » les masquent sans les effacer : elles partaient quand même avec lui ;
 - une fois l'ordre parti, on n'ajoute ni ne retire plus de protection : « Retry protection » renvoie
   les mêmes. Pour un autre prix, fermer et poser un ordre « Trigger » ;
 - **sans réponse à l'ordre lui-même** (réseau, 5xx), le formulaire dit qu'il est peut-être passé et de
@@ -122,6 +122,38 @@ et un bouton « Retry protection » qui ne repose que celles qui manquent, une f
 Open Orders relit sa liste dès qu'un envoi a eu lieu, même si le formulaire est quitté par le bouton
 retour d'Android. ⚠️ Un vrai refus d'Hyperliquid sur une protection d'ordre limite n'a jamais été vu :
 le comportement est éprouvé avec des réponses simulées.
+
+### Aucune protection avec « Reduce only »
+
+Décidé le 2026-12-31, au marché comme en limite, « Close limit » compris. Une protection couvre un
+risque qu'on ouvre, et un ordre reduce-only n'en ouvre aucun : il réduit ou ferme une position qui a
+déjà les siennes. L'app en tirerait même le mauvais sens : fermer un long est une vente, dont elle
+protégerait le « short » par un stop d'achat. Un ordre limite les envoyait ; au marché, elles étaient
+montrées puis ignorées sans rien dire.
+
+[Bybit](https://bybit-exchange.github.io/docs/v5/order/create-order) l'interdit aussi : « When
+reduceOnly is true, take profit/stop loss cannot be set ». La doc d'Hyperliquid n'en dit rien.
+
+La section reste à sa place avec une phrase, « None with Reduce only: … », plutôt que de disparaître :
+les protections déjà saisies reviennent quand on coupe « Reduce only ».
+
+⚠️ **Un cas voisin reste ouvert** : un ordre **sans** « Reduce only » qui réduit une position ouverte,
+avec un stop attaché. Ce stop prend le sens de l'ordre, pas de ce qui reste de la position, et ne la
+protège donc pas. Le formulaire dit déjà « Reduces your long… » (`positionEffect`), pas ce qui arrive au
+stop. Lu dans le code, jamais essayé.
+
+## Pourquoi un ordre est bloqué
+
+`blockedReason` (`open-form/blocked-reason.util.ts`) rend `null` ou une phrase, et **c'est elle qui
+désactive le bouton** : il ne peut plus être bloqué sans raison écrite. La phrase est juste au-dessus du
+bouton d'envoi, une à la fois, dans l'ordre de l'écran. `submit()` pose la même question et refuse avec
+la même phrase.
+
+Une nouvelle condition de blocage s'ajoute **là**, pas dans `isFormInvalid`.
+
+Une **taille vide** passait : `NaN <= 0` est faux, le bouton restait actif et l'ordre partait avec la
+taille « NaN », que seul le gateway aurait refusée (vérifié sur sa fonction le 2026-12-31, aucun ordre
+envoyé).
 
 ## Les garde-fous du formulaire
 

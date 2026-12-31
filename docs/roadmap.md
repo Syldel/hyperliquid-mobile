@@ -1043,21 +1043,19 @@ panneau. Un réglage par expression serait l'échappatoire, s'il manque un jour.
 Ce qui n'a pas pu être vérifié est écrit plutôt que laissé dormir. Chaque `⚠️` des docs
 désigne un risque et l'endroit où chercher s'il se manifeste.
 
-## Les écrans qui ne suivent pas encore les règles d'écran (2026-12-30)
+## Les écrans face aux règles d'écran — trois écarts corrigés (2026-12-31)
 
 Les règles : [conventions.md](conventions.md#un-écran-se-comprend-sans-quon-lexplique).
 
-Trois écarts, relevés en lisant le code :
+Les trois écarts relevés le 2026-12-30 sont corrigés : le bouton d'envoi dit pourquoi il est bloqué, « Reduce only »
+n'a plus de protections, et « + Latent », « + TP », « + SL » font 48 px, comme les boutons du formulaire d'ordre
+([market-orders.md](market-orders.md#pourquoi-un-ordre-est-bloqué)).
 
-- **« Place Long » / « Place Short » et « Add protective order » sont ternis sans raison écrite** tant que la taille ou le
-  prix manque ;
-- **« + Latent », « + TP » et « + SL » font 38 px de haut**, pas 48 ;
-- **un ordre au marché en « Reduce only » affiche des protections qu'il n'envoie pas** (`onMarketOutcome`), sans le dire. Il
-  ferme une position : ne rien poser est juste, les montrer ne l'est pas.
+⚠️ L'app n'a pas été relue écran par écran : d'autres boutons font sans doute moins de 48 px. À reprendre quand on touche
+à l'écran.
 
-Les trois défauts des protections d'un ordre limite, notés ici le 2026-12-30 (formulaire fermé sur un stop refusé, second
-envoi possible, protections masquées envoyées), sont corrigés depuis le 2026-12-31 :
-[market-orders.md](market-orders.md#les-protections-dun-ordre-au-marché).
+Reste un cas voisin, noté dans [market-orders.md](market-orders.md#aucune-protection-avec--reduce-only-) : un ordre sans
+« Reduce only » qui réduit une position, avec un stop attaché.
 
 ## Le navigateur peut envoyer un ordre deux fois — corrigé (2026-12-08)
 
@@ -1314,7 +1312,8 @@ Règles de cohérence, toutes mesurées dans le navigateur le 2026-10-16 :
   d'origine après l'avoir changé. Dès qu'ils changent, le limite suit.
 - **Un prix manquant bloque l'envoi.** Avec une taille valable, un limite ou un déclencheur vide
   laissait le bouton actif et partait avec `limitPx: "NaN"` (`roundPrice(NaN)` rendait alors la
-  chaîne `"NaN"`, truthy) ; c'est le serveur qui refusait. `orderPricesReady` le bloque avant.
+  chaîne `"NaN"`, truthy) ; c'est le serveur qui refusait. Depuis,
+  l'app le bloque avant (`blockedReason`).
 
 **Deux régressions attrapées avant de committer.** Le premier garde de modification coupait _tout_
 recalcul, y compris le suivi du limite quand on change le déclencheur (mesuré : il restait à 80000

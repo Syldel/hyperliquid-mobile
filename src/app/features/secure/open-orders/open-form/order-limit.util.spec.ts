@@ -6,7 +6,6 @@ import {
   limitFromTrigger,
   isBelowOrderMinimum,
   isPositivePrice,
-  orderPricesReady,
   minimumOrderSize,
   notionalPrice,
   sentSize,
@@ -111,33 +110,6 @@ describe('limitFromTrigger', () => {
     ])('proposes an empty limit for a trigger price that is %s', (_label, triggerPx) => {
       expect(limitFromTrigger(create({ triggerPx }))).toBe('');
     });
-  });
-});
-
-describe('orderPricesReady', () => {
-  const ready = { orderKind: 'limit' as const, limitPx: '81000', triggerPx: '' };
-
-  it('is ready for a limit order with a limit price, no trigger needed', () => {
-    expect(orderPricesReady(ready)).toBe(true);
-  });
-
-  it.each([
-    ['empty', ''],
-    ['zero', '0'],
-    ['text', 'abc'],
-    ['negative', '-1'],
-  ])('is not ready when the limit price is %s', (_label, limitPx) => {
-    expect(orderPricesReady({ ...ready, limitPx })).toBe(false);
-  });
-
-  it('needs the trigger as well for a trigger order', () => {
-    const trigger = { ...ready, orderKind: 'trigger' as const };
-    expect(orderPricesReady({ ...trigger, triggerPx: '' })).toBe(false);
-    expect(orderPricesReady({ ...trigger, triggerPx: '80000' })).toBe(true);
-  });
-
-  it('needs the limit price of a trigger order too: a trigger alone is not an order', () => {
-    expect(orderPricesReady({ orderKind: 'trigger', limitPx: '', triggerPx: '80000' })).toBe(false);
   });
 });
 

@@ -396,6 +396,30 @@ describe('OrderFormComponent — market order', () => {
     expect(dismiss).toHaveBeenCalledWith(null, 'confirm');
   });
 
+  // Elles étaient affichées, puis ignorées sans le dire (relevé le 2026-12-31).
+  it('neither shows nor sends protections with a reduce-only market order', async () => {
+    startMarketBuy();
+    form.reduceOnly.set(true);
+    settle();
+    answer({ kind: 'filled', totalSz: '0.00011', avgPx: '100000.0', oid: 1 });
+
+    expect(form.visibleProtections()).toEqual([]);
+    expect(form.protectionsNote()).toContain('None with Reduce only');
+    form.submit();
+    await flush();
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(placeOrders).not.toHaveBeenCalled();
+  });
+
+  it('asks for a size only, before a protection: a market order has no price to set', () => {
+    startMarketBuy(false);
+    form.sz.set('');
+    settle();
+
+    expect(form.protectionsNote()).toBe('Set a size first.');
+  });
+
   it('says nothing executed when the book could not fill, and lets the user try again', async () => {
     startMarketBuy();
     answer({ kind: 'not-filled', message: 'Not filled: no liquidity within the max slippage.' });

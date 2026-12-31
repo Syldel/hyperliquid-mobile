@@ -1197,6 +1197,67 @@ describe('OrderFormComponent — price wiring', () => {
       expect(dismiss).toHaveBeenCalledWith(null, 'confirm');
     });
 
+    // Fermer un long est une vente : son « stop » serait un achat, qui ne protège pas ce qui reste.
+    it('sends no protection with a reduce-only order, and says why', () => {
+      limitLong(SL);
+
+      form.reduceOnly.set(true);
+      settle();
+      form.submit();
+
+      expect(form.visibleProtections()).toEqual([]);
+      expect(form.canAddProtectiveOrder()).toBe(false);
+      expect(form.protectionsNote()).toContain('None with Reduce only');
+      expect(placeOrder).toHaveBeenCalledTimes(1);
+      expect(placeOrders).not.toHaveBeenCalled();
+      expect(dismiss).toHaveBeenCalledWith(null, 'confirm');
+    });
+
+    it('gives the protections back when reduce-only is switched off', () => {
+      limitLong(SL);
+      form.reduceOnly.set(true);
+      settle();
+
+      form.reduceOnly.set(false);
+      settle();
+
+      expect(form.visibleProtections()).toEqual([SL]);
+      expect(form.protectionsNote()).toBeNull();
+    });
+
+    // Une protection trop petite mais masquée bloquerait un ordre sans que rien à l'écran le montre.
+    it('does not block a reduce-only order on a protection it does not send', () => {
+      limitLong({ ...SL, sizePercent: 1 } as unknown as typeof SL);
+      expect(form.blockedReason()).toContain('A protective order is under 10 $');
+
+      form.reduceOnly.set(true);
+      settle();
+
+      expect(form.blockedReason()).toBeNull();
+    });
+
+    it('says what to fill in before a protection can be added', () => {
+      limitLong();
+      form.sz.set('');
+      settle();
+
+      expect(form.canAddProtectiveOrder()).toBe(false);
+      expect(form.protectionsNote()).toBe('Set a price and a size first.');
+    });
+
+    // Mesuré le 2026-12-31 : le bouton restait actif, et « NaN » partait au gateway.
+    it.each(['', 'abc'])('does not send an order whose size is "%s"', (sz) => {
+      limitLong();
+      form.sz.set(sz);
+      settle();
+      expect(form.isFormInvalid()).toBe(true);
+
+      form.submit();
+
+      expect(form.error()).toBe('Enter a size.');
+      expect(placeOrder).not.toHaveBeenCalled();
+    });
+
     it('shows the protections again when going back to a limit order', () => {
       limitLong(SL);
       form.orderKind.set('trigger');

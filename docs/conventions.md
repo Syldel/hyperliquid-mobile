@@ -375,12 +375,12 @@ orientent, ils ne décident pas.
 « + TP » était désactivé, donc à moitié transparent : son vert terni a été lu comme un
 mauvais choix de couleur, et rien ne disait que les TP prenaient déjà 100 %.
 
-| pourquoi il est indisponible     | ce que l'écran montre                                                  |
-| -------------------------------- | ---------------------------------------------------------------------- |
-| il n'y a plus rien à ajouter     | un texte gris à la place du bouton : « TP 100% » (`strategy-side`)     |
-| il manque une saisie ou un choix | ce qui manque, écrit à côté ; ou un bouton actif qui le dit au toucher |
-| la donnée ne le permet pas       | la raison sur la ligne : « delisted » (`market-picker-modal`)          |
-| une réponse est attendue         | le bouton désactivé, avec un indicateur, le temps de la réponse        |
+| pourquoi il est indisponible     | ce que l'écran montre                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------- |
+| il n'y a plus rien à ajouter     | un texte gris à la place du bouton : « TP 100% » (`strategy-side`)                                |
+| il manque une saisie ou un choix | ce qui manque, écrit à côté (`blocked-reason.util.ts`) ; ou un bouton actif qui le dit au toucher |
+| la donnée ne le permet pas       | la raison sur la ligne : « delisted » (`market-picker-modal`)                                     |
+| une réponse est attendue         | le bouton désactivé, avec un indicateur, le temps de la réponse                                   |
 
 **Un bouton qui engage de l'argent reste bloqué tant que l'ordre est faux.** C'est la raison
 qui doit s'écrire, pas le blocage qui doit sauter.
@@ -429,8 +429,8 @@ le plancher de la WCAG est à 24 px (2.5.8). Ce qui compte est la zone touchée,
 une petite icône peut avoir une grande marge intérieure. Une bonne part de l'existant est à
 44 px ; ce qui est neuf ou repris passe à 48.
 
-Ce qui ne suit pas encore ces règles :
-[roadmap.md](roadmap.md#les-écrans-qui-ne-suivent-pas-encore-les-règles-décran-2026-12-30).
+Où en sont les écrans :
+[roadmap.md](roadmap.md#les-écrans-face-aux-règles-décran--trois-écarts-corrigés-2026-12-31).
 
 ## Un badge monoligne se centre sur ses capitales, et se mesure
 

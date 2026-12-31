@@ -300,29 +300,31 @@
         <p class="section-label">Protective orders</p>
         <!-- L'ordre est parti : « Retry protection » renvoie celles qui manquent, telles quelles. Une
              protection ajoutée ou retirée ici ne changerait plus rien. -->
-        @if (!orderSent()) {
+        @if (canAddProtectiveOrder() && !orderSent()) {
           <ion-button
-            size="small"
+            class="add-protection"
             fill="clear"
-            [disabled]="!canAddProtectiveOrder()"
+            aria-label="Add protective order"
             (click)="openProtectiveOrderModal()"
           >
             <ion-icon slot="start" name="add-outline" />
-            Add protective order
+            Add
           </ion-button>
         }
       </div>
 
-      @if (orderKind() === 'market') {
+      @if (protectionsNote(); as note) {
+        <p class="current-price-hint protective-note">{{ note }}</p>
+      } @else if (orderKind() === 'market') {
         <p class="current-price-hint protective-note">
           Placed right after the fill: sized on what filled, priced from its average. The prices
           below are indicative, from the current market.
         </p>
       }
 
-      @if (protectiveOrders().length > 0) {
+      @if (visibleProtections().length > 0) {
         <ion-list inset>
-          @for (p of protectiveOrders(); track p.id) {
+          @for (p of visibleProtections(); track p.id) {
             <ion-item lines="full">
               <ion-icon
                 slot="start"
@@ -345,9 +347,11 @@
               @if (!orderSent()) {
                 <ion-button
                   slot="end"
+                  class="remove-protection"
                   fill="clear"
                   color="medium"
                   size="medium"
+                  [attr.aria-label]="'Remove ' + p.label"
                   (click)="removeProtectiveOrder(p.id)"
                 >
                   <ion-icon slot="icon-only" name="close-outline" />
@@ -411,6 +415,9 @@
     @if (orderSent() && !busyLabel()) {
       <p class="order-sent">Order already sent. Close this form to place another one.</p>
     } @else {
+      @if (!busyLabel() && blockedReason(); as reason) {
+        <p class="blocked-reason" role="status">{{ reason }}</p>
+      }
       <ion-button
         expand="block"
         [color]="isBuy() ? 'success' : 'danger'"

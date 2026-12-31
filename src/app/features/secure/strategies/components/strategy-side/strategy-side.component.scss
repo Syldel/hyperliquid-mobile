@@ -153,9 +153,10 @@
     margin: 0;
   }
 
-  // Sur le cadre aussi : trois sortes pleines, et plus aucun bouton ne donne sa hauteur à la ligne.
+  // Une cible au doigt fait 48 px (`docs/conventions.md`). Sur le cadre aussi : trois sortes pleines, et plus
+  // aucun bouton ne donne sa hauteur à la ligne.
   > * {
-    min-height: 38px;
+    min-height: 48px;
   }
 }
 

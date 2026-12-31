@@ -64,7 +64,7 @@ import {
   mayHaveReachedExchange,
 } from '@utils/hl-error.utils';
 import { roundPrice, roundSize } from '@utils/hl-rounding.utils';
-import { MIN_ORDER_VALUE_USD, protectiveMinimumRefusal } from '@utils/order-minimum.utils';
+import { protectiveMinimumRefusal } from '@utils/order-minimum.utils';
 import {
   buildProtectiveOrderDetails,
   computeProtectiveTriggerPx,
@@ -93,6 +93,7 @@ import {
   type ActiveAssetPayload,
   type MarketDataState,
 } from './active-asset.util';
+import { blockedReason } from './blocked-reason.util';
 import { readModifyOutcome } from '../modify-outcome.util';
 import {
   blocksOnMarketMeta,
@@ -108,7 +109,6 @@ import {
   limitFromTrigger,
   minimumOrderSize,
   notionalPrice,
-  orderPricesReady,
   unwritablePriceRefusal,
   sentSize,
   settledPrice,
@@ -261,13 +261,18 @@ export class OrderFormComponent implements OnInit {
     () => (this.orderKind() === 'limit' || this.orderKind() === 'market') && !this.isModify(),
   );
   /**
-   * Les protections que l'écran montre, donc les seules qui partent. Un déclencheur masque leur
-   * section sans les effacer (elles reviennent avec « Limit ») : jusqu'au 2026-12-31, elles
-   * partaient quand même avec lui.
+   * Une protection couvre un risque qu'on ouvre, et un reduce-only n'en ouvre aucun. L'app en
+   * tirerait d'ailleurs le mauvais sens : fermer un long est une vente, dont elle protégerait le
+   * « short » par un stop d'achat. Bybit l'interdit aussi (« When reduceOnly is true, take
+   * profit/stop loss cannot be set »). Décidé le 2026-12-31.
    */
-  private visibleProtections = computed(() =>
-    this.showProtectiveSection() ? this.protectiveOrders() : [],
-  );
+  acceptsProtections = computed(() => this.showProtectiveSection() && !this.reduceOnly());
+  /**
+   * Les protections que l'écran montre, donc les seules qui partent. Un déclencheur ou un
+   * reduce-only les masque sans les effacer (elles reviennent ensuite) : jusqu'au 2026-12-31, elles
+   * partaient quand même avec un déclencheur, et avec un ordre limite reduce-only.
+   */
+  visibleProtections = computed(() => (this.acceptsProtections() ? this.protectiveOrders() : []));
 
   /**
    * Le prix depuis lequel les protections s'affichent pendant la saisie. Limite : le prix limite.
@@ -281,7 +286,17 @@ export class OrderFormComponent implements OnInit {
     const price = this.currentPrice();
     return price ? roundPrice(price, this.szDecimals(), false) : '';
   });
-  canAddProtectiveOrder = computed(() => !!this.protectiveRefPx() && parseFloat(this.sz()) > 0);
+  canAddProtectiveOrder = computed(
+    () => this.acceptsProtections() && !!this.protectiveRefPx() && parseFloat(this.sz()) > 0,
+  );
+  /** Pourquoi on ne peut pas en ajouter : la phrase prend la place du bouton, jamais terni. */
+  protectionsNote = computed(() => {
+    if (!this.acceptsProtections()) {
+      return 'None with Reduce only: this order can only reduce or close a position.';
+    }
+    if (this.canAddProtectiveOrder() || this.orderSent()) return null;
+    return this.orderKind() === 'market' ? 'Set a size first.' : 'Set a price and a size first.';
+  });
 
   /**
    * Les protections qui vaudraient moins de 10 $ à leur déclenchement, par id, avec la raison.
@@ -295,7 +310,7 @@ export class OrderFormComponent implements OnInit {
     const refPx = this.protectiveRefPx();
     if (!(parseFloat(sz) > 0) || !refPx) return refusals;
     const context = this.protectiveContext(refPx, sz);
-    for (const p of this.protectiveOrders()) {
+    for (const p of this.visibleProtections()) {
       const refusal = protectiveMinimumRefusal(buildProtectiveOrderDetails(context, p));
       if (refusal) refusals.set(p.id, refusal);
     }
@@ -418,15 +433,6 @@ export class OrderFormComponent implements OnInit {
     }),
   );
   sizeUsdClass = computed(() => (this.isSizeInvalid() ? 'diff--danger' : ''));
-
-  /** Les prix que l'ordre exige sont là : un champ vide ne part pas. */
-  private pricesReady = computed(() =>
-    orderPricesReady({
-      orderKind: this.orderKind(),
-      limitPx: this.limitPx(),
-      triggerPx: this.triggerPx(),
-    }),
-  );
 
   /**
    * Le limite d'un ordre déclencheur est du mauvais côté du déclencheur (voir
@@ -577,21 +583,38 @@ export class OrderFormComponent implements OnInit {
     return notices;
   });
 
-  isFormInvalid = computed(() => {
-    if (this.orderSent()) return true;
-    if (blocksPlacement(this.marketData())) return true;
-    if (blocksOnMarketMeta(this.marketMeta())) return true;
-    const order = this.buildOrderDetails();
-    if (!order.assetName || !order.sz) return true;
-    if (!this.pricesReady()) return true;
-    if (parseFloat(order.sz) <= 0) return true;
-    if (this.orderKind() === 'market') {
-      if (!this.isPerpCoin() || this.isSlippageInvalid()) return true;
-      if (this.checkingPosition()) return true;
-    }
-    if (this.showProtectiveSection() && this.protectiveRefusals().size > 0) return true;
-    return this.isPriceInvalid() || this.isLimitSideInvalid() || this.isSizeInvalid();
-  });
+  /** La raison du blocage, écrite au-dessus du bouton, ou `null` (`blocked-reason.util.ts`). */
+  blockedReason = computed(() =>
+    blockedReason({
+      coin: this.selectedCoin() ?? '',
+      isPerp: this.isPerpCoin(),
+      usesBuySell: this.usesBuySell(),
+      marketData: this.marketData(),
+      marketMeta: this.marketMeta(),
+      orderKind: this.orderKind(),
+      isBuy: this.isBuy(),
+      tpsl: this.tpsl(),
+      limitPx: this.limitPx(),
+      triggerPx: this.triggerPx(),
+      typedSz: this.sz(),
+      sentSz: this.sentSz(),
+      unwritablePrice: unwritablePriceRefusal({
+        orderKind: this.orderKind(),
+        limitPx: this.limitPx(),
+        triggerPx: this.triggerPx(),
+        szDecimals: this.szDecimals(),
+        isSpot: this.isSpot(),
+      }),
+      slippageInvalid: this.isSlippageInvalid(),
+      checkingPosition: this.checkingPosition(),
+      priceOnWrongSide: this.isPriceInvalid(),
+      limitOnWrongSide: this.isLimitSideInvalid(),
+      belowMinimum: this.isSizeInvalid(),
+      protectionRefused: this.protectiveRefusals().size > 0,
+    }),
+  );
+  /** Un ordre déjà parti a sa propre phrase (`orderSent`) : pas de raison de blocage en plus. */
+  isFormInvalid = computed(() => this.orderSent() || this.blockedReason() !== null);
 
   isSpot = computed(() => isSpotMarket(this.selectedCoin() ?? ''));
 
@@ -1362,36 +1385,19 @@ export class OrderFormComponent implements OnInit {
       return;
     }
 
+    // Ce qui bloque le bouton bloque aussi l'envoi, avec la même phrase.
+    const blocked = this.blockedReason();
+    if (blocked) {
+      this.error.set(blocked);
+      return;
+    }
+
     if (this.orderKind() === 'market' && !this.isModify()) {
       void this.submitMarket();
       return;
     }
 
     const order = this.buildOrderDetails();
-
-    if (!order.assetName || !order.sz || !this.pricesReady()) {
-      this.error.set('Please fill in all required fields.');
-      return;
-    }
-
-    const unwritable = unwritablePriceRefusal({
-      orderKind: this.orderKind(),
-      limitPx: this.limitPx(),
-      triggerPx: this.triggerPx(),
-      szDecimals: this.szDecimals(),
-      isSpot: this.isSpot(),
-    });
-    if (unwritable) {
-      this.error.set(unwritable);
-      return;
-    }
-
-    if (this.isLimitSideInvalid()) {
-      this.error.set(
-        `The limit price must be ${this.isBuy() ? 'at or above' : 'at or below'} the trigger price.`,
-      );
-      return;
-    }
 
     // Une modification ne se confirme pas : l'ordre est déjà au carnet, et l'avis du bot se tait
     // aussi sur elle (`botNotice`).
@@ -1541,28 +1547,11 @@ export class OrderFormComponent implements OnInit {
    * a été rempli. Aucune étape n'est relancée d'elle-même.
    */
   private async submitMarket(): Promise<void> {
+    // `submit` a déjà refusé ce qui bloque le bouton : actif, taille, minimum, glissement.
+    if (this.orderSent()) return;
     const coin = this.selectedCoin();
-    if (!coin || !this.isPerpCoin()) {
-      this.error.set('A market order is only available on a perp market.');
-      return;
-    }
-    if (this.isSlippageInvalid()) {
-      this.error.set(
-        `The max slippage must be between ${MIN_MAX_SLIPPAGE_PCT} % and ${MAX_MAX_SLIPPAGE_PCT} %.`,
-      );
-      return;
-    }
-    if (this.orderSent() || this.checkingPosition()) return;
     const szDecimals = this.szDecimals();
     const sz = roundSize(parseFloat(this.sz()), szDecimals);
-    if (!(parseFloat(sz) > 0)) {
-      this.error.set('Please fill in the size.');
-      return;
-    }
-    if (this.isSizeInvalid()) {
-      this.error.set(`Hyperliquid refuses an order under ${MIN_ORDER_VALUE_USD} $.`);
-      return;
-    }
 
     const isBuy = this.isBuy();
     const reduceOnly = this.reduceOnly();

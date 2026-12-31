@@ -29,10 +29,11 @@
   // l'écran (mesuré le 2026-11-12).
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  padding: 5px 10px;
-  height: 48px;
+  padding: 0 10px;
 
   ion-button {
+    // Une cible de 48 px (`docs/conventions.md`) : 38 px jusqu'au 2026-12-31, le reste en marge.
+    height: 48px;
     --border-radius: 8px;
     --padding-top: 10px;
     --padding-bottom: 10px;
@@ -118,6 +119,15 @@ ion-label.md[position='stacked'] {
   padding: 0 4px;
 }
 
+.add-protection,
+.remove-protection {
+  height: 48px;
+}
+
+.remove-protection {
+  width: 48px;
+}
+
 .sub-hint {
   font-size: 0.75rem;
   font-weight: 400;
@@ -133,8 +143,17 @@ ion-label.md[position='stacked'] {
   }
 
   ion-button {
-    height: 44px;
+    height: 48px;
   }
+}
+
+/* Pourquoi le bouton juste en dessous est terni : au ton du texte, pas en gris, puisque c'est la phrase
+   qui débloque l'envoi. Pas en rouge non plus : un champ encore vide n'est pas une faute. */
+.blocked-reason {
+  margin: 0 0 10px;
+  font-size: 14px;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .market-data-notice {
@@ -228,7 +247,7 @@ ion-label.md[position='stacked'] {
 }
 
 .protective-note {
-  margin: 0 4px 8px;
+  margin: 0 8px 8px;
   /* `.current-price-hint` est sur une ligne ; cette note-ci est une phrase (coupée à 360 px, mesuré). */
   white-space: normal;
 }

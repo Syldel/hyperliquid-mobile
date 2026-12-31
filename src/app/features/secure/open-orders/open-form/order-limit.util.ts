@@ -85,23 +85,6 @@ export function isPositivePrice(text: string): boolean {
 }
 
 /**
- * Les prix dont l'ordre a besoin sont là. Sans ce contrôle, le bouton restait actif sur un champ vide
- * et l'ordre partait avec `limitPx: "NaN"` (mesuré le 2026-10-16), c'est le serveur qui le refusait. Un
- * ordre déclencheur a besoin des DEUX : le déclencheur, et le limite qui en est dérivé ou saisi.
- */
-export function orderPricesReady(input: {
-  orderKind: OrderKind;
-  limitPx: string;
-  triggerPx: string;
-}): boolean {
-  // Un ordre au marché n'a pas de prix saisi : son plafond se calcule à la confirmation, sur le mid
-  // relu à ce moment-là (`market-order/market-execution.util.ts`).
-  if (input.orderKind === 'market') return true;
-  if (!isPositivePrice(input.limitPx)) return false;
-  return input.orderKind !== 'trigger' || isPositivePrice(input.triggerPx);
-}
-
-/**
  * Un prix saisi que la grille du marché ne sait pas écrire, dit avant l'envoi, ou `null`. Il partait à 0
  * jusqu'au 2026-12-23, et c'est le gateway qui le refusait. Un ordre au marché n'a pas de prix saisi.
  */
@@ -249,7 +232,7 @@ export function notionalPrice(input: {
  * déclencheur. Un limite inversé est un ordre qui se déclenche sans pouvoir s'exécuter, et rien
  * ne le dit : c'est ce que permet un limite saisi à la main, qui survit à un changement de sens
  * (mesuré le 2026-10-16). Égal au déclencheur est permis — c'est un choix, pas une erreur.
- * `false` quand un des deux prix manque : `orderPricesReady` s'en charge.
+ * `false` quand un des deux prix manque : `blockedReason` s'en charge.
  */
 export function isLimitOnWrongSide(input: {
   isBuy: boolean;
