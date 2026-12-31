@@ -273,3 +273,21 @@ ion-alert.alert--lines .alert-wrapper .alert-message {
 .order-toast::part(message) {
   white-space: pre-line;
 }
+
+/* 40 px dessinés, 48 px touchés (docs/conventions.md, « Un bouton se dessine à 40 px et se touche à 48 ») : le débord de 4 px en
+   haut et en bas appartient au bouton, un appui y déclenche son clic. Il lui faut 4 px libres de chaque côté : un
+   parent en `overflow: hidden` le couperait, et deux boutons superposés gardent 8 px d'écart. Glissé derrière le
+   dessin : un appui sur le bouton lui-même suit son chemin habituel dans Ionic. */
+ion-button.touch-target,
+app-notice ion-button {
+  position: relative;
+  isolation: isolate;
+  min-height: 40px;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
+    z-index: -1;
+  }
+}

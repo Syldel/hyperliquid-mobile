@@ -138,6 +138,8 @@ ion-footer {
   padding: 8px 16px calc(8px + var(--ion-safe-area-bottom, 0px));
 
   ion-button {
+    // Le bouton qui envoie l'ordre : dessiné à 48 px, comme sa zone touchée (`docs/conventions.md`).
+    min-height: 48px;
     margin: 0;
   }
 }

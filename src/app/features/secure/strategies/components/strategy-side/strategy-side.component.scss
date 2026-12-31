@@ -152,12 +152,6 @@
   ion-button {
     margin: 0;
   }
-
-  // Une cible au doigt fait 48 px (`docs/conventions.md`). Sur le cadre aussi : trois sortes pleines, et plus
-  // aucun bouton ne donne sa hauteur à la ligne.
-  > * {
-    min-height: 48px;
-  }
 }
 
 // Un cadre et non un bouton désactivé : Ionic le peindrait à moitié transparent, et un vert terni se
@@ -165,6 +159,8 @@
 .taken {
   display: grid;
   place-items: center;
+  // Celle des boutons : trois sortes pleines, et plus aucun ne donne sa hauteur à la ligne.
+  min-height: 40px;
   border: 1px dashed var(--ion-color-medium);
   border-radius: 4px;
   color: var(--ion-color-medium);

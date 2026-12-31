@@ -44,9 +44,8 @@ app-notice {
     }
   }
 
-  /* Le geste qui règle le problème : une cible de 48 px. */
+  /* Le geste qui règle le problème. Sa hauteur et sa zone touchée viennent de `styles.scss` (`touch-target`). */
   ion-button {
-    min-height: 48px;
     margin: 8px 0 0;
   }
 

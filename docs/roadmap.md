@@ -1048,11 +1048,13 @@ désigne un risque et l'endroit où chercher s'il se manifeste.
 Les règles : [conventions.md](conventions.md#un-écran-se-comprend-sans-quon-lexplique).
 
 Les trois écarts relevés le 2026-12-30 sont corrigés : le bouton d'envoi dit pourquoi il est bloqué, « Reduce only »
-n'a plus de protections, et « + Latent », « + TP », « + SL » font 48 px, comme les boutons du formulaire d'ordre
+n'a plus de protections, et « + Latent », « + TP », « + SL » se touchent sur 48 px, comme les boutons du formulaire d'ordre
 ([market-orders.md](market-orders.md#pourquoi-un-ordre-est-bloqué)).
 
-⚠️ L'app n'a pas été relue écran par écran : d'autres boutons font sans doute moins de 48 px. À reprendre quand on touche
-à l'écran.
+⚠️ L'app n'a pas été relue écran par écran : un `ion-button` sans la classe `touch-target` fait 36 px, 27 en
+`size="small"`, sans zone ajoutée. C'est le cas de « Review trailing stop » (`trailing-stop-form`) et de « Refresh » dans la confirmation
+d'un ordre au marché. À reprendre quand on touche à l'écran. La zone de 48 px, vue au navigateur, reste
+à essayer au doigt.
 
 Un quatrième l'est aussi : la fermeture, le trailing stop et l'ajout d'une protection bloquaient leur bouton sans un mot
 quand un champ était vide ([market-orders.md](market-orders.md#pourquoi-un-ordre-est-bloqué)). Vu dans l'app

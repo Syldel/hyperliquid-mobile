@@ -396,8 +396,8 @@ terni, ne se lisait pas comme un problème.
   ([Notification](https://carbondesignsystem.com/components/notification/usage/)), en plus de l'état
   d'erreur du champ.
 - **Une chose qui attend** prend `busy` : l'indicateur remplace l'icône.
-- **Un message n'est pas un bouton.** Le geste qui règle le problème est un `ion-button` dans le cadre, à
-  48 px. Sur Bot Strategies, tout l'encadré rouge se touchait, et rien ne le disait.
+- **Un message n'est pas un bouton.** Le geste qui règle le problème est un `ion-button` dans le cadre.
+  Sur Bot Strategies, tout l'encadré rouge se touchait, et rien ne le disait.
 
 Restent du simple texte, parce que tout encadrer ferait perdre son sens au cadre :
 
@@ -465,13 +465,26 @@ Vide, plein, en erreur, en attente, éteint : une proposition les liste et les m
 vérification passe par chacun, et le compte rendu nomme ceux qui n'ont pas été vus. L'état
 « plein » de « + TP » n'avait été ni montré ni annoncé ; c'est l'utilisateur qui l'a trouvé.
 
-### Une cible au doigt fait 48 px
+### Un bouton se dessine à 40 px et se touche à 48
 
-C'est la recommandation d'Android, 48 × 48 dp
-([Make apps more accessible](https://developer.android.com/guide/topics/ui/accessibility/apps)) ;
-le plancher de la WCAG est à 24 px (2.5.8). Ce qui compte est la zone touchée, pas le dessin :
-une petite icône peut avoir une grande marge intérieure. Une bonne part de l'existant est à
-44 px ; ce qui est neuf ou repris passe à 48.
+Les 48 × 48 dp d'Android sont ceux de la **zone touchée**, qui peut dépasser le dessin
+([Touch target size](https://support.google.com/accessibility/android/answer/7101858?hl=en)). Le
+bouton de Google, lui, se dessine à 40 dp, 32 pour le petit (`ButtonSmallTokens.kt` et
+`ButtonXSmallTokens.kt`, Material 3 pour Compose), et sa zone s'étend seule. La WCAG demande 24 px
+au moins (2.5.8), 44 à son niveau le plus strict (2.5.5).
+
+| bouton                                                        | dessin | zone touchée |
+| ------------------------------------------------------------- | ------ | ------------ |
+| courant, et celui d'un `app-notice`                           | 40 px  | 48 px        |
+| celui qui envoie un ordre ou y mène, et son voisin « Cancel » | 48 px  | 48 px        |
+| sans cadre visible (une croix, un « Add » en texte)           | —      | 48 px        |
+
+- La classe `touch-target` donne les deux tailles à un `ion-button` ; ceux d'un `app-notice` les ont sans rien
+  demander (`src/styles.scss`).
+- Le débord fait 4 px en haut et en bas : deux boutons superposés gardent 8 px d'écart, et un parent en
+  `overflow: hidden` (une `ion-list` en `inset`) laisse 4 px de marge intérieure.
+- Dessinés à 48 px le 2026-12-31, les boutons ont paru trop grands le jour même : la règle parlait déjà de la
+  zone touchée, le code avait agrandi le dessin.
 
 Où en sont les écrans :
 [roadmap.md](roadmap.md#les-écrans-face-aux-règles-décran--cinq-écarts-corrigés-2026-12-31).

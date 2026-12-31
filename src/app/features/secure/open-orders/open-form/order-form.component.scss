@@ -29,11 +29,10 @@
   // l'écran (mesuré le 2026-11-12).
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  padding: 0 10px;
+  // Les 4 px que `touch-target` ajoute sous le doigt : la liste autour est en `overflow: hidden`.
+  padding: 4px 10px;
 
   ion-button {
-    // Une cible de 48 px (`docs/conventions.md`) : 38 px jusqu'au 2026-12-31, le reste en marge.
-    height: 48px;
     --border-radius: 8px;
     --padding-top: 10px;
     --padding-bottom: 10px;

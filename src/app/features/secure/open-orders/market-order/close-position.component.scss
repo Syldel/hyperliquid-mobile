@@ -78,6 +78,8 @@ app-notice {
   margin-top: 16px;
 
   ion-button {
+    // Le bouton qui mène à l'envoi : dessiné à 48 px, comme sa zone touchée (`docs/conventions.md`).
+    min-height: 48px;
     margin: 0;
   }
 }
