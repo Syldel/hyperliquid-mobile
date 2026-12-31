@@ -66,37 +66,36 @@
       <!-- Le marché se juge sur la valeur du formulaire, pas sur la paire
            enregistrée : la bannière décrit ce qu'on s'apprête à enregistrer. -->
       @if (showDeadMarket()) {
-        <div class="stalled">
-          <ion-icon name="alert-circle-outline" aria-hidden="true" />
-          <div class="stalled__text">
-            <strong class="stalled__title">
+        <app-notice tone="danger">
+          <p>
+            <strong>
               {{
                 marketStatus() === 'delisted'
                   ? 'This market is delisted'
                   : 'This market does not exist'
               }}
             </strong>
-            <span class="stalled__why">
-              @if (marketStatus() === 'delisted') {
-                @if (marketDexName()) {
-                  {{ marketDexName() }} has wound down its markets, and Hyperliquid no longer lists
-                  “{{ formValue().pairName }}”.
-                } @else {
-                  Hyperliquid no longer lists “{{ formValue().pairName }}”.
-                }
-                It can no longer trade — no entry, no exit, no signal.
+          </p>
+          <p>
+            @if (marketStatus() === 'delisted') {
+              @if (marketDexName()) {
+                {{ marketDexName() }} has wound down its markets, and Hyperliquid no longer lists
+                “{{ formValue().pairName }}”.
               } @else {
-                @if (marketDexName()) {
-                  {{ marketDexName() }} does not carry “{{ formValue().pairName }}”.
-                } @else {
-                  No exchange catalogue carries “{{ formValue().pairName }}”.
-                }
-                The bot has nothing to route this pair on.
+                Hyperliquid no longer lists “{{ formValue().pairName }}”.
               }
-              Pick another market above, or close without saving.
-            </span>
-          </div>
-        </div>
+              It can no longer trade — no entry, no exit, no signal.
+            } @else {
+              @if (marketDexName()) {
+                {{ marketDexName() }} does not carry “{{ formValue().pairName }}”.
+              } @else {
+                No exchange catalogue carries “{{ formValue().pairName }}”.
+              }
+              The bot has nothing to route this pair on.
+            }
+            Pick another market above, or close without saving.
+          </p>
+        </app-notice>
       }
     </ion-list>
 
@@ -125,53 +124,51 @@
         </ion-select>
       </ion-item>
       @if (showStalledStrategy()) {
-        <div class="stalled">
-          <ion-icon name="alert-circle-outline" aria-hidden="true" />
-          <div class="stalled__text">
-            <strong class="stalled__title">
+        <app-notice tone="danger">
+          <p>
+            <strong>
               {{
                 editPair()?.enabled
                   ? 'Enabled, but the bot is not running this pair'
                   : 'The bot cannot run this pair as configured'
               }}
             </strong>
-            <span class="stalled__why">
-              @if (storedExchangeUndeclared()) {
-                The bot no longer declares any strategy for “{{ editExchangeKey() }}”.
-              } @else if (storedStrategyStatus() === 'missing-shortname') {
-                @if (editPair()?.strategy?.name) {
-                  The saved strategy “{{ editPair()?.strategy?.name }}” carries no identifier the
-                  bot can route on.
-                } @else {
-                  No strategy is saved on this pair.
-                }
+          </p>
+          <p>
+            @if (storedExchangeUndeclared()) {
+              The bot no longer declares any strategy for “{{ editExchangeKey() }}”.
+            } @else if (storedStrategyStatus() === 'missing-shortname') {
+              @if (editPair()?.strategy?.name) {
+                The saved strategy “{{ editPair()?.strategy?.name }}” carries no identifier the bot
+                can route on.
               } @else {
-                “{{ editPair()?.strategy?.name }}” is no longer offered by the bot.
+                No strategy is saved on this pair.
               }
-              It is skipped on every cycle — no entry, no exit, no signal.
-              @if (filteredStrategies().length) {
-                Pick a strategy below to make this pair runnable.
-              } @else {
-                No strategy can be picked for the selected exchange — switch exchange, or disable
-                the pair.
-              }
-            </span>
-          </div>
-        </div>
+            } @else {
+              “{{ editPair()?.strategy?.name }}” is no longer offered by the bot.
+            }
+            It is skipped on every cycle — no entry, no exit, no signal.
+            @if (filteredStrategies().length) {
+              Pick a strategy above to make this pair runnable.
+            } @else {
+              No strategy can be picked for the selected exchange — switch exchange, or disable the
+              pair.
+            }
+          </p>
+        </app-notice>
       }
       @if (showUndeclaredExchange()) {
-        <div class="stalled stalled--warning">
-          <ion-icon name="alert-circle-outline" aria-hidden="true" />
-          <div class="stalled__text">
-            <strong class="stalled__title">
-              No strategy for “{{ undeclaredExchange() | titlecase }}”
-            </strong>
-            <span class="stalled__why">
-              The bot declares no strategy for this exchange, so there is nothing to pick. Choosing
-              another exchange’s strategy would save a pair the bot cannot route.
-            </span>
-          </div>
-        </div>
+        <!-- Gris : ce message n'accuse pas la paire, il constate une absence. Le rouge reste à la
+             paire que le bot n'exécute pas. -->
+        <app-notice tone="info">
+          <p>
+            <strong>No strategy for “{{ undeclaredExchange() | titlecase }}”</strong>
+          </p>
+          <p>
+            The bot declares no strategy for this exchange, so there is nothing to pick. Choosing
+            another exchange’s strategy would save a pair the bot cannot route.
+          </p>
+        </app-notice>
       }
     </ion-list>
 
@@ -240,53 +237,35 @@
           <ion-icon slot="end" name="chevron-forward-outline" />
         </ion-item>
 
-        <!-- `warning-shade` et non `ion-text color="warning"` : la base jaune d'Ionic tient 1,59:1
-             en clair, un échec connu (docs/theming.md, « Ce qui reste ») à ne pas reproduire. -->
         @if (usesRules() && unlinkedPick(); as name) {
-          <ion-item lines="none">
-            <ion-label class="ion-text-wrap">
-              <p class="unlinked-pick">
-                “{{ name }}” has changes not on your account yet: this pair keeps a copy of it,
-                without a link to the library.
-              </p>
-            </ion-label>
-          </ion-item>
+          <app-notice tone="warning">
+            “{{ name }}” has changes not on your account yet: this pair keeps a copy of it, without
+            a link to the library.
+          </app-notice>
         }
 
+        <!-- `rulesReady` : des règles utilisables, et quelque chose qui agit — un côté allumé, un
+             latent ou une protection actifs (`blockCanAct`). Il manque un choix et l'enregistrement
+             l'attend : gris, comme toute saisie manquante. -->
         @if (usesRules() && !rulesReady()) {
-          <ion-item lines="none">
-            <ion-label class="ion-text-wrap">
-              <ion-text color="warning">
-                <!-- `rulesReady` : des règles utilisables, et quelque chose qui agit — un côté
-                     allumé, un latent ou une protection actifs (`blockCanAct`). -->
-                <p>
-                  The bot cannot run this yet: it needs a side whose rules are on and usable, a
-                  latent entry or a protection.
-                </p>
-              </ion-text>
-            </ion-label>
-          </ion-item>
+          <app-notice tone="info">
+            The bot cannot run this yet: it needs a side whose rules are on and usable, a latent
+            entry or a protection.
+          </app-notice>
         }
       </ion-list>
 
       @if (serverIssues().length > 0) {
-        <ion-list inset>
-          <ion-item lines="none">
-            <ion-label>
-              <h3>The bot rejected this strategy</h3>
-            </ion-label>
-          </ion-item>
+        <app-notice tone="danger" class="server-issues">
+          <p><strong>The bot rejected this strategy</strong></p>
           @for (issue of serverIssues(); track issue.path + issue.code) {
-            <ion-item>
-              <ion-label class="ion-text-wrap">
-                <ion-text color="danger">
-                  <p>{{ issuePath(issue) }}</p>
-                </ion-text>
-                <p>{{ issue.message }}</p>
-              </ion-label>
-            </ion-item>
+            <p>
+              <strong>{{ issuePath(issue) }}</strong>
+              <br />
+              {{ issue.message }}
+            </p>
           }
-        </ion-list>
+        </app-notice>
       }
     }
 
@@ -346,7 +325,7 @@
         </ion-range>
       </ion-item>
       @if (!isLoadingCapital() && ratioWarning(); as warning) {
-        <p class="ratio__minimum">{{ warning }}</p>
+        <app-notice tone="warning" class="ratio__minimum">{{ warning }}</app-notice>
       }
     </ion-list>
 

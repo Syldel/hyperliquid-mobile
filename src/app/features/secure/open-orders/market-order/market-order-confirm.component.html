@@ -16,29 +16,30 @@
     <span class="muted">· market (IOC){{ reduceOnly() ? ' · reduce only' : '' }}</span>
   </p>
   @if (positionEffect(); as effect) {
-    <p
-      class="effect"
-      [class.effect--warning]="effect.kind === 'flips'"
-      [attr.role]="effect.kind === 'flips' ? 'alert' : null"
-    >
-      {{ effect.text }}
-    </p>
+    @if (effect.kind === 'flips') {
+      <app-notice tone="warning">{{ effect.text }}</app-notice>
+    } @else {
+      <p class="effect">{{ effect.text }}</p>
+    }
   }
 
   @if (loading() && !snapshot()) {
-    <div class="loading">
-      <ion-spinner name="crescent" />
-      Reading the order book…
-    </div>
+    <app-notice tone="info" [busy]="true">Reading the order book…</app-notice>
   }
 
-  @if (loadError(); as message) {
-    <p class="notice notice--high" role="alert">{{ message }}</p>
-  }
-  @if (unavailableReason(); as reason) {
-    <p class="notice notice--high" role="alert">
-      No price to bound the order: {{ reason }} Nothing can be sent.
-    </p>
+  @if (loadError() || unavailableReason()) {
+    <app-notice tone="danger">
+      @if (loadError(); as message) {
+        {{ message }}
+      } @else {
+        No price to bound the order: {{ unavailableReason() }} Nothing can be sent.
+      }
+      <div>
+        <ion-button fill="outline" color="danger" [disabled]="loading()" (click)="refresh()">
+          Retry
+        </ion-button>
+      </div>
+    </app-notice>
   }
 
   @if (snapshot(); as snap) {
@@ -139,13 +140,13 @@
     }
 
     @if (changes().length) {
-      <p class="notice notice--high" role="alert">
+      <app-notice tone="danger">
         Changed since you read it:
         @for (c of changes(); track c.id) {
           {{ c.text }}{{ $last ? '.' : ';' }}
         }
         Nothing was sent: check, then confirm again.
-      </p>
+      </app-notice>
     }
 
     <div class="freshness">
@@ -163,12 +164,6 @@
         Refresh
       </ion-button>
     </div>
-  }
-
-  @if (loadError() || unavailableReason()) {
-    <ion-button size="small" fill="outline" [disabled]="loading()" (click)="refresh()">
-      Retry
-    </ion-button>
   }
 
   <p class="muted small">

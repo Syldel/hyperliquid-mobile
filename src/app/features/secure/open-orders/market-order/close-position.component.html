@@ -19,7 +19,7 @@
   </p>
 
   @if (metaError(); as message) {
-    <p class="notice notice--high" role="alert">{{ message }}</p>
+    <app-notice tone="danger">{{ message }}</app-notice>
   }
 
   <div class="percents" role="group" aria-label="Share of the position">
@@ -41,7 +41,7 @@
       <ion-label position="stacked" class="ion-text-wrap">
         <div>Size to close</div>
         @if (sz() && isSizeInvalid()) {
-          <div class="hint notice--high">Between 0 and the position size</div>
+          <div class="hint hint--wrong">Between 0 and the position size</div>
         }
       </ion-label>
       <ion-input
@@ -55,15 +55,13 @@
     <!-- Hors du libellé empilé : Ionic le réduit à 75 %, et une phrase de trois lignes y
          recouvrait la valeur saisie (mesuré le 2026-11-12 à 360 px). -->
     @if (!(sz() && isSizeInvalid()) && closeRefusal(); as refusal) {
-      <ion-item lines="full" class="field-notice">
-        <ion-label class="ion-text-wrap notice--high" role="alert">{{ refusal }}</ion-label>
-      </ion-item>
+      <app-notice tone="danger">{{ refusal }}</app-notice>
     }
     <ion-item lines="none">
       <ion-label position="stacked">
         <div>Max slippage %</div>
         @if (isSlippageInvalid()) {
-          <div class="hint notice--high">{{ slippageBounds.min }} – {{ slippageBounds.max }} %</div>
+          <div class="hint hint--wrong">{{ slippageBounds.min }} – {{ slippageBounds.max }} %</div>
         }
       </ion-label>
       <ion-input
@@ -75,15 +73,13 @@
       />
     </ion-item>
     @if (!isSlippageInvalid() && slippageWarning(); as warning) {
-      <ion-item lines="none" class="field-notice">
-        <ion-label class="ion-text-wrap notice--caution" role="alert">{{ warning }}</ion-label>
-      </ion-item>
+      <app-notice tone="warning">{{ warning }}</app-notice>
     }
   </ion-list>
 
   <p class="section-label">TP / SL on {{ coin() }}</p>
   @if (protectiveError(); as message) {
-    <p class="notice notice--caution">{{ message }}</p>
+    <app-notice tone="warning">{{ message }}</app-notice>
   } @else if (protective() === null) {
     <p class="muted small">
       <ion-spinner name="crescent" />
@@ -104,16 +100,13 @@
   }
 
   @if (checkingPosition()) {
-    <p class="muted">
-      <ion-spinner name="crescent" />
-      Re-reading the position…
-    </p>
+    <app-notice tone="info" [busy]="true">Re-reading the position…</app-notice>
   }
   @if (outcome(); as o) {
-    <p class="notice" [class]="'notice notice--' + o.tone" role="status">{{ o.text }}</p>
+    <app-notice [tone]="o.tone">{{ o.text }}</app-notice>
   }
   @if (error(); as message) {
-    <p class="notice notice--high" role="alert">{{ message }}</p>
+    <app-notice tone="danger">{{ message }}</app-notice>
   }
 
   <div class="actions">

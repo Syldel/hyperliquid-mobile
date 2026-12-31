@@ -1,5 +1,6 @@
 import { DecimalPipe } from '@angular/common';
 import { OrderToastService } from '@services/order-toast.service';
+import { NoticeComponent, type NoticeTone } from '@shared/components/notice/notice.component';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -83,6 +84,7 @@ import { MarketOrderService } from './market-order.service';
     IonLabel,
     IonInput,
     IonSpinner,
+    NoticeComponent,
   ],
   templateUrl: './close-position.component.html',
   styleUrls: ['./close-position.component.scss'],
@@ -112,7 +114,7 @@ export class ClosePositionComponent implements OnInit {
 
   readonly sending = signal(false);
   readonly error = signal<string | null>(null);
-  readonly outcome = signal<{ tone: 'caution' | 'high'; text: string } | null>(null);
+  readonly outcome = signal<{ tone: NoticeTone; text: string } | null>(null);
   /** Une fermeture exécutée, même en partie : la feuille ne renvoie plus rien. */
   readonly locked = signal(false);
   readonly checkingPosition = signal(false);
@@ -266,7 +268,7 @@ export class ClosePositionComponent implements OnInit {
         this.locked.set(true);
         this.capital.invalidate();
         this.outcome.set({
-          tone: 'caution',
+          tone: 'warning',
           text: `Partially closed: ${outcome.totalSz} of ${outcome.requestedSz} @ ${outcome.avgPx}. The rest was cancelled: the book did not hold it within the max slippage.`,
         });
         return;
@@ -289,7 +291,7 @@ export class ClosePositionComponent implements OnInit {
       next: (szi) => {
         this.checkingPosition.set(false);
         this.outcome.set({
-          tone: 'caution',
+          tone: 'warning',
           text:
             szi === null
               ? `Position re-read: no open position on ${coin} any more.`
@@ -299,7 +301,7 @@ export class ClosePositionComponent implements OnInit {
       error: (error: unknown) => {
         this.checkingPosition.set(false);
         this.outcome.set({
-          tone: 'high',
+          tone: 'danger',
           text: `The position could not be re-read (${extractErrorMessage(error as Error)}): check it on Hyperliquid before sending again.`,
         });
       },

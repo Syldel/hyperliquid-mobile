@@ -49,6 +49,7 @@ import { AvailableCapitalService } from '@services/available-capital.service';
 import { describeCapitalGap, type AvailableCapital } from '@utils/available-capital.utils';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
 import { BotService } from '@services/bot.service';
+import { NoticeComponent } from '@shared/components/notice/notice.component';
 import { MarketPickerModalComponent } from '@shared/components/market-picker-modal/market-picker-modal.component';
 import {
   ChartInterval,
@@ -172,6 +173,7 @@ export interface TradingPairModalResult {
     IonNote,
     IonText,
     IonInput,
+    NoticeComponent,
   ],
   templateUrl: './trading-pair-modal.component.html',
   changeDetection: ChangeDetectionStrategy.OnPush,

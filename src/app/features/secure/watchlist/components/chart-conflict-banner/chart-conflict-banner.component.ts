@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { IonButton } from '@ionic/angular/standalone';
+import { NoticeComponent } from '@shared/components/notice/notice.component';
 import type { ChartSide } from '../../utils/chart-merge.util';
 
 /**
@@ -19,7 +20,7 @@ import type { ChartSide } from '../../utils/chart-merge.util';
   selector: 'app-chart-conflict-banner',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IonButton],
+  imports: [IonButton, NoticeComponent],
   templateUrl: './chart-conflict-banner.component.html',
   styleUrl: './chart-conflict-banner.component.scss',
 })

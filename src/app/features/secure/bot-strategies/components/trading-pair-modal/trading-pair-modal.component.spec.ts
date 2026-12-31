@@ -389,6 +389,16 @@ describe('TradingPairModalComponent stalled strategy notice', () => {
   let fixture: ComponentFixture<TradingPairModalComponent>;
   let component: TradingPairModalComponent;
 
+  /** Les messages à l'écran, avec leur ton : gris s'il manque un choix, rouge si la paire ne tourne pas. */
+  const notices = () => {
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    return [...host.querySelectorAll('app-notice')].map((el) => ({
+      tone: el.getAttribute('data-tone'),
+      text: el.textContent?.replace(/\s+/g, ' ').trim(),
+    }));
+  };
+
   function mount(edited: TradingPair | undefined, metadata = of(META)): void {
     TestBed.configureTestingModule({
       imports: [TradingPairModalComponent],
@@ -430,6 +440,9 @@ describe('TradingPairModalComponent stalled strategy notice', () => {
 
     expect(component.storedStrategyStatus()).toBe('missing-shortname');
     expect(component.showStalledStrategy()).toBe(true);
+    expect(notices()).toEqual([
+      { tone: 'danger', text: expect.stringContaining('It is skipped on every cycle') as string },
+    ]);
   });
 
   it('announces a strategy the catalogue no longer offers', () => {
@@ -661,6 +674,11 @@ describe('TradingPairModalComponent exchange-scoped catalogue', () => {
     expect(component.filteredStrategies()).toEqual([]);
     expect(component.undeclaredExchange()).toBe('kraken');
     expect(component.showUndeclaredExchange()).toBe(true);
+    // Gris : le message n'accuse pas la paire, il dit qu'il n'y a rien à choisir.
+    fixture.detectChanges();
+    const notice = (fixture.nativeElement as HTMLElement).querySelector('app-notice');
+    expect(notice?.getAttribute('data-tone')).toBe('info');
+    expect(notice?.textContent).toContain('No strategy for “Kraken”');
   });
 
   it('names the exchange, not the strategy, when the stored exchange is gone', () => {
@@ -691,7 +709,7 @@ describe('TradingPairModalComponent exchange-scoped catalogue', () => {
     fixture.detectChanges();
 
     expect(component.filteredStrategies().length).toBeGreaterThan(0);
-    expect(text()).toContain('Pick a strategy below');
+    expect(text()).toContain('Pick a strategy above');
     expect(text()).not.toContain('No strategy can be picked');
   });
 
@@ -932,6 +950,11 @@ describe('TradingPairModalComponent — what saving writes', () => {
       );
       expect(modalCtrl.dismissed).toHaveLength(0);
       expect(component.serverIssues().map((issue) => issue.code)).toEqual(['MISSING_ANCHOR']);
+
+      fixture.detectChanges();
+      const refusal = (fixture.nativeElement as HTMLElement).querySelector('.server-issues');
+      expect(refusal?.getAttribute('data-tone')).toBe('danger');
+      expect(refusal?.textContent).toContain('Missing anchor.');
     });
   });
 
@@ -1324,6 +1347,11 @@ describe('TradingPairModalComponent — what saving writes', () => {
       expect(component.strategyCopy()).toBe(RULES);
       expect(component.provenance()).toBeNull();
       expect(component.unlinkedPick()).toBe('From the library');
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      expect(host.querySelector('app-notice[data-tone="warning"]')?.textContent).toContain(
+        '“From the library” has changes not on your account yet',
+      );
       expect('provenance' in (await saved())).toBe(false);
     });
 

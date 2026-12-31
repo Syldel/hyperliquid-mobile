@@ -105,7 +105,7 @@
     <p class="entry-price-hint">Entry (limit) price: {{ mainLimitPx | number: '1.2-6' }}</p>
   </div>
   @if (refusal(); as refusal) {
-    <p class="minimum-refusal" role="alert">{{ refusal }}</p>
+    <app-notice [tone]="refusal.tone">{{ refusal.text }}</app-notice>
   }
 </ion-content>
 

@@ -178,7 +178,7 @@ describe('TradeExplanationModalComponent', () => {
 
     const host = await mount();
 
-    expect(host.querySelector('.warning')?.textContent).toContain(
+    expect(host.querySelector('app-notice[data-tone="danger"]')?.textContent).toContain(
       'is not the same in the replay. Reload the chart.',
     );
     expect(host.querySelector('.trace')).toBeNull();
@@ -190,7 +190,7 @@ describe('TradeExplanationModalComponent', () => {
 
     const host = await mount();
 
-    expect(host.querySelector('.warning')?.textContent).toContain(
+    expect(host.querySelector('app-notice[data-tone="danger"]')?.textContent).toContain(
       'The explanation has 0 exit(s) for a position with 1.',
     );
     expect(host.querySelector('.trace')).toBeNull();

@@ -34,6 +34,7 @@ import type {
 import { backtestSideBadge } from '@utils/order-labels.util';
 import { addIcons } from 'ionicons';
 import { locateOutline } from 'ionicons/icons';
+import { NoticeComponent } from '@shared/components/notice/notice.component';
 import { SideBadgeComponent } from '@shared/components/side-badge/side-badge.component';
 import { POSITION_COLORS } from '../../services/strategy-positions-pane.service';
 import {
@@ -140,6 +141,7 @@ const HOLD_LABEL = 'Buy and hold';
     IonText,
     EquityCurveComponent,
     SideBadgeComponent,
+    NoticeComponent,
   ],
   templateUrl: './backtest-report-modal.component.html',
   styleUrls: ['./backtest-report-modal.component.scss'],

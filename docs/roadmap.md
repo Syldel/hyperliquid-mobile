@@ -1054,21 +1054,39 @@ n'a plus de protections, et « + Latent », « + TP », « + SL » font 48 px, c
 ⚠️ L'app n'a pas été relue écran par écran : d'autres boutons font sans doute moins de 48 px. À reprendre quand on touche
 à l'écran.
 
+⚠️ Trois feuilles bloquent encore leur bouton sans dire pourquoi quand un champ est **vide** (vu le 2026-12-31) :
+« Review » du trailing stop, dès l'ouverture puisque le retracement est vide, « Add order » d'une protection, et
+« Review » d'une fermeture dont on efface la taille. Une valeur fausse, elle, y est expliquée.
+
 Reste un cas voisin, noté dans [market-orders.md](market-orders.md#aucune-protection-avec--reduce-only-) : un ordre sans
 « Reduce only » qui réduit une position, avec un stop attaché.
 
 ## Les écrans qui n'ont pas encore `app-notice` (2026-12-31)
 
-Les messages importants ont une seule forme ([conventions.md](conventions.md#un-message-important-a-une-seule-forme)), et
-seul le formulaire d'ordre l'a prise. Restent, relevés dans les feuilles de style :
+Les messages importants ont une seule forme ([conventions.md](conventions.md#un-message-important-a-une-seule-forme)).
+L'ont prise : le formulaire d'ordre, la fermeture, la confirmation au marché, le trailing stop, la protection, la fiche
+d'une paire, la page Bot Strategies, le conflit d'un chart, les notes du rapport de backtest et l'explication d'un trade.
 
-- `close-position`, `market-order-confirm` et `trailing-stop-form` : `.notice`, du texte en couleur, recopié trois fois ;
-- `protective-order-form` : `.minimum-refusal`, un petit texte rouge ;
-- `trading-pair-modal` et la page Bot Strategies : `.stalled`, le cadre dont `app-notice` est tiré, recopié deux fois ;
-- `chart-conflict-banner` : un cadre jaune sans fond ;
-- `backtest-report-modal` et `trade-explanation-modal` : `.warning`, un texte jaune de 12 px.
+La première liste de cette section ne citait que ceux-là : elle ne relevait que quelques noms de classe. Restent, relevés
+dans les gabarits et les feuilles de style :
 
-⚠️ La bordure jaune ne tient 3:1 que de peu en clair, sur le fond de page (3,14) : la remesurer sur une carte grise.
+- **les ordres ouverts** : dans `open-order-detail`, l'ordre introuvable (`order-not-found`), la modification refusée
+  (`edit-refusal`), le déclencheur illisible et l'ordre déclenché resté bloqué (`stuck-triggered`) ;
+- **l'éditeur de stratégie** : `strategy-builder-modal` (`.sheet-problem` et les autres textes en couleur, dont un cadre
+  rouge et une barre jaune), `strategy-import-modal`, `order-editor` (`.hint--error`), `anchor-editor-modal`,
+  `operand-editor-modal` et `expression-picker-modal` (`ion-note`) ;
+- **la bibliothèque** : `strategies.page` (`.sync-problem`) et `marketplace-tab` (`.failed`) ;
+- **le chart** : `watchlist-detail` (`.strip-note`, `.chart-error`) et la liste « What the simulation ran into » du
+  rapport de backtest ;
+- **les sélecteurs** : `market-picker-modal` et `indicator-picker` (jaune de base, 1,59:1 en clair), `dex-selector` ;
+- **le reste** : `refreshable-layout` (`.stale-bar`, `.icon-note`, donc toutes les pages de liste), `agent-wallet`,
+  `wallet-form` (`.error-message`).
+
+Les notes sous un champ (configuration des URL, connexion, fiche d'une paire) et les raisons portées par une ligne
+(`strategy-side`, `open-orders`, `watchlist-card`) restent du simple texte : c'est la règle.
+
+⚠️ La bordure jaune ne tient 3:1 que de peu en clair, sur le fond de page (3,14) : la remesurer sur une carte grise. Aucun
+des écrans convertis n'en pose une ailleurs que sur ce fond.
 
 `agent-expiry-notice` et le bandeau de version gardent leur forme : ce sont des rappels qui accompagnent tout l'écran, pas
 un message sur ce qu'on est en train de faire. Une ligne discrète pour le premier a été choisie le 2026-11-05.

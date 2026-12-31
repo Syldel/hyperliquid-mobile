@@ -23,10 +23,10 @@
     <p class="note">Replaying the backtest…</p>
   } @else if (error(); as message) {
     <!-- Le refus du bot, tel quel : il dit pourquoi, et quoi faire. -->
-    <div class="warning">
-      <p>This trade cannot be explained.</p>
+    <app-notice tone="danger">
+      <p><strong>This trade cannot be explained</strong></p>
       <p>{{ message }}</p>
-    </div>
+    </app-notice>
   } @else {
     @for (section of sections(); track $index) {
       <h2>{{ section.title }}</h2>

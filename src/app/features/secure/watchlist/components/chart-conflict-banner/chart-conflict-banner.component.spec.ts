@@ -36,6 +36,13 @@ describe('ChartConflictBannerComponent', () => {
     );
   });
 
+  // Le chart reste utilisable, il n'est seulement pas envoyé : un risque, pas une faute.
+  it('warns without calling the conflict an error', () => {
+    const { host } = create({ conflicts: ['Interval: 4H here, 1D on the account'] });
+
+    expect(host.querySelector('app-notice')?.getAttribute('data-tone')).toBe('warning');
+  });
+
   it('offers one choice for the whole chart, and tells which side was kept', () => {
     const { buttons, kept } = create({ conflicts: ['Interval: 4H here, 1D on the account'] });
 

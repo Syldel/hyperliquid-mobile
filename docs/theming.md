@@ -130,12 +130,10 @@ Aucune combinaison ne franchit le seuil vers le bas en clair, mais dégrader un
 thème sain pour en réparer un autre n'a pas de sens : la règle est posée dans
 `src/styles.scss`, **en sombre seulement**, via `when-dark`.
 
-Le même travers touche `.stalled__why`, la ligne d'explication d'un bandeau
-d'alerte, qui se distingue de son titre en prenant `--ion-color-danger-shade` :
-6,26:1 en clair — la nuance y est gratuite — mais 4,16:1 en sombre. Elle prend
-donc la couleur du titre en sombre, la hiérarchie reposant alors sur la
-typographie seule (700, majuscules, interlettré). Même règle, même endroit, et
-elle couvre d'un coup les deux composants qui recopient ce bandeau.
+Le même travers touchait la ligne d'explication d'un bandeau d'alerte, écrite en
+`--ion-color-danger-shade` : 6,26:1 en clair, mais 4,16:1 en sombre. Ces bandeaux
+sont passés à `app-notice` le 2026-12-31, où tout le texte a la couleur du ton et
+où seule la graisse distingue le titre.
 
 Un `shade` n'est pas condamné pour autant : celui de `warning` (`#e0b52b`) tient
 6,56:1 en sombre. C'est la marge de la couleur qui décide, pas le principe.
@@ -274,8 +272,9 @@ unité du fond en sombre.
 
 ### Un fond teinté de la couleur de son propre texte
 
-L'app écrit partout le même idiome, recopié dans **quatre fichiers** (depuis le 2026-12-31, un message
-prend `app-notice`, qui le porte une fois pour toutes) :
+Un même idiome, longtemps recopié d'écran en écran. Depuis le 2026-12-31, un message prend
+`app-notice`, qui le porte une fois pour toutes ; il n'en reste de copie que dans
+`strategy-builder-modal` et `user-fills` :
 
 ```scss
 border: 1px solid var(--ion-color-danger);
@@ -311,6 +310,15 @@ perte, 4,29 → 5,31) et `trading-pair-modal` (bandeau, 3,42/4,29 → 5,31 ; plu
 aucun échec dans la modale). La variante `--warning` du même bandeau garde son
 `warning-shade` : `#e0b52b` tient 6,56:1, le jaune est assez clair pour que la
 mauvaise direction ne coûte rien.
+
+**Un message teinté sur une ligne teintée** (2026-12-31). La page Bot Strategies pose un message rouge
+sur la ligne, déjà rosée à 6 %, d'une paire que le bot n'exécute pas : les deux teintes s'ajoutent. Mesuré
+à 360 px : texte **4,64:1** en clair et **5,19:1** en sombre, bordure 5,55 et 6,03. Le clair passe de
+justesse : ne pas foncer l'une des deux teintes sans remesurer.
+
+⚠️ `ion-label` impose sa couleur à ses paragraphes. Dans une ligne de liste, le texte du message restait
+gris, à **3,93:1** en clair, alors que ses règles disaient rouge. `app-notice` le reprend
+(`.notice-content p`). Un composant posé dans un `ion-label` se mesure là, pas seulement sur une page.
 
 ### Le vert de succès, descendu pour le thème clair
 
@@ -381,7 +389,7 @@ rôles** :
 | variable                    | rôle dans l'app                                      |
 | --------------------------- | ---------------------------------------------------- |
 | `--ion-color-warning`       | un aplat ou une bordure — pastille, bandeau, contour |
-| `--ion-color-warning-shade` | du **texte** — six règles, dans trois feuilles       |
+| `--ion-color-warning-shade` | du **texte**                                         |
 
 Le `shade` d'Ionic n'est qu'à 12 % sous sa base : il reste un jaune. Et un jaune
 ne peut pas atteindre 4,5:1 sur du blanc **en restant jaune** — il faut descendre
@@ -402,19 +410,17 @@ Mesuré après : le rapport de backtest passe de **1 échec à 0** en clair (50
 ⚠️ Ce que cela **ne** corrige pas : tout ce qui arrive par `color="warning"`,
 qui prend la base et non le `shade` — voir « Ce qui reste ».
 
-⚠️ Le bandeau teinté de `trading-pair-modal` n'a pas été observé non plus, pour
-la même raison que `protective-modal` ci-dessus. Calculé sur les deux fonds
-possibles, puisque la feuille ne dit pas sur lequel il atterrit : **5,11:1** s'il
-tombe sur le fond de page, **4,68:1** s'il tombe sur une carte en `step-50`. Les
-deux passent, mais le second de justesse — c'est la mesure qui trancherait, et
-elle n'a pas été faite.
+Les messages jaunes de `trading-pair-modal` tombent sur le fond de page, et non
+sur une carte grise : **5,11:1**, mesuré le 2026-12-31. Sur une carte en `step-50`,
+le calcul donne 4,68:1.
 
 ### Un contour jaune n'a pas besoin du contraste d'un texte
 
-Le bandeau de conflit d'un chart (`chart-conflict-banner`) a d'abord pris la base, qui disparaît sur le
-blanc, puis le `shade`. Celui-ci est fait pour du texte : à 1 px, il se lit **brun** et non jaune (retour
-de l'utilisateur, 2026-12-22). Un contour doit tenir 3:1 (WCAG 1.4.11), pas 4,5:1 ; il a donc sa variable,
-`--app-warning-border`. Comparé à l'écran, sur le bandeau, contre le fond de page clair :
+Le contour jaune d'`app-notice` vient du bandeau de conflit d'un chart (`chart-conflict-banner`). Ce
+bandeau a d'abord pris la base, qui disparaît sur le blanc, puis le `shade`, qui est fait pour du texte :
+à 1 px, il se lit **brun** et non jaune (retour de l'utilisateur, 2026-12-22). Un contour doit tenir 3:1
+(WCAG 1.4.11), pas 4,5:1 ; il a donc sa variable, `--app-warning-border`. Comparé à l'écran, sur le
+bandeau, contre le fond de page clair :
 
 | contour en clair           | contraste | se lit           |
 | -------------------------- | --------: | ---------------- |
@@ -510,13 +516,12 @@ suffisent à la mettre en retrait.
 - **Le jaune d'Ionic quand il arrive par `color="warning"`**, et non par une
   feuille de l'app : un `ion-text`, un `ion-note` ou un `ion-icon` ainsi marqué
   prend la **base** (`#ffc409`), pas le `shade` corrigé ci-dessous : **1,59:1**
-  sur le fond de page. Dix emplacements, relevés le 2026-10-11 — trois en texte
-  (`anchor-editor-modal` en `ion-note`, `trading-pair-modal` et
-  `market-picker-modal` en `ion-text`), deux en icône (`watchlist-detail`,
-  `market-picker-modal` — seuil 3:1, échec quand même), et cinq en badge **plein**
-  (`Reduce`, `Reduce Only`, `newer version`, plus le `[color]` dynamique de
-  `protective-modal`), qui eux ne posent pas de problème : le texte y est noir sur
-  le jaune, 13,15:1.
+  sur le fond de page. Relevé le 2026-12-31 : trois en texte
+  (`anchor-editor-modal` en `ion-note`, `market-picker-modal` et
+  `indicator-picker` en `ion-text`), trois en icône (`watchlist-detail`,
+  `market-picker-modal`, `indicator-picker` — seuil 3:1, échec quand même), et
+  des badges **pleins** (`Reduce only`, `newer version`), qui eux ne posent pas de
+  problème : le texte y est noir sur le jaune, 13,15:1.
 
   Les corriger voudrait dire descendre `--ion-color-warning` elle-même, ce qui
   repeindrait aussi les aplats — pastille d'une paire, bandeau de version — et

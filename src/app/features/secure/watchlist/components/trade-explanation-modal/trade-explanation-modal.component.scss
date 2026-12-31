@@ -18,19 +18,8 @@ h2 {
   gap: 6px;
 }
 
-.warning {
+app-notice {
   margin: 8px 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--ion-color-warning-shade);
-
-  p {
-    margin: 0;
-  }
-
-  p + p {
-    margin-top: 4px;
-  }
 }
 
 // L'arbre, une condition par ligne. Le retrait suit la profondeur (14 px par niveau, posé dans le

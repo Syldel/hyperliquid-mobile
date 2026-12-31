@@ -24,19 +24,8 @@ h2 {
   color: var(--ion-color-warning-shade);
 }
 
-.warning {
+app-notice {
   margin: 8px 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--ion-color-warning-shade);
-
-  p {
-    margin: 0;
-  }
-
-  p + p {
-    margin-top: 4px;
-  }
 }
 
 // La façon dont un trade est entré et sorti peut être longue (« Limit entry, 50% size ·

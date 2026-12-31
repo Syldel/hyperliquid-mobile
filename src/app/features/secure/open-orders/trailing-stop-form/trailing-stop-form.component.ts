@@ -28,6 +28,7 @@ import {
 import { HyperliquidGatewayService } from '@services/hyperliquid-gateway.service';
 import { HyperliquidInfoService } from '@services/hyperliquid-info.service';
 import { OrderToastService } from '@services/order-toast.service';
+import { NoticeComponent, type NoticeTone } from '@shared/components/notice/notice.component';
 import {
   hlPerpDexOf,
   type HLFrontendOpenOrder,
@@ -116,6 +117,7 @@ import {
     IonLabel,
     IonInput,
     IonSpinner,
+    NoticeComponent,
   ],
   templateUrl: './trailing-stop-form.component.html',
   styleUrls: ['./trailing-stop-form.component.scss'],
@@ -157,7 +159,7 @@ export class TrailingStopFormComponent implements OnInit {
 
   readonly sending = signal(false);
   readonly error = signal<string | null>(null);
-  readonly outcome = signal<{ tone: 'caution' | 'high'; text: string } | null>(null);
+  readonly outcome = signal<{ tone: NoticeTone; text: string } | null>(null);
   /** Une issue inconnue, ou un remplaçant posé : on ne pose plus rien depuis cette feuille. */
   readonly locked = signal(false);
   /** Le remplaçant posé, et l'actif signé : de quoi annuler l'ancien, ou le retenter. */
@@ -467,7 +469,7 @@ export class TrailingStopFormComponent implements OnInit {
     const twoStops = (why: string) => {
       this.oldCancelFailed.set(true);
       this.outcome.set({
-        tone: 'high',
+        tone: 'danger',
         text: `Two stops now protect this position: the new trailing stop (OID ${placed.oid}) and the old ${this.replacedLabel()} (OID ${old}), whose cancel failed: ${why}`,
       });
     };
@@ -489,7 +491,7 @@ export class TrailingStopFormComponent implements OnInit {
             return;
           case 'gone':
             this.outcome.set({
-              tone: 'caution',
+              tone: 'warning',
               text: `The new trailing stop is placed (OID ${placed.oid}), but the old one was no longer open (${read.message}): it may have triggered. Check the position.`,
             });
             return;
@@ -567,18 +569,18 @@ export class TrailingStopFormComponent implements OnInit {
         this.outcome.set(
           added.length > 0
             ? {
-                tone: 'caution',
+                tone: 'warning',
                 text: `Re-read: it was placed (OID ${added.map((a) => a.oid).join(', ')}).`,
               }
             : {
-                tone: 'caution',
+                tone: 'warning',
                 text: 'Re-read: no new trailing stop on this pair. Check Open Orders before trying again.',
               },
         );
       },
       error: (error: unknown) =>
         this.outcome.set({
-          tone: 'high',
+          tone: 'danger',
           text: `The open orders could not be re-read (${extractErrorMessage(error as Error)}): check them before trying again.`,
         }),
     });

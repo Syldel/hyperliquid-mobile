@@ -1,5 +1,4 @@
-/* Repris de la fermeture au marché (`close-position.component.scss`). Mêmes rôles de couleur que la
-   confirmation : `warning-shade` pour un texte jaune, jamais la base. */
+/* Repris de la fermeture au marché (`close-position.component.scss`). */
 
 .summary {
   margin: 0 0 12px;
@@ -18,28 +17,22 @@
   color: var(--ion-color-medium);
 }
 
-.small,
-.hint {
+.small {
   font-size: 13px;
 }
 
-.notice {
+.fact {
   margin: 8px 0;
   font-size: 14px;
 }
 
-.notice--high {
-  color: var(--ion-color-danger);
+/* Les messages importants (`NoticeComponent`) : la forme vient du composant, la place d'ici. */
+app-notice {
+  margin: 8px 0;
 }
 
-.notice--caution {
-  color: var(--ion-color-warning-shade);
-}
-
-/* Un avis sous un champ, sur sa propre ligne et à la taille du texte courant. */
-.field-notice ion-label {
-  font-size: 13px;
-  margin: 0 0 8px;
+.fields app-notice {
+  margin: 8px 12px 12px;
 }
 
 .percents {

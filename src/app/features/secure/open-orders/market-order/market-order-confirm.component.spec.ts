@@ -2,10 +2,14 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ModalController } from '@ionic/angular/standalone';
 import type { HLL2BookResponse, HLPerpMetaAndCtx } from '@syldel/hl-shared-types';
-import { of } from 'rxjs';
+import { NEVER, Observable, of, throwError } from 'rxjs';
 import { MarketOrderConfirmComponent } from './market-order-confirm.component';
 import { MarketOrderService } from './market-order.service';
-import { MARKET_SNAPSHOT_MAX_AGE_MS, readMarketSnapshot } from './market-snapshot.util';
+import {
+  MARKET_SNAPSHOT_MAX_AGE_MS,
+  readMarketSnapshot,
+  type SnapshotReading,
+} from './market-snapshot.util';
 
 /**
  * ============================================================================
@@ -139,5 +143,72 @@ describe('MarketOrderConfirmComponent — freshness', () => {
     vi.advanceTimersByTime(1000);
     sheet.confirm();
     expect(dismiss).toHaveBeenCalledWith(expect.objectContaining({ mid: 73500 }), 'confirm');
+  });
+});
+
+describe('MarketOrderConfirmComponent — what it says, and in which tone', () => {
+  let fixture: ComponentFixture<MarketOrderConfirmComponent>;
+  let readSnapshot: ReturnType<typeof vi.fn>;
+
+  function open(answer: Observable<SnapshotReading>, inputs: Record<string, unknown> = {}): void {
+    readSnapshot = vi.fn(() => answer);
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ModalController, useValue: { dismiss: vi.fn() } },
+        {
+          provide: MarketOrderService,
+          useValue: {
+            maxSlippagePct: signal(1).asReadonly(),
+            readSnapshot,
+            takerRate: () => of({ rate: 0.00045, status: 'read' }),
+          },
+        },
+      ],
+    });
+    fixture = TestBed.createComponent(MarketOrderConfirmComponent);
+    const all = { coin: 'BTC', isBuy: true, sz: '0.001', szDecimals: 5, actionLabel: 'Long' };
+    for (const [name, value] of Object.entries({ ...all, ...inputs })) {
+      fixture.componentRef.setInput(name, value);
+    }
+    fixture.detectChanges();
+  }
+
+  const host = () => fixture.nativeElement as HTMLElement;
+  const notices = () =>
+    [...host().querySelectorAll('app-notice')].map((el) => [
+      el.getAttribute('data-tone'),
+      el.textContent?.replace(/\s+/g, ' ').trim(),
+    ]);
+
+  it('says it is reading the book', () => {
+    open(NEVER);
+    expect(notices()).toEqual([['info', 'Reading the order book…']]);
+  });
+
+  it.each<[string, Observable<SnapshotReading>, string]>([
+    ['failed', throwError(() => new Error('connection refused')), 'Could not read the market'],
+    [
+      'gave no price',
+      of({ status: 'unavailable', reason: 'The book is empty.' }),
+      'The book is empty.',
+    ],
+  ])('offers to read again, in one message, when the reading %s', (_case, answer, text) => {
+    open(answer);
+    expect(notices()).toEqual([['danger', expect.stringContaining(text) as string]]);
+
+    host().querySelector<HTMLElement>('app-notice ion-button')?.click();
+    expect(readSnapshot).toHaveBeenCalledTimes(2);
+  });
+
+  // Réduire ou fermer continue le résumé ; retourner la position est un risque.
+  it('frames an order that flips the position, not one that closes it', () => {
+    open(NEVER, { positionEffect: { kind: 'closes', text: 'Closes your short.' } });
+    expect(host().querySelector('.effect')?.textContent).toContain('Closes your short.');
+    expect(notices().map(([tone]) => tone)).toEqual(['info']);
+
+    fixture.componentRef.setInput('positionEffect', { kind: 'flips', text: 'Flips your short.' });
+    fixture.detectChanges();
+    expect(host().querySelector('.effect')).toBeNull();
+    expect(notices()[0]).toEqual(['warning', 'Flips your short.']);
   });
 });

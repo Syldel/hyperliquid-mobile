@@ -27,6 +27,7 @@ import {
   ModalController,
   SegmentValue,
 } from '@ionic/angular/standalone';
+import { NoticeComponent, type NoticeTone } from '@shared/components/notice/notice.component';
 import { roundSize } from '@utils/hl-rounding.utils';
 import { settledSize } from '../open-form/order-limit.util';
 import { protectiveMinimumRefusal } from '@utils/order-minimum.utils';
@@ -69,6 +70,7 @@ export interface ProtectiveOrderResult {
     IonSegmentButton,
     IonList,
     IonToggle,
+    NoticeComponent,
   ],
   templateUrl: './protective-order-form.component.html',
   styleUrls: ['./protective-order-form.component.scss'],
@@ -189,11 +191,17 @@ export class ProtectiveOrderFormComponent implements OnInit {
     return protectiveMinimumRefusal(order);
   });
 
-  /** Pourquoi rien ne peut s'ajouter, sous les champs. */
-  refusal = computed(() => {
-    if (!this.isCovered()) return this.minimumRefusal();
-    const covering = this.kind() === 'tp' ? 'Take profits' : 'Stop losses';
-    return `${covering} already cover the whole order.`;
+  /**
+   * Pourquoi rien ne peut s'ajouter, sous les champs. Un ordre déjà couvert n'est pas une faute, il
+   * n'y a plus rien à ajouter : gris. Une protection sous le minimum est une valeur fausse : rouge.
+   */
+  refusal = computed((): { tone: NoticeTone; text: string } | null => {
+    if (this.isCovered()) {
+      const covering = this.kind() === 'tp' ? 'Take profits' : 'Stop losses';
+      return { tone: 'info', text: `${covering} already cover the whole order.` };
+    }
+    const text = this.minimumRefusal();
+    return text ? { tone: 'danger', text } : null;
   });
 
   isFormInvalid = computed(() => {

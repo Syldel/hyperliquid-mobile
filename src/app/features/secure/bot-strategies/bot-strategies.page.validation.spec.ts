@@ -1,4 +1,5 @@
 import { FakeLibrary } from '@shared/testing/fake-library';
+import { Component, CUSTOM_ELEMENTS_SCHEMA, input, output } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@auth/auth.service';
 import { ModalController } from '@ionic/angular/standalone';
@@ -12,11 +13,23 @@ import type {
   PairRecord,
   StrategyValidationResult,
 } from '@syldel/trading-shared-types';
+import { AgentExpiryNoticeComponent } from '@shared/components/agent-expiry-notice/agent-expiry-notice.component';
+import { RefreshableLayoutComponent } from '@shared/components/refreshable-layout/refreshable-layout.component';
 import { FakePairsApi, pairRecord } from '@shared/testing/fake-pairs-api';
 import { Observable, of, throwError } from 'rxjs';
 import { StrategyBuilderModalComponent } from '../strategies/components/strategy-builder-modal/strategy-builder-modal.component';
 import { BotStrategiesPage } from './bot-strategies.page';
 import { TradingPairModalComponent } from './components/trading-pair-modal/trading-pair-modal.component';
+
+/** La mise en page, réduite à ce qu'elle entoure : la lecture et le rafraîchissement sont testés chez elle. */
+@Component({ selector: 'app-refreshable-layout', template: '<ng-content />' })
+class PassThroughLayoutComponent {
+  readonly title = input<string>();
+  readonly fetchFn = input<unknown>();
+  readonly requiresAuth = input<boolean>();
+  readonly emptyMessage = input<string>();
+  readonly dataLoaded = output<unknown>();
+}
 
 /**
  * Ce que ce fichier garde : **une paire dont le bot refuse la stratégie se signale comme non exécutée.**
@@ -119,6 +132,11 @@ describe('BotStrategiesPage — a strategy the bot refuses', () => {
       ],
     });
 
+    // Avant toute injection : le module de test n'accepte plus d'être modifié ensuite.
+    TestBed.overrideComponent(BotStrategiesPage, {
+      remove: { imports: [RefreshableLayoutComponent, AgentExpiryNoticeComponent] },
+      add: { imports: [PassThroughLayoutComponent], schemas: [CUSTOM_ELEMENTS_SCHEMA] },
+    });
     page = TestBed.runInInjectionContext(() => new BotStrategiesPage());
   });
 
@@ -246,5 +264,28 @@ describe('BotStrategiesPage — a strategy the bot refuses', () => {
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({ component: TradingPairModalComponent }),
     );
+  });
+
+  // Le message était lui-même le bouton (« Tap to… ») : rien ne le distinguait d'un message à lire. Le
+  // geste est un vrai bouton, et le message ne se touche plus.
+  it('shows the refusal in red with one button that fixes it, and nothing on a sound pair', async () => {
+    const fixture = TestBed.createComponent(BotStrategiesPage);
+    page = fixture.componentInstance;
+    await load();
+    fixture.detectChanges();
+    const notices = [...(fixture.nativeElement as HTMLElement).querySelectorAll('app-notice')];
+
+    expect(notices.map((el) => el.getAttribute('data-tone'))).toEqual(['danger']);
+    expect(notices[0].textContent).toContain('The bot refuses its saved strategy');
+
+    const create = vi.spyOn(TestBed.inject(ModalController), 'create');
+    const buttons = [...notices[0].querySelectorAll<HTMLElement>('ion-button')];
+    expect(buttons.map((el) => el.textContent?.replace(/\s+/g, ' ').trim())).toEqual([
+      'Fix its protections',
+    ]);
+    (notices[0] as HTMLElement).click();
+    expect(create).not.toHaveBeenCalled();
+    buttons[0].click();
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
   });
 });

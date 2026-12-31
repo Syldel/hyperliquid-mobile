@@ -21,13 +21,23 @@ app-notice {
     color: var(--ion-color-medium);
   }
 
+  /* `ion-label` coupe son texte sur une ligne, et le chemin d'une anomalie est un mot plus large que
+     l'écran : dans un cadre, tout passe à la ligne. */
   .notice-content {
     flex: 1;
     min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
-  p {
+  /* Sous `.notice-content`, et non `p` seul : `ion-label` donne à ses paragraphes sa propre couleur, par
+     un sélecteur plus fort qu'`app-notice p`. Mesuré sur Bot Strategies le 2026-12-31 : le texte d'un
+     message rouge y restait gris, à 3,93 de contraste. */
+  .notice-content p {
     margin: 0 0 6px;
+    color: inherit;
+    font-size: inherit;
+    line-height: inherit;
 
     &:last-child {
       margin-bottom: 0;

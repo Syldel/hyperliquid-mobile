@@ -23,6 +23,7 @@ import {
 } from '@ionic/angular/standalone';
 import type { HlActiveAssetLeverage } from '@syldel/hl-shared-types';
 import type { PositionEffect } from '../open-form/order-guards.util';
+import { NoticeComponent } from '@shared/components/notice/notice.component';
 import { extractErrorMessage } from '@utils/hl-error.utils';
 import { addIcons } from 'ionicons';
 import { closeOutline } from 'ionicons/icons';
@@ -84,6 +85,7 @@ export interface MarketOrderTicket {
     IonContent,
     IonFooter,
     IonSpinner,
+    NoticeComponent,
   ],
   templateUrl: './market-order-confirm.component.html',
   styleUrls: ['./market-order-confirm.component.scss'],

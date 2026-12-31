@@ -11,6 +11,7 @@ import type { HttpErrorResponse } from '@angular/common/http';
 import {
   AlertController,
   IonBadge,
+  IonButton,
   IonFab,
   IonFabButton,
   IonIcon,
@@ -34,6 +35,7 @@ import { UserService } from '@services/user.service';
 import { PairsApiService } from '@services/pairs-api.service';
 import { MenuBasePage } from '@shared/components/base-page/menu-base-page';
 import { extractErrorMessage } from '@utils/hl-error.utils';
+import { NoticeComponent } from '@shared/components/notice/notice.component';
 import { RefreshableLayoutComponent } from '@shared/components/refreshable-layout/refreshable-layout.component';
 import { hlPerpDexOf } from '@syldel/hl-shared-types';
 import {
@@ -52,7 +54,6 @@ import {
   optionsOutline,
   pencilOutline,
   statsChartOutline,
-  swapHorizontalOutline,
   trashOutline,
 } from 'ionicons/icons';
 import { firstValueFrom, forkJoin } from 'rxjs';
@@ -143,6 +144,7 @@ export interface ToggleElement {
     IonItemOption,
     IonLabel,
     IonBadge,
+    IonButton,
     IonItemGroup,
     IonItemDivider,
     IonToggle,
@@ -152,6 +154,7 @@ export interface ToggleElement {
     IonIcon,
     TitleCasePipe,
     OrderShareBarComponent,
+    NoticeComponent,
   ],
   templateUrl: './bot-strategies.page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -233,7 +236,6 @@ export class BotStrategiesPage extends MenuBasePage {
       pencilOutline,
       trashOutline,
       optionsOutline,
-      swapHorizontalOutline,
       statsChartOutline,
       libraryOutline,
     });

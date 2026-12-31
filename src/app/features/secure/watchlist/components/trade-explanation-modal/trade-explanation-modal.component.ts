@@ -29,6 +29,7 @@ import type {
 import { extractErrorMessage } from '@utils/hl-error.utils';
 import { backtestSideBadge } from '@utils/order-labels.util';
 import { firstValueFrom } from 'rxjs';
+import { NoticeComponent } from '@shared/components/notice/notice.component';
 import { SideBadgeComponent } from '@shared/components/side-badge/side-badge.component';
 import { explanationSections, type ExplanationSection } from '../../utils/trade-explanation.util';
 
@@ -69,6 +70,7 @@ const VERDICT_NAMES: Record<'true' | 'false' | 'unknown', string> = {
     IonButton,
     IonContent,
     SideBadgeComponent,
+    NoticeComponent,
   ],
   templateUrl: './trade-explanation-modal.component.html',
   styleUrls: ['./trade-explanation-modal.component.scss'],

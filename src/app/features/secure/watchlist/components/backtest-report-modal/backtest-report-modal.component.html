@@ -23,11 +23,11 @@
     qui en dépendent. Rien quand il n'y a rien à dire.
   -->
   @if (notes().length > 0) {
-    <div class="warning">
+    <app-notice tone="warning">
       @for (note of notes(); track note) {
         <p>{{ note }}</p>
       }
-    </div>
+    </app-notice>
   }
 
   <!--

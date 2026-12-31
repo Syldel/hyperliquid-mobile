@@ -595,7 +595,7 @@ describe('BacktestReportModalComponent', () => {
   it('says how many trades were decided by convention, before the figures', () => {
     const host = mount(report({ total: stats({ trades: 2, decidedByConvention: 2 }) }));
 
-    expect(host.querySelector('.warning')?.textContent).toContain(
+    expect(host.querySelector('app-notice[data-tone="warning"]')?.textContent).toContain(
       '2 trades were decided by convention',
     );
   });
@@ -603,11 +603,13 @@ describe('BacktestReportModalComponent', () => {
   it('says how many positions the exit behaviour held past their exit signal', () => {
     const host = mount(report({ simulation: { blockedExits: 1 } }));
 
-    expect(host.querySelector('.warning')?.textContent).toContain('1 position was held past');
+    expect(host.querySelector('app-notice[data-tone="warning"]')?.textContent).toContain(
+      '1 position was held past',
+    );
   });
 
   it('shows no warning when the simulation decided nothing alone', () => {
-    expect(mount(report()).querySelector('.warning')).toBeNull();
+    expect(mount(report()).querySelector('app-notice')).toBeNull();
   });
 
   // Un trade refermé par son stop et un autre par son signal se lisaient pareil.

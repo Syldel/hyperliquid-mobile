@@ -403,6 +403,16 @@ export class IonContentStub {
 @Component({ selector: 'ion-list', standalone: true, template: '<ng-content></ng-content>' })
 export class IonListStub {}
 
+@Component({ selector: 'ion-item-group', standalone: true, template: '<ng-content></ng-content>' })
+export class IonItemGroupStub {}
+
+@Component({
+  selector: 'ion-item-divider',
+  standalone: true,
+  template: '<ng-content></ng-content>',
+})
+export class IonItemDividerStub {}
+
 @Component({ selector: 'ion-card', standalone: true, template: '<ng-content></ng-content>' })
 export class IonCardStub {}
 
@@ -562,6 +572,8 @@ export {
   IonBadgeStub as IonBadge,
   IonButtonStub as IonButton,
   IonButtonsStub as IonButtons,
+  IonItemGroupStub as IonItemGroup,
+  IonItemDividerStub as IonItemDivider,
   IonCardStub as IonCard,
   IonCardContentStub as IonCardContent,
   IonCardHeaderStub as IonCardHeader,

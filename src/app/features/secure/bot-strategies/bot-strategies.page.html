@@ -10,16 +10,13 @@
   <!-- Le compte sert ces paires depuis l'ancien emplacement : le bot les exécute, mais aucune
        écriture de paire n'est acceptée avant la migration (étape 5a). Les taire les ferait croire
        absentes. -->
-  <div class="stalled stalled--static unmigrated" role="status">
-    <ion-icon name="alert-circle-outline" aria-hidden="true" />
-    <span class="stalled__text">
-      <strong class="stalled__title">Pairs not migrated yet</strong>
-      <span class="stalled__why">
-        The bot runs {{ unmigratedPairs().join(', ') }}, but the account accepts no pair change
-        until its pairs are migrated to their own storage.
-      </span>
-    </span>
-  </div>
+  <app-notice tone="danger" class="unmigrated">
+    <p><strong>Pairs not migrated yet</strong></p>
+    <p>
+      The bot runs {{ unmigratedPairs().join(', ') }}, but the account accepts no pair change until
+      its pairs are migrated to their own storage.
+    </p>
+  </app-notice>
   }
   <ion-list>
     @for (entry of botEntries(); track entry.key) {
@@ -63,64 +60,64 @@
             @if (isLegacy(pair)) {
             <!-- Avant tout autre motif : le bot refuse la forme elle-même, et les autres
                  refus éventuels ne se liront qu'une fois la paire migrée. -->
-            <button
-              type="button"
-              class="stalled"
-              (click)="fixPair(entry.key, pair, $event)"
-              [attr.aria-label]="'Review the migration of ' + pair.name"
-            >
-              <ion-icon name="swap-horizontal-outline" aria-hidden="true" />
-              <span class="stalled__text">
-                <strong class="stalled__title">
+            <app-notice tone="danger">
+              <p>
+                <strong>
                   {{ pair.enabled ? 'Enabled, but saved in the previous format' : 'Saved in the
                   previous format' }}
                 </strong>
-                <span class="stalled__why">
-                  Each side of a strategy now carries its own rules, latent orders and protections.
-                  The bot no longer runs this pair as it stands — no entry, no exit, no signal.
-                </span>
-                <span class="stalled__cta">Tap to review the migration</span>
-              </span>
-            </button>
+              </p>
+              <p>
+                Each side of a strategy now carries its own rules, latent orders and protections.
+                The bot no longer runs this pair as it stands — no entry, no exit, no signal.
+              </p>
+              <ion-button
+                fill="outline"
+                color="danger"
+                (click)="fixPair(entry.key, pair, $event)"
+                [attr.aria-label]="'Review the migration of ' + pair.name"
+              >
+                Review the migration
+              </ion-button>
+            </app-notice>
             } @else if (notRunning) {
-            <button
-              type="button"
-              class="stalled"
-              (click)="fixPair(entry.key, pair, $event)"
-              [attr.aria-label]="(deadMarket ? 'Fix the market of ' : 'Fix the ' + (refused ?? 'strategy') + ' of ') + pair.name"
-            >
-              <ion-icon name="alert-circle-outline" aria-hidden="true" />
-              <span class="stalled__text">
-                <!-- Le motif de marché prime : sans marché, la question de la stratégie
-                     ne se pose plus. -->
-                <strong class="stalled__title">
+            <app-notice tone="danger">
+              <!-- Le motif de marché prime : sans marché, la question de la stratégie
+                   ne se pose plus. -->
+              <p>
+                <strong>
                   @if (market === 'delisted') { {{ pair.enabled ? 'Enabled, but this market is
                   delisted' : 'This market is delisted' }} } @else if (market === 'unknown-market')
                   { {{ pair.enabled ? 'Enabled, but this market does not exist' : 'This market does
                   not exist' }} } @else { {{ pair.enabled ? 'Enabled, but the bot is not running it'
                   : 'Not runnable as configured' }} }
                 </strong>
-                <span class="stalled__why">
-                  @if (market === 'delisted') { @if (dexName) { {{ dexName }} has wound down its
-                  markets, and Hyperliquid no longer lists “{{ pair.name }}”. } @else { Hyperliquid
-                  no longer lists “{{ pair.name }}”. } The bot cannot enter, exit or signal on it
-                  again. } @else if (market === 'unknown-market') { @if (dexName) { {{ dexName }}
-                  does not carry “{{ pair.name }}”. } @else { No exchange catalogue carries “{{
-                  pair.name }}”. } This pair is skipped on every cycle — no entry, no exit, no
-                  signal. } @else { @if (status === 'missing-shortname') { @if (pair.strategy?.name)
-                  { Its saved strategy “{{ pair.strategy?.name }}” carries no identifier the bot can
-                  route on. } @else { No strategy is saved on this pair. } } @else if (status ===
-                  'unknown-shortname') { “{{ pair.strategy?.name }}” is no longer offered by the
-                  bot. } @else if (verdict.kind === 'refused') { The bot refuses its saved strategy
-                  “{{ pair.strategy?.name }}”: {{ refusalSummary(verdict.issues) }} } This pair is
-                  skipped on every cycle — no entry, no exit, no signal. }
-                </span>
-                <span class="stalled__cta">
-                  {{ deadMarket ? 'Tap to change the pair or remove it' : refused ? 'Tap to fix its
-                  ' + refused : 'Tap to pick a strategy the bot offers' }}
-                </span>
-              </span>
-            </button>
+              </p>
+              <p>
+                @if (market === 'delisted') { @if (dexName) { {{ dexName }} has wound down its
+                markets, and Hyperliquid no longer lists “{{ pair.name }}”. } @else { Hyperliquid no
+                longer lists “{{ pair.name }}”. } The bot cannot enter, exit or signal on it again.
+                } @else if (market === 'unknown-market') { @if (dexName) { {{ dexName }} does not
+                carry “{{ pair.name }}”. } @else { No exchange catalogue carries “{{ pair.name }}”.
+                } This pair is skipped on every cycle — no entry, no exit, no signal. } @else { @if
+                (status === 'missing-shortname') { @if (pair.strategy?.name) { Its saved strategy
+                “{{ pair.strategy?.name }}” carries no identifier the bot can route on. } @else { No
+                strategy is saved on this pair. } } @else if (status === 'unknown-shortname') { “{{
+                pair.strategy?.name }}” is no longer offered by the bot. } @else if (verdict.kind
+                === 'refused') { The bot refuses its saved strategy “{{ pair.strategy?.name }}”: {{
+                refusalSummary(verdict.issues) }} } This pair is skipped on every cycle — no entry,
+                no exit, no signal. } @if (deadMarket) { Pick another market, or remove the pair. }
+              </p>
+              <ion-button
+                fill="outline"
+                color="danger"
+                (click)="fixPair(entry.key, pair, $event)"
+                [attr.aria-label]="(deadMarket ? 'Fix the market of ' : 'Fix the ' + (refused ?? 'strategy') + ' of ') + pair.name"
+              >
+                {{ deadMarket ? 'Change the pair' : refused ? 'Fix its ' + refused : 'Pick a
+                strategy' }}
+              </ion-button>
+            </app-notice>
             }
             <p>
               Ratio: {{ pair.ratio }}% · Interval: {{ pair.interval }} @let exitBehavior =

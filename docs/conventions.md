@@ -393,13 +393,23 @@ terni, ne se lisait pas comme un problème.
   ([Notification](https://carbondesignsystem.com/components/notification/usage/)), en plus de l'état
   d'erreur du champ.
 - **Une chose qui attend** prend `busy` : l'indicateur remplace l'icône.
+- **Un message n'est pas un bouton.** Le geste qui règle le problème est un `ion-button` dans le cadre, à
+  48 px. Sur Bot Strategies, tout l'encadré rouge se touchait, et rien ne le disait.
 
-Restent du simple texte : l'indication sous un champ (`current-price-hint`) et la raison portée par une
-ligne de liste (`protective-refusal`). Tout encadrer ferait perdre son sens au cadre.
+Restent du simple texte, parce que tout encadrer ferait perdre son sens au cadre :
 
-⚠️ Seul le formulaire d'ordre est passé à `app-notice`. Les écrans qui gardent leur ancienne forme sont
-listés dans [roadmap.md](roadmap.md#les-écrans-qui-nont-pas-encore-app-notice-2026-12-31). Ne pas y
-ajouter une forme de plus : prendre le composant.
+- l'indication sous un champ (`current-price-hint`, « Between 0 and the position size ») ;
+- la raison portée par une ligne de liste (`protective-refusal`) ;
+- **ce que l'ordre va faire**, tant que c'est ordinaire : « Closes your long 0.30. », le stop de départ d'un
+  trailing. La même phrase prend le cadre jaune quand elle devient un risque : « Flips your short… », un
+  stop plus loin du prix que l'ancien.
+
+Le verdict « Execution risk » de la confirmation garde sa forme : c'est une note, avec ses critères dessous.
+
+⚠️ Les formulaires d'ordre, les paires du bot et les messages du chart sont passés à `app-notice`. Les écrans
+qui gardent leur ancienne forme sont listés dans
+[roadmap.md](roadmap.md#les-écrans-qui-nont-pas-encore-app-notice-2026-12-31). Ne pas y ajouter une forme de
+plus : prendre le composant.
 
 ### Un contrôle indisponible dit pourquoi
 

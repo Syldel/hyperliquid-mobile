@@ -39,13 +39,13 @@
     </p>
   }
   @if (replacingMissing()) {
-    <p class="notice notice--high" role="alert">
+    <app-notice tone="danger">
       OID {{ target() }} is no longer open: it triggered or was cancelled. Nothing to replace.
-    </p>
+    </app-notice>
   }
 
   @if (marketError(); as message) {
-    <p class="notice notice--high" role="alert">{{ message }}</p>
+    <app-notice tone="danger">{{ message }}</app-notice>
   }
 
   <div class="percents" role="group" aria-label="Share of the position">
@@ -83,9 +83,7 @@
       />
     </ion-item>
     @if (issue('sz'); as message) {
-      <ion-item lines="full" class="field-notice">
-        <ion-label class="ion-text-wrap notice--high" role="alert">{{ message }}</ion-label>
-      </ion-item>
+      <app-notice tone="danger">{{ message }}</app-notice>
     }
 
     <ion-item lines="full">
@@ -122,9 +120,7 @@
       </div>
     </ion-item>
     @if (issue('retracement'); as message) {
-      <ion-item lines="full" class="field-notice">
-        <ion-label class="ion-text-wrap notice--high" role="alert">{{ message }}</ion-label>
-      </ion-item>
+      <app-notice tone="danger">{{ message }}</app-notice>
     }
 
     <ion-item lines="none">
@@ -141,39 +137,41 @@
       />
     </ion-item>
     @if (issue('activation'); as message) {
-      <ion-item lines="none" class="field-notice">
-        <ion-label class="ion-text-wrap notice--high" role="alert">{{ message }}</ion-label>
-      </ion-item>
+      <app-notice tone="danger">{{ message }}</app-notice>
     }
   </ion-list>
 
   @if (issue('position'); as message) {
-    <p class="notice notice--high" role="alert">{{ message }}</p>
+    <app-notice tone="danger">{{ message }}</app-notice>
   }
+  <!-- Ce que l'ordre va faire est du contenu, donc du texte. Il prend le cadre quand il devient un
+       risque : un stop plus lâche, une position couverte au-delà de sa taille. -->
   @if (preview(); as text) {
-    <p class="notice">{{ text }}</p>
+    <p class="fact">{{ text }}</p>
   }
   @for (warning of warnings(); track warning) {
-    <p class="notice notice--caution" role="alert">{{ warning }}</p>
+    <app-notice tone="warning">{{ warning }}</app-notice>
   }
   @if (change(); as c) {
-    <p class="notice" [class.notice--caution]="c.kind !== 'compare' || c.looser" role="status">
-      {{ c.text }}
-    </p>
+    @if (c.kind !== 'compare' || c.looser) {
+      <app-notice tone="warning">{{ c.text }}</app-notice>
+    } @else {
+      <p class="fact" role="status">{{ c.text }}</p>
+    }
   }
   @if (botManaged() === null) {
-    <p class="notice notice--caution">
+    <app-notice tone="warning">
       The bot's profile could not be read: whether it manages this pair, and where its stop is, are
       unknown.
-    </p>
+    </app-notice>
   }
   @if (botNotice(); as notice) {
-    <p class="notice" [class.notice--caution]="notice.tighter" role="status">{{ notice.text }}</p>
+    <app-notice [tone]="notice.tighter ? 'warning' : 'info'">{{ notice.text }}</app-notice>
   }
 
   <p class="section-label">Stops on {{ coin() }}</p>
   @if (ordersError(); as message) {
-    <p class="notice notice--high">{{ message }}</p>
+    <app-notice tone="danger">{{ message }}</app-notice>
   } @else if (orders() === null) {
     <p class="muted small">
       <ion-spinner name="crescent" />
@@ -223,9 +221,11 @@
       }
     </ul>
     @if (coverage(); as c) {
-      <p class="notice" [class.notice--caution]="c.kind === 'unreadable' || c.over" role="status">
-        {{ c.text }}
-      </p>
+      @if (c.kind === 'unreadable' || c.over) {
+        <app-notice tone="warning">{{ c.text }}</app-notice>
+      } @else {
+        <p class="fact" role="status">{{ c.text }}</p>
+      }
     }
     @if (target() === null) {
       <p class="muted small">
@@ -245,10 +245,10 @@
   }
 
   @if (outcome(); as o) {
-    <p [class]="'notice notice--' + o.tone" role="status">{{ o.text }}</p>
+    <app-notice [tone]="o.tone">{{ o.text }}</app-notice>
   }
   @if (error(); as message) {
-    <p class="notice notice--high" role="alert">{{ message }}</p>
+    <app-notice tone="danger">{{ message }}</app-notice>
   }
 
   <div class="actions">

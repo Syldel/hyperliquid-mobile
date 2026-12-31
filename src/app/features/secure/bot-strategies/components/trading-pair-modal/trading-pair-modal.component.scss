@@ -53,73 +53,13 @@ ion-item {
     font-size: 0.8rem;
     color: var(--ion-color-medium);
   }
-
-  // `warning-shade` et non `warning` : le jaune plein ne se lit pas en clair (docs/theming.md).
-  &__minimum {
-    margin: 8px 0 0;
-    font-size: 0.8rem;
-    color: var(--ion-color-warning-shade);
-  }
 }
 
-/*
- * Même signalement que dans la liste des paires, au moment où l'utilisateur
- * peut y remédier : il explique pourquoi le sélecteur au-dessus est vide, et
- * que la paire ne tourne pas pour autant.
- */
-.stalled {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin: 4px 0 8px;
-  padding: 10px 12px;
-  border: 1px solid var(--ion-color-danger);
-  border-radius: 8px;
-  background: rgba(var(--ion-color-danger-rgb), 0.1);
-  color: var(--ion-color-danger);
-
-  > ion-icon {
-    flex-shrink: 0;
-    margin-top: 1px;
-    font-size: 1.1rem;
-  }
-
-  &__text {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  &__title {
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.02em;
-    text-transform: uppercase;
-  }
-
-  &__why {
-    font-size: 0.78rem;
-    line-height: 1.4;
-    color: var(--ion-color-danger-shade);
-  }
-
-  /*
-   * Même bloc, ton plus bas : « le bot ne sert pas cet exchange » n'accuse pas
-   * la paire, il constate une absence. Garder le rouge du défaut d'exécution
-   * pour les deux ferait perdre au rouge sa signification.
-   */
-  &--warning {
-    border-color: var(--ion-color-warning);
-    background: rgba(var(--ion-color-warning-rgb), 0.12);
-    color: var(--ion-color-warning-shade);
-
-    .stalled__why {
-      color: var(--ion-color-warning-shade);
-    }
-  }
+/* Les messages importants (`NoticeComponent`) : la forme vient du composant, la place d'ici. */
+app-notice {
+  margin: 4px 0 12px;
 }
 
-// Le document choisi n'a pas pu lier la paire (étape 5c2) : un texte jaune, donc le `shade`.
-.unlinked-pick {
-  color: var(--ion-color-warning-shade);
+.server-issues {
+  margin: 0 16px 16px;
 }

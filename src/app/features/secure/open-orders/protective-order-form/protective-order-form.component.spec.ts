@@ -46,6 +46,7 @@ describe('ProtectiveOrderFormComponent — the 10 $ minimum at the trigger', () 
     open();
     sheet.onPriceOffsetInput('10'); // 0,0056 × 1 777,7 ≈ 9,96 $.
     expect(sheet.minimumRefusal()).toContain('when it triggers, under the 10 $ minimum');
+    expect(sheet.refusal()?.tone).toBe('danger');
     expect(sheet.isFormInvalid()).toBe(true);
 
     sheet.confirm();
@@ -56,6 +57,7 @@ describe('ProtectiveOrderFormComponent — the 10 $ minimum at the trigger', () 
     open();
     sheet.onPriceOffsetInput('2'); // 0,0056 × 1 935,7 ≈ 10,84 $.
     expect(sheet.minimumRefusal()).toBeNull();
+    expect(sheet.refusal()).toBeNull();
 
     sheet.confirm();
     expect(dismiss).toHaveBeenCalledWith(expect.objectContaining({ kind: 'sl' }), 'confirm');
@@ -237,12 +239,16 @@ describe('ProtectiveOrderFormComponent — the 10 $ minimum at the trigger', () 
       expect([sheet.kind(), sheet.sizePercentText()]).toEqual(['tp', '60']);
     });
 
+    // Gris et non rouge : rien n'est faux, il n'y a plus rien à ajouter.
     it('says a kind is covered, and adds nothing more to it', () => {
       openWith({ sl: 0, tp: 60 });
       sheet.onKindChange('sl');
       sheet.onPriceOffsetInput('4');
 
-      expect(sheet.refusal()).toBe('Stop losses already cover the whole order.');
+      expect(sheet.refusal()).toEqual({
+        tone: 'info',
+        text: 'Stop losses already cover the whole order.',
+      });
       sheet.confirm();
       expect(dismiss).not.toHaveBeenCalled();
     });
