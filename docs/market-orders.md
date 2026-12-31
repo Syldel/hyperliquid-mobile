@@ -155,6 +155,15 @@ qu'une lecture est en cours, rouge si une valeur est fausse. La règle vaut pour
 
 Une nouvelle condition de blocage s'ajoute **là**, pas dans `isFormInvalid`.
 
+**Les trois feuilles voisines font de même** (2026-12-31) : la fermeture, le trailing stop et l'ajout d'une
+protection ont chacune un `blocked` qui rend la raison et désactive le bouton. Avant, un champ **vide**
+le ternissait sans un mot ; le trailing et la protection s'ouvraient donc ainsi. Deux choix à connaître :
+
+- quand la cause a déjà son message ailleurs dans la feuille, la raison y renvoie au lieu de le répéter
+  (« Correct the size: see the message under it. ») ;
+- une protection ouverte sur un ordre au prix « 0 » demande d'abord ce prix : rien ne se corrige dans la
+  feuille. Sans prix ou sans taille, le formulaire n'affiche pas « Add ».
+
 Une **taille vide** passait : `NaN <= 0` est faux, le bouton restait actif et l'ordre partait avec la
 taille « NaN », que seul le gateway aurait refusée (vérifié sur sa fonction le 2026-12-31, aucun ordre
 envoyé).

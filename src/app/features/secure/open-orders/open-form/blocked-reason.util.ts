@@ -17,6 +17,9 @@ import { isPositivePrice, type OrderKind } from './order-limit.util';
  * Une raison à la fois, dans l'ordre de l'écran : la première à corriger. Son ton suit la règle des
  * messages (`NoticeComponent`) : gris quand il manque une saisie ou qu'une lecture est en cours, car rien
  * n'est faux ; rouge quand une valeur est fausse. Jamais jaune : le jaune ne bloque pas.
+ *
+ * Les feuilles de fermeture, de trailing stop et de protection font de même avec leur propre `blocked`, et
+ * les trois formes ci-dessous (`missingReason`, `waitingReason`, `wrongReason`).
  * ============================================================================
  */
 export interface BlockedReason {
@@ -25,6 +28,24 @@ export interface BlockedReason {
   /** Une lecture est en cours : la raison passera seule. */
   busy?: boolean;
 }
+
+/** Une saisie manque : « To place this order: enter a size. » */
+export function missingReason(action: string, what: string): BlockedReason {
+  return { tone: 'info', text: `To ${action}: ${what}.` };
+}
+
+/** Une lecture est en cours. */
+export function waitingReason(text: string): BlockedReason {
+  return { tone: 'info', text, busy: true };
+}
+
+/** Une valeur est fausse, ou une lecture a échoué. */
+export function wrongReason(text: string): BlockedReason {
+  return { tone: 'danger', text };
+}
+
+/** Partagée avec la fermeture : les deux bornes sont les mêmes. */
+export const SLIPPAGE_OUT_OF_BOUNDS = `The max slippage must be between ${MIN_MAX_SLIPPAGE_PCT} % and ${MAX_MAX_SLIPPAGE_PCT} %.`;
 
 export interface BlockedReasonInput {
   isModify: boolean;
@@ -56,30 +77,24 @@ export interface BlockedReasonInput {
 
 export function blockedReason(input: BlockedReasonInput): BlockedReason | null {
   const { orderKind } = input;
-  const missing = (what: string): BlockedReason => ({
-    tone: 'info',
-    text: `To ${input.isModify ? 'update' : 'place'} this order: ${what}.`,
-  });
+  const missing = (what: string) =>
+    missingReason(`${input.isModify ? 'update' : 'place'} this order`, what);
   if (!input.coin) return missing('choose an asset');
 
   // Ces deux-là ont leur bandeau en haut du formulaire, avec la cause et « Retry » : on y renvoie.
   if (blocksPlacement(input.marketData)) {
-    return wrong('The market price is missing: see the message at the top of this form.');
+    return wrongReason('The market price is missing: see the message at the top of this form.');
   }
-  if (input.marketMeta === 'loading') return waiting('Reading the market…');
+  if (input.marketMeta === 'loading') return waitingReason('Reading the market…');
   if (blocksOnMarketMeta(input.marketMeta)) {
-    return wrong('This market could not be read: see the message at the top of this form.');
+    return wrongReason('This market could not be read: see the message at the top of this form.');
   }
 
   if (orderKind === 'market') {
-    if (!input.isPerp) return wrong('A market order is only available on a perp market.');
+    if (!input.isPerp) return wrongReason('A market order is only available on a perp market.');
     if (input.typedSlippage.trim() === '') return missing('enter a max slippage');
-    if (input.slippageInvalid) {
-      return wrong(
-        `The max slippage must be between ${MIN_MAX_SLIPPAGE_PCT} % and ${MAX_MAX_SLIPPAGE_PCT} %.`,
-      );
-    }
-    if (input.checkingPosition) return waiting('Re-reading the position…');
+    if (input.slippageInvalid) return wrongReason(SLIPPAGE_OUT_OF_BOUNDS);
+    if (input.checkingPosition) return waitingReason('Re-reading the position…');
   }
 
   // Le déclencheur d'abord : le limite en est dérivé.
@@ -94,33 +109,25 @@ export function blockedReason(input: BlockedReasonInput): BlockedReason | null {
   // bouton actif, que seul le gateway refusait (mesuré le 2026-12-31).
   if (!(input.sentSz > 0)) {
     return parseFloat(input.typedSz) > 0
-      ? wrong('This size rounds to 0 on this market: enter a larger one.')
+      ? wrongReason('This size rounds to 0 on this market: enter a larger one.')
       : missing('enter a size');
   }
 
-  if (input.unwritablePrice) return wrong(input.unwritablePrice);
-  if (input.priceOnWrongSide) return wrong(wrongSideOfMarket(input));
+  if (input.unwritablePrice) return wrongReason(input.unwritablePrice);
+  if (input.priceOnWrongSide) return wrongReason(wrongSideOfMarket(input));
   if (input.limitOnWrongSide) {
-    return wrong(
+    return wrongReason(
       `The limit price must be ${input.isBuy ? 'at or above' : 'at or below'} the trigger price.`,
     );
   }
   if (input.belowMinimum)
-    return wrong(`Hyperliquid refuses an order under ${MIN_ORDER_VALUE_USD} $.`);
+    return wrongReason(`Hyperliquid refuses an order under ${MIN_ORDER_VALUE_USD} $.`);
   if (input.protectionRefused) {
-    return wrong(
+    return wrongReason(
       `A protective order is under ${MIN_ORDER_VALUE_USD} $: change the size or remove it.`,
     );
   }
   return null;
-}
-
-function wrong(text: string): BlockedReason {
-  return { tone: 'danger', text };
-}
-
-function waiting(text: string): BlockedReason {
-  return { tone: 'info', text, busy: true };
 }
 
 function wrongSideOfMarket(input: BlockedReasonInput): string {

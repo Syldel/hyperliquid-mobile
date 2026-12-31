@@ -87,7 +87,7 @@
       <ion-label position="stacked">
         <div>Trigger price</div>
         @if (triggerPx() && !isTriggerValid()) {
-          <span class="diff diff--danger">Wrong side of entry price</span>
+          <span class="diff diff--danger">Wrong side of entry</span>
         }
       </ion-label>
       <ion-input
@@ -104,13 +104,14 @@
     <span></span>
     <p class="entry-price-hint">Entry (limit) price: {{ mainLimitPx | number: '1.2-6' }}</p>
   </div>
-  @if (refusal(); as refusal) {
-    <app-notice [tone]="refusal.tone">{{ refusal.text }}</app-notice>
-  }
 </ion-content>
 
 <ion-footer>
   <ion-toolbar>
+    <!-- Dans le pied, avec le bouton : le clavier ouvert, le contenu défile et le pied reste. -->
+    @if (blocked(); as reason) {
+      <app-notice [tone]="reason.tone">{{ reason.text }}</app-notice>
+    }
     <ion-button class="ion-padding" expand="block" [disabled]="isFormInvalid()" (click)="confirm()">
       Add order
     </ion-button>

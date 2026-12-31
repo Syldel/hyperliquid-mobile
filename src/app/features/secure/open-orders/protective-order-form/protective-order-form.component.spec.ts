@@ -46,7 +46,7 @@ describe('ProtectiveOrderFormComponent — the 10 $ minimum at the trigger', () 
     open();
     sheet.onPriceOffsetInput('10'); // 0,0056 × 1 777,7 ≈ 9,96 $.
     expect(sheet.minimumRefusal()).toContain('when it triggers, under the 10 $ minimum');
-    expect(sheet.refusal()?.tone).toBe('danger');
+    expect(sheet.blocked()?.tone).toBe('danger');
     expect(sheet.isFormInvalid()).toBe(true);
 
     sheet.confirm();
@@ -57,7 +57,7 @@ describe('ProtectiveOrderFormComponent — the 10 $ minimum at the trigger', () 
     open();
     sheet.onPriceOffsetInput('2'); // 0,0056 × 1 935,7 ≈ 10,84 $.
     expect(sheet.minimumRefusal()).toBeNull();
-    expect(sheet.refusal()).toBeNull();
+    expect(sheet.blocked()).toBeNull();
 
     sheet.confirm();
     expect(dismiss).toHaveBeenCalledWith(expect.objectContaining({ kind: 'sl' }), 'confirm');
@@ -245,7 +245,7 @@ describe('ProtectiveOrderFormComponent — the 10 $ minimum at the trigger', () 
       sheet.onKindChange('sl');
       sheet.onPriceOffsetInput('4');
 
-      expect(sheet.refusal()).toEqual({
+      expect(sheet.blocked()).toEqual({
         tone: 'info',
         text: 'Stop losses already cover the whole order.',
       });
@@ -254,10 +254,105 @@ describe('ProtectiveOrderFormComponent — the 10 $ minimum at the trigger', () 
     });
   });
 
+  /**
+   * La raison du blocage, au-dessus du bouton (`docs/conventions.md`, « Un contrôle indisponible dit
+   * pourquoi »). La feuille s'ouvre sans déclencheur : le bouton y était terni et muet (jusqu'au 2026-12-31).
+   */
+  describe('why the protection is blocked', () => {
+    const info = (text: string) => ({ tone: 'info', text });
+    const danger = (text: string) => ({ tone: 'danger', text });
+
+    it('asks for the trigger price as soon as it opens, and names the kind', () => {
+      open();
+      expect(sheet.blocked()).toEqual(info('To add this Stop Loss: enter a trigger price.'));
+      sheet.onKindChange('tp');
+      expect(sheet.blocked()).toEqual(info('To add this Take Profit: enter a trigger price.'));
+    });
+
+    it('asks for an emptied size', () => {
+      open();
+      sheet.onPriceOffsetInput('2');
+      sheet.onSizeInput('');
+      expect(sheet.blocked()).toEqual(info('To add this Stop Loss: enter a size.'));
+    });
+
+    it('says how much can still be protected', () => {
+      open('1');
+      sheet.onSizeInput('2');
+      expect(sheet.blocked()).toEqual(danger('The size must be at most 1, the whole order.'));
+    });
+
+    it('says how much the other protections leave', () => {
+      open('1', { remaining: { sl: 60, tp: 100 } });
+      sheet.onSizeInput('0.8');
+      expect(sheet.blocked()).toEqual(
+        danger('The size must be at most 0.6, what is left to protect.'),
+      );
+    });
+
+    // Le bon côté change avec le sens de l'ordre et avec le type de protection.
+    it.each([
+      { mainIsBuy: true, kind: 'sl', typed: '2000', side: 'below' },
+      { mainIsBuy: true, kind: 'tp', typed: '1900', side: 'above' },
+      { mainIsBuy: false, kind: 'sl', typed: '1900', side: 'above' },
+      { mainIsBuy: false, kind: 'tp', typed: '2000', side: 'below' },
+    ])('asks for a $kind $side the entry price (long: $mainIsBuy)', (c) => {
+      open('1', { mainIsBuy: c.mainIsBuy });
+      sheet.onKindChange(c.kind);
+      sheet.onTriggerPriceInput(c.typed);
+      const name = c.kind === 'tp' ? 'Take Profit' : 'Stop Loss';
+      expect(sheet.blocked()).toEqual(
+        danger(`This ${name} must trigger ${c.side} the entry price (1975.2).`),
+      );
+    });
+
+    // Une garde : « Add » demande une taille, le formulaire d'ordre n'ouvre pas la feuille sans elle.
+    it('sends back to the order when it has no size', () => {
+      open('');
+      expect(sheet.blocked()?.text).toContain('enter the size of the order first');
+    });
+
+    // « Add » s'affiche dès que le prix n'est pas vide : « 0 » ouvre donc la feuille.
+    it('sends back to the order when its price is 0', () => {
+      open('1', { mainLimitPx: '0' });
+      expect(sheet.blocked()?.text).toContain('enter the price of the order first');
+    });
+  });
+
   it('counts only the protected share of the size', () => {
     open();
     sheet.onPriceOffsetInput('2');
     sheet.onSizePercentInput('50'); // 0,0028 × 1 935,7 ≈ 5,42 $.
     expect(sheet.minimumRefusal()).toContain('≈ 5.42 $');
+  });
+});
+
+/** Le vrai gabarit : la raison s'affiche, dans le pied de la feuille, et le bouton en dépend. */
+describe('ProtectiveOrderFormComponent — the reason on screen', () => {
+  it('shows the reason above the button, and nothing once the protection can be added', () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: ModalController, useValue: { dismiss: vi.fn() } }],
+    });
+    const fixture = TestBed.createComponent(ProtectiveOrderFormComponent);
+    const sheet = fixture.componentInstance;
+    Object.assign(sheet, {
+      coin: 'ETH',
+      mainLimitPx: '1975.2',
+      mainSz: '1',
+      szDecimals: 4,
+    });
+    fixture.detectChanges();
+    const footer = () => {
+      fixture.detectChanges();
+      return (fixture.nativeElement as HTMLElement).querySelector('ion-footer')!;
+    };
+
+    const notice = footer().querySelector('app-notice[data-tone="info"]');
+    expect(notice?.textContent).toContain('enter a trigger price');
+    expect(sheet.isFormInvalid()).toBe(true);
+
+    sheet.onPriceOffsetInput('2');
+    expect(footer().querySelector('app-notice')).toBeNull();
+    expect(sheet.isFormInvalid()).toBe(false);
   });
 });

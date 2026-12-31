@@ -27,8 +27,9 @@ import {
   ModalController,
   SegmentValue,
 } from '@ionic/angular/standalone';
-import { NoticeComponent, type NoticeTone } from '@shared/components/notice/notice.component';
+import { NoticeComponent } from '@shared/components/notice/notice.component';
 import { roundSize } from '@utils/hl-rounding.utils';
+import { missingReason, wrongReason, type BlockedReason } from '../open-form/blocked-reason.util';
 import { settledSize } from '../open-form/order-limit.util';
 import { protectiveMinimumRefusal } from '@utils/order-minimum.utils';
 import {
@@ -192,23 +193,45 @@ export class ProtectiveOrderFormComponent implements OnInit {
   });
 
   /**
-   * Pourquoi rien ne peut s'ajouter, sous les champs. Un ordre déjà couvert n'est pas une faute, il
-   * n'y a plus rien à ajouter : gris. Une protection sous le minimum est une valeur fausse : rouge.
+   * Pourquoi rien ne peut s'ajouter, ou `null`. C'est elle qui bloque le bouton, comme dans le formulaire
+   * d'ordre (`blocked-reason.util.ts`) : la feuille s'ouvrait sur un bouton terni et muet, le déclencheur
+   * étant vide (jusqu'au 2026-12-31).
    */
-  refusal = computed((): { tone: NoticeTone; text: string } | null => {
+  blocked = computed((): BlockedReason | null => {
+    const tp = this.kind() === 'tp';
+    const name = tp ? 'Take Profit' : 'Stop Loss';
+    const missing = (what: string) => missingReason(`add this ${name}`, what);
+
+    // Ce qui manque à l'ordre lui-même ne se corrige pas ici. « Add » demande un prix et une taille, mais
+    // un prix « 0 » passe (vu le 2026-12-31) ; la taille est une garde.
+    if (!(this.maxSz() > 0))
+      return missing('close this sheet and enter the size of the order first');
+    // Pas une faute : il n'y a plus rien à ajouter.
     if (this.isCovered()) {
-      const covering = this.kind() === 'tp' ? 'Take profits' : 'Stop losses';
+      const covering = tp ? 'Take profits' : 'Stop losses';
       return { tone: 'info', text: `${covering} already cover the whole order.` };
     }
-    const text = this.minimumRefusal();
-    return text ? { tone: 'danger', text } : null;
+    if (!(this.mainLimitPxNum() > 0)) {
+      return missing('close this sheet and enter the price of the order first');
+    }
+
+    if (!this.isSizeValid()) {
+      if (!this.sizeRefusal()) return missing('enter a size');
+      const most = this.availablePercent() < 100 ? 'what is left to protect' : 'the whole order';
+      return wrongReason(`The size must be at most ${this.availableSz()}, ${most}.`);
+    }
+    if (!this.isTriggerValid()) {
+      if (isNaN(parseFloat(this.triggerPx()))) return missing('enter a trigger price');
+      const side = tp === this.mainIsBuy ? 'above' : 'below';
+      return wrongReason(
+        `This ${name} must trigger ${side} the entry price (${this.mainLimitPxNum()}).`,
+      );
+    }
+    const refusal = this.minimumRefusal();
+    return refusal ? wrongReason(refusal) : null;
   });
 
-  isFormInvalid = computed(() => {
-    if (!this.isSizeValid()) return true;
-    if (!this.isTriggerValid()) return true;
-    return this.minimumRefusal() !== null;
-  });
+  isFormInvalid = computed(() => this.blocked() !== null);
 
   constructor() {
     addIcons({ closeOutline });

@@ -25,6 +25,11 @@ describe('ClosePositionComponent — what it says, and in which tone', () => {
   let sheet: ClosePositionComponent;
   let outcome: MarketFillOutcome;
   let reread: () => Observable<number | null>;
+  let readMeta: () => Observable<unknown>;
+
+  beforeEach(() => {
+    readMeta = () => of({ name: 'ETH', szDecimals: 4, maxLeverage: 25 });
+  });
 
   /** Un long de 0,01 ETH à 2 000 : 20 $, donc une moitié vaut 10 $ et un quart 5 $. */
   function open(readOrders: () => Observable<unknown> = () => of([])): void {
@@ -49,7 +54,7 @@ describe('ClosePositionComponent — what it says, and in which tone', () => {
         { provide: AvailableCapitalService, useValue: { invalidate: vi.fn() } },
         {
           provide: HyperliquidMarketService,
-          useValue: { getMarketMeta: () => of({ name: 'ETH', szDecimals: 4, maxLeverage: 25 }) },
+          useValue: { getMarketMeta: () => readMeta() },
         },
         { provide: HyperliquidInfoService, useValue: { getFrontendOpenOrders: readOrders } },
         {
@@ -136,14 +141,75 @@ describe('ClosePositionComponent — what it says, and in which tone', () => {
     outcome = { kind: 'unknown', message: 'No answer.' } as MarketFillOutcome;
     await sheet.review();
     expect(notices()).toEqual([
-      ['info', 'Re-reading the position…'],
       ['danger', 'No answer.'],
+      ['info', 'Re-reading the position…'],
     ]);
+    expect(sheet.canReview()).toBe(false);
 
     reading.error(new Error('timeout'));
     expect(notices()).toEqual([
       ['danger', expect.stringContaining('check it on Hyperliquid') as string],
       ['danger', 'No answer.'],
     ]);
+  });
+
+  /**
+   * La raison du blocage, au-dessus du bouton (`docs/conventions.md`, « Un contrôle indisponible dit
+   * pourquoi »). Une taille effacée ternissait « Review » sans un mot (jusqu'au 2026-12-31).
+   */
+  describe('why the close is blocked', () => {
+    /** Bloqué, et une seule raison à l'écran. */
+    function expectBlocked(tone: string, text: string): void {
+      expect(notices()).toEqual([[tone, expect.stringContaining(text) as string]]);
+      expect(sheet.canReview()).toBe(false);
+    }
+    const hints = () =>
+      [...(fixture.nativeElement as HTMLElement).querySelectorAll('.hint')].map((el) => [
+        el.classList.contains('hint--wrong'),
+        el.textContent?.replace(/\s+/g, ' ').trim(),
+      ]);
+
+    // Gris : rien n'est faux, il manque une saisie. « 0 » est le début de « 0.005 ».
+    it.each(['', '0'])('asks for a size when it reads "%s", without calling it wrong', (typed) => {
+      open();
+      sheet.onSizeInput(typed);
+      expectBlocked('info', 'To close this position: enter a size.');
+      expect(hints()).toEqual([]);
+    });
+
+    it('refuses more than the position, next to the field and above the button', () => {
+      open();
+      sheet.onSizeInput('0.02');
+      expectBlocked('danger', 'at most 0.01');
+      expect(hints()).toEqual([[true, 'More than the position']]);
+    });
+
+    it('asks for a max slippage once it is emptied, and gives its bounds when it is wrong', () => {
+      open();
+      sheet.onSlippageInput('');
+      expectBlocked('info', 'To close this position: enter a max slippage.');
+      expect(hints()).toEqual([[false, expect.stringContaining('%')]]);
+
+      sheet.onSlippageInput('50');
+      expectBlocked('danger', 'The max slippage must be between');
+      expect(hints()).toEqual([[true, expect.stringContaining('%')]]);
+    });
+
+    it('says that the market is being read', () => {
+      readMeta = () => new Subject();
+      open();
+      expectBlocked('info', 'Reading the market…');
+    });
+
+    // La cause est en haut, là où les pourcentages sont éteints ; au-dessus du bouton, on y renvoie.
+    it('points to the cause when the market could not be read', () => {
+      readMeta = () => throwError(() => new Error('timeout'));
+      open();
+      expect(notices()).toEqual([
+        ['danger', expect.stringContaining('nothing can be sent') as string],
+        ['danger', expect.stringContaining('see the message at the top') as string],
+      ]);
+      expect(sheet.canReview()).toBe(false);
+    });
   });
 });

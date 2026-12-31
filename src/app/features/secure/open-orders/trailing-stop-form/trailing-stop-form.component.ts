@@ -44,6 +44,12 @@ import {
 } from '../../perp-summary/position-protection.util';
 import { CLOSE_PERCENTS, closeSize } from '../market-order/close-position.util';
 import {
+  missingReason,
+  waitingReason,
+  wrongReason,
+  type BlockedReason,
+} from '../open-form/blocked-reason.util';
+import {
   botStopNotice,
   formatStop,
   planTrailingEntry,
@@ -61,6 +67,15 @@ import {
   trailingPrefill,
   type TrailingReplaced,
 } from '../trailing-stop-replace.util';
+
+/** Les champs de saisie ; `position` n'en est pas un, son refus porte sur la position elle-même. */
+type TrailingInputField = Exclude<TrailingEntryField, 'position'>;
+
+const FIELD_NAMES: Record<TrailingInputField, string> = {
+  sz: 'size',
+  retracement: 'retracement',
+  activation: 'activation price',
+};
 
 /**
  * ============================================================================
@@ -300,14 +315,37 @@ export class TrailingStopFormComponent implements OnInit {
     return c?.kind === 'read' ? c.rest : '';
   });
 
-  readonly canReview = computed(
-    () =>
-      this.plan() !== null &&
-      !this.sending() &&
-      !this.locked() &&
-      this.orders() !== null &&
-      !this.replacingMissing(),
-  );
+  /**
+   * Pourquoi rien ne peut partir, ou `null`. C'est elle qui bloque le bouton, comme dans le formulaire
+   * d'ordre (`blocked-reason.util.ts`) : la feuille s'ouvrait sur un bouton terni et muet, le retracement
+   * étant vide (jusqu'au 2026-12-31).
+   */
+  readonly blocked = computed((): BlockedReason | null => {
+    if (this.marketError()) {
+      return wrongReason('This market could not be read: see the message at the top.');
+    }
+    const ordersError = this.ordersError();
+    if (ordersError) return wrongReason(ordersError);
+    if (this.replacingMissing()) {
+      return wrongReason('Nothing left to replace: see the message at the top.');
+    }
+    // Les deux lectures décident de la taille proposée : avant elles, « enter a size » serait faux.
+    const entry = this.entry();
+    if (!entry || this.orders() === null) {
+      return waitingReason('Reading the market and your open orders…');
+    }
+    if (entry.ok) return null;
+
+    // Dans l'ordre de l'écran, qui est celui des contrôles : le premier champ à corriger.
+    const { field, message } = entry.issues[0];
+    if (field === 'position') return wrongReason(message);
+    if (this.isEmpty(field)) {
+      return missingReason('place this trailing stop', `enter a ${FIELD_NAMES[field]}`);
+    }
+    return wrongReason(`Correct the ${FIELD_NAMES[field]}: see the message under it.`);
+  });
+
+  readonly canReview = computed(() => this.blocked() === null && !this.sending() && !this.locked());
 
   constructor() {
     addIcons({ closeOutline });
@@ -336,11 +374,17 @@ export class TrailingStopFormComponent implements OnInit {
     this.readOrders();
   }
 
-  /** Un champ refusé, en mots ; rien tant que le repli n'a pas été saisi (il est vide à l'ouverture). */
-  issue(field: TrailingEntryField): string | null {
+  private isEmpty(field: TrailingInputField): boolean {
+    const value = { sz: this.sz, retracement: this.retracement, activation: this.activation }[
+      field
+    ];
+    return value().trim() === '';
+  }
+
+  /** Un champ refusé, en mots. Vide, il n'est pas faux : ce qui manque se dit au-dessus du bouton. */
+  issue(field: TrailingInputField): string | null {
     const entry = this.entry();
-    if (!entry || entry.ok) return null;
-    if (field === 'retracement' && this.retracement().trim() === '') return null;
+    if (!entry || entry.ok || this.isEmpty(field)) return null;
     const messages = entry.issues.filter((i) => i.field === field).map((i) => i.message);
     return messages.length > 0 ? messages.join(' ') : null;
   }

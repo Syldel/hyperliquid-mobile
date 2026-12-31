@@ -34,6 +34,7 @@ import {
   type HLPerpPositionDetail,
 } from '@syldel/hl-shared-types';
 import { extractErrorMessage } from '@utils/hl-error.utils';
+import { MIN_ORDER_VALUE_USD } from '@utils/order-minimum.utils';
 import { addIcons } from 'ionicons';
 import { closeOutline } from 'ionicons/icons';
 import {
@@ -49,6 +50,13 @@ import {
   MAX_MAX_SLIPPAGE_PCT,
   MIN_MAX_SLIPPAGE_PCT,
 } from './market-execution.util';
+import {
+  missingReason,
+  SLIPPAGE_OUT_OF_BOUNDS,
+  waitingReason,
+  wrongReason,
+  type BlockedReason,
+} from '../open-form/blocked-reason.util';
 import { wideSlippageWarning } from '../open-form/order-guards.util';
 import type { MarketFillOutcome } from './market-fill.util';
 import {
@@ -127,10 +135,7 @@ export class ClosePositionComponent implements OnInit {
   readonly isSlippageInvalid = computed(() => !isValidMaxSlippage(Number(this.slippageInput())));
   /** G4 : un glissement maximal large, dit sans bloquer (`order-guards.util.ts`). */
   readonly slippageWarning = computed(() => wideSlippageWarning(Number(this.slippageInput())));
-  readonly isSizeInvalid = computed(() => {
-    const sz = Number(this.sz());
-    return !(sz > 0) || sz > this.positionSz() + 1e-12;
-  });
+  readonly isSizeTooLarge = computed(() => Number(this.sz()) > this.positionSz() + 1e-12);
   readonly remainingSz = computed(() => {
     const remaining = this.positionSz() - Number(this.sz() || 0);
     return remaining > 1e-12 ? Number(remaining.toFixed(this.szDecimals() ?? 8)) : 0;
@@ -150,16 +155,38 @@ export class ClosePositionComponent implements OnInit {
     });
   });
 
-  readonly canReview = computed(
-    () =>
-      this.szDecimals() !== null &&
-      !this.isSizeInvalid() &&
-      this.closeRefusal() === null &&
-      !this.isSlippageInvalid() &&
-      !this.sending() &&
-      !this.locked() &&
-      !this.checkingPosition(),
-  );
+  /** Ce qui ne va pas avec la taille, en deux mots, à côté du champ ; la phrase est au-dessus du bouton. */
+  readonly sizeHint = computed(() => {
+    if (this.isSizeTooLarge()) return 'More than the position';
+    return this.closeRefusal() ? `Under the ${MIN_ORDER_VALUE_USD} $ minimum` : null;
+  });
+
+  /**
+   * Pourquoi la fermeture ne peut pas partir, ou `null`. C'est elle qui bloque le bouton, comme dans le
+   * formulaire d'ordre (`blocked-reason.util.ts`) : une taille effacée le ternissait sans un mot
+   * (jusqu'au 2026-12-31).
+   */
+  readonly blocked = computed((): BlockedReason | null => {
+    if (this.checkingPosition()) return waitingReason('Re-reading the position…');
+    if (this.metaError()) {
+      return wrongReason('This market could not be read: see the message at the top.');
+    }
+    if (this.szDecimals() === null) return waitingReason('Reading the market…');
+
+    if (!(Number(this.sz()) > 0)) return missingReason('close this position', 'enter a size');
+    if (this.isSizeTooLarge()) {
+      return wrongReason(`The size to close must be at most ${this.positionSz()}, the position.`);
+    }
+    const refusal = this.closeRefusal();
+    if (refusal) return wrongReason(refusal);
+
+    if (this.slippageInput().trim() === '') {
+      return missingReason('close this position', 'enter a max slippage');
+    }
+    return this.isSlippageInvalid() ? wrongReason(SLIPPAGE_OUT_OF_BOUNDS) : null;
+  });
+
+  readonly canReview = computed(() => this.blocked() === null && !this.sending() && !this.locked());
 
   readonly describe = describeProtectiveAfterClose;
 

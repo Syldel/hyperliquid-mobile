@@ -41,7 +41,8 @@
   white-space: nowrap;
 }
 
-/* La raison qui bloque « Add order » (`NoticeComponent`) : la forme vient du composant. */
+/* La raison qui bloque « Add order » (`NoticeComponent`), aux bords du bouton : 16 px de son padding, 2 px
+   de sa marge. */
 app-notice {
-  margin-top: 12px;
+  margin: 12px 18px 0;
 }

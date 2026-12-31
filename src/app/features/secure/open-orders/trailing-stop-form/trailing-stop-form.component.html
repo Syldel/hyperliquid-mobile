@@ -141,9 +141,6 @@
     }
   </ion-list>
 
-  @if (issue('position'); as message) {
-    <app-notice tone="danger">{{ message }}</app-notice>
-  }
   <!-- Ce que l'ordre va faire est du contenu, donc du texte. Il prend le cadre quand il devient un
        risque : un stop plus lâche, une position couverte au-delà de sa taille. -->
   @if (preview(); as text) {
@@ -170,8 +167,9 @@
   }
 
   <p class="section-label">Stops on {{ coin() }}</p>
-  @if (ordersError(); as message) {
-    <app-notice tone="danger">{{ message }}</app-notice>
+  @if (ordersError()) {
+    <!-- La cause, et ce qu'elle empêche, sont juste en dessous : c'est la raison du blocage. -->
+    <p class="muted small">Unknown: the open orders could not be read.</p>
   } @else if (orders() === null) {
     <p class="muted small">
       <ion-spinner name="crescent" />
@@ -249,6 +247,12 @@
   }
   @if (error(); as message) {
     <app-notice tone="danger">{{ message }}</app-notice>
+  }
+
+  <!-- Pourquoi le bouton est bloqué. Une fois le remplaçant posé, l'ancien n'est plus là : ce n'est plus
+       une raison, c'est le résultat. -->
+  @if (!locked() && blocked(); as reason) {
+    <app-notice [tone]="reason.tone" [busy]="!!reason.busy">{{ reason.text }}</app-notice>
   }
 
   <div class="actions">

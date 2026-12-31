@@ -1043,7 +1043,7 @@ panneau. Un réglage par expression serait l'échappatoire, s'il manque un jour.
 Ce qui n'a pas pu être vérifié est écrit plutôt que laissé dormir. Chaque `⚠️` des docs
 désigne un risque et l'endroit où chercher s'il se manifeste.
 
-## Les écrans face aux règles d'écran — trois écarts corrigés (2026-12-31)
+## Les écrans face aux règles d'écran — quatre écarts corrigés (2026-12-31)
 
 Les règles : [conventions.md](conventions.md#un-écran-se-comprend-sans-quon-lexplique).
 
@@ -1054,9 +1054,9 @@ n'a plus de protections, et « + Latent », « + TP », « + SL » font 48 px, c
 ⚠️ L'app n'a pas été relue écran par écran : d'autres boutons font sans doute moins de 48 px. À reprendre quand on touche
 à l'écran.
 
-⚠️ Trois feuilles bloquent encore leur bouton sans dire pourquoi quand un champ est **vide** (vu le 2026-12-31) :
-« Review » du trailing stop, dès l'ouverture puisque le retracement est vide, « Add order » d'une protection, et
-« Review » d'une fermeture dont on efface la taille. Une valeur fausse, elle, y est expliquée.
+Un quatrième l'est aussi : la fermeture, le trailing stop et l'ajout d'une protection bloquaient leur bouton sans un mot
+quand un champ était vide ([market-orders.md](market-orders.md#pourquoi-un-ordre-est-bloqué)). Vu dans l'app
+connectée à 360 px, avec des positions factices pour les deux premières ; pas encore sur le téléphone.
 
 Reste un cas voisin, noté dans [market-orders.md](market-orders.md#aucune-protection-avec--reduce-only-) : un ordre sans
 « Reduce only » qui réduit une position, avec un stop attaché.

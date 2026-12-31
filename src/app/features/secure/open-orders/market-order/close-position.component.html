@@ -40,8 +40,8 @@
     <ion-item lines="full">
       <ion-label position="stacked" class="ion-text-wrap">
         <div>Size to close</div>
-        @if (sz() && isSizeInvalid()) {
-          <div class="hint hint--wrong">Between 0 and the position size</div>
+        @if (sizeHint(); as hint) {
+          <div class="hint hint--wrong">{{ hint }}</div>
         }
       </ion-label>
       <ion-input
@@ -52,16 +52,13 @@
         (ionInput)="onSizeInput($event.detail.value ?? '')"
       />
     </ion-item>
-    <!-- Hors du libellé empilé : Ionic le réduit à 75 %, et une phrase de trois lignes y
-         recouvrait la valeur saisie (mesuré le 2026-11-12 à 360 px). -->
-    @if (!(sz() && isSizeInvalid()) && closeRefusal(); as refusal) {
-      <app-notice tone="danger">{{ refusal }}</app-notice>
-    }
     <ion-item lines="none">
       <ion-label position="stacked">
         <div>Max slippage %</div>
         @if (isSlippageInvalid()) {
-          <div class="hint hint--wrong">{{ slippageBounds.min }} – {{ slippageBounds.max }} %</div>
+          <div class="hint" [class.hint--wrong]="slippageInput() !== ''">
+            {{ slippageBounds.min }} – {{ slippageBounds.max }} %
+          </div>
         }
       </ion-label>
       <ion-input
@@ -99,14 +96,16 @@
     <p class="muted small">These orders are not changed by this close.</p>
   }
 
-  @if (checkingPosition()) {
-    <app-notice tone="info" [busy]="true">Re-reading the position…</app-notice>
-  }
   @if (outcome(); as o) {
     <app-notice [tone]="o.tone">{{ o.text }}</app-notice>
   }
   @if (error(); as message) {
     <app-notice tone="danger">{{ message }}</app-notice>
+  }
+
+  <!-- Pourquoi le bouton est bloqué. -->
+  @if (blocked(); as reason) {
+    <app-notice [tone]="reason.tone" [busy]="!!reason.busy">{{ reason.text }}</app-notice>
   }
 
   <div class="actions">

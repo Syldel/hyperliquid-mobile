@@ -471,7 +471,7 @@ une petite icône peut avoir une grande marge intérieure. Une bonne part de l'e
 44 px ; ce qui est neuf ou repris passe à 48.
 
 Où en sont les écrans :
-[roadmap.md](roadmap.md#les-écrans-face-aux-règles-décran--trois-écarts-corrigés-2026-12-31).
+[roadmap.md](roadmap.md#les-écrans-face-aux-règles-décran--quatre-écarts-corrigés-2026-12-31).
 
 ## Un badge monoligne se centre sur ses capitales, et se mesure
 

@@ -7,7 +7,7 @@ import type {
   HLPerpMetaAndCtx,
   HLPerpPositionDetail,
 } from '@syldel/hl-shared-types';
-import { of, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
 import { TrailingStopFormComponent } from './trailing-stop-form.component';
 
 /**
@@ -37,20 +37,25 @@ describe('TrailingStopFormComponent — what it says, and in which tone', () => 
       triggerPx: '90000',
     }) as unknown as HLFrontendOpenOrder;
 
+  const BTC_MARKET = [
+    { universe: [{ name: 'BTC', szDecimals: 5, maxLeverage: 40 }] },
+    [{ markPx: '100000' }],
+  ] as unknown as HLPerpMetaAndCtx;
+
   beforeEach(() => (orders = []));
 
   /** Un long de 0,01 BTC, le marqué à 100 000. */
-  function open(inputs: Record<string, unknown> = {}, readOrders = () => of(orders)): void {
+  function open(
+    inputs: Record<string, unknown> = {},
+    readOrders: () => Observable<HLFrontendOpenOrder[]> = () => of(orders),
+    readMarket: () => Observable<HLPerpMetaAndCtx> = () => of(BTC_MARKET),
+  ): void {
     TestBed.configureTestingModule({
       providers: [
         {
           provide: HyperliquidInfoService,
           useValue: {
-            getMetaAndAssetCtxs: () =>
-              of([
-                { universe: [{ name: 'BTC', szDecimals: 5, maxLeverage: 40 }] },
-                [{ markPx: '100000' }],
-              ] as unknown as HLPerpMetaAndCtx),
+            getMetaAndAssetCtxs: readMarket,
             getFrontendOpenOrders: readOrders,
           },
         },
@@ -93,12 +98,14 @@ describe('TrailingStopFormComponent — what it says, and in which tone', () => 
     expect(notices()).toEqual([]);
   });
 
-  it('frames a wrong size as an error, under its field', () => {
+  // La feuille dépasse un écran : le bouton ne se voit pas en même temps que le champ.
+  it('frames a wrong size under its field, and points to it above the button', () => {
     open();
     trail('0.02', '10');
 
     expect(notices()).toEqual([
       ['danger', expect.stringContaining('larger than the position') as string],
+      ['danger', 'Correct the size: see the message under it.'],
     ]);
   });
 
@@ -147,5 +154,93 @@ describe('TrailingStopFormComponent — what it says, and in which tone', () => 
     expect(notices()).toEqual([
       ['danger', expect.stringContaining('nothing can be sent') as string],
     ]);
+    // Ni « None yet. », qui dirait la paire sans stop, ni une lecture qui n'en finirait pas.
+    expect(host().textContent).toContain('Unknown: the open orders could not be read.');
+  });
+
+  /**
+   * La raison du blocage, au-dessus du bouton (`docs/conventions.md`, « Un contrôle indisponible dit
+   * pourquoi »). La feuille s'ouvre sans retracement : le bouton y était terni et muet (jusqu'au
+   * 2026-12-31).
+   */
+  describe('why the trailing stop is blocked', () => {
+    const lastNotice = () => notices().at(-1);
+
+    it('asks for the retracement as soon as it opens, without calling it wrong', () => {
+      open();
+      expect(notices()).toEqual([['info', 'To place this trailing stop: enter a retracement.']]);
+      expect(sheet.canReview()).toBe(false);
+    });
+
+    // Un champ vide n'est pas une faute : pas de message rouge sous lui non plus.
+    it('asks for an emptied size, without calling it wrong', () => {
+      open();
+      trail('', '10');
+      expect(notices()).toEqual([['info', 'To place this trailing stop: enter a size.']]);
+      expect(sheet.canReview()).toBe(false);
+    });
+
+    it('gives the first field to correct, in the order of the screen', () => {
+      open();
+      sheet.activation.set('10');
+      trail('0.02', '');
+      expect(lastNotice()).toEqual(['danger', 'Correct the size: see the message under it.']);
+
+      trail('0.01', '');
+      expect(lastNotice()).toEqual(['info', 'To place this trailing stop: enter a retracement.']);
+
+      trail('0.01', '10');
+      expect(lastNotice()).toEqual([
+        'danger',
+        'Correct the activation price: see the message under it.',
+      ]);
+      expect(sheet.canReview()).toBe(false);
+    });
+
+    // La taille proposée attend les deux lectures : « enter a size » serait faux avant elles.
+    it('waits for the open orders before asking for anything', () => {
+      open({}, () => new Subject());
+      expect(notices()).toEqual([['info', 'Reading the market and your open orders…']]);
+      expect(sheet.canReview()).toBe(false);
+    });
+
+    it('points to the cause when the market could not be read', () => {
+      open({}, undefined, () => throwError(() => new Error('timeout')));
+      expect(notices()).toEqual([
+        ['danger', expect.stringContaining('nothing can be sent') as string],
+        ['danger', 'This market could not be read: see the message at the top.'],
+      ]);
+      expect(sheet.canReview()).toBe(false);
+    });
+
+    it('says that the order to replace is gone, even with every field filled', () => {
+      open({ replacingOid: 7 });
+      trail('0.01', '10');
+      expect(notices()).toEqual([
+        ['danger', expect.stringContaining('OID 7 is no longer open') as string],
+        ['danger', 'Nothing left to replace: see the message at the top.'],
+      ]);
+      expect(sheet.canReview()).toBe(false);
+    });
+
+    // Le remplaçant posé, l'ancien a disparu : c'est ce qu'on voulait.
+    it('gives no reason once the replacement is sent', () => {
+      open({ replacingOid: 7 });
+      trail('0.01', '10');
+      expect(notices().flat().join()).toContain('Nothing left to replace');
+
+      sheet.locked.set(true);
+      fixture.detectChanges();
+      expect(notices().flat().join()).not.toContain('Nothing left to replace');
+      expect(sheet.canReview()).toBe(false);
+    });
+
+    it('gives the refusal of the position itself, which no field can correct', () => {
+      open();
+      fixture.componentRef.setInput('position', { coin: 'BTC', szi: '0' });
+      trail('0.01', '10');
+      expect(lastNotice()).toEqual(['danger', 'No open position on BTC to close.']);
+      expect(sheet.canReview()).toBe(false);
+    });
   });
 });
