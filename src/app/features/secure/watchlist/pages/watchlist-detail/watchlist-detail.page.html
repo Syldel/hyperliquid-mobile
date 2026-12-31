@@ -260,7 +260,14 @@
         <ion-icon name="chevron-forward-outline" class="backtest-block__more" />
       </div>
 
-      @let total = report.total;
+      <!-- Avant les chiffres : +7 % sur 43 bougies ne se croit pas comme sur 5 000. -->
+      <div class="backtest-block__period">
+        @for (part of measuredSpan(result); track part) {
+        <span>{{ part }}</span>
+        }
+      </div>
+
+      @let total = report.total; @let isOpen = report.openPositions.length > 0;
       <div class="backtest-block__line">
         <span
           class="backtest-block__pnl"
@@ -269,6 +276,10 @@
         >
           {{ formatPercent(total.realizedNetPercent) }}
         </span>
+        <!-- Écrit à part : le rendement ne compte que les trades fermés, l'écart qui suit compte les deux. -->
+        @if (isOpen) {
+        <span>{{ formatPercent(total.unrealizedNetPercent) }} open</span>
+        }
         <!--
           L'écart à la référence, en **points**, juste après le rendement : une
           stratégie qui rend moins que le cours qu'elle suit n'a pas de raison
@@ -277,9 +288,9 @@
           sont déjà des pourcentages — « +2 % de mieux que le hold » se lirait
           comme un rapport.
         -->
-        @if (report.hold; as hold) { @let gap = total.realizedNetPercent - hold.returnPercent;
+        @let gap = holdGap(report); @if (gap !== null) {
         <span [class.up]="percentTone(gap) === 'up'" [class.down]="percentTone(gap) === 'down'">
-          {{ formatPercent(gap) }} vs hold
+          {{ formatPercent(gap) }} vs hold{{ isOpen ? ', open included' : '' }}
         </span>
         }
         <span>{{ total.trades }} {{ total.trades === 1 ? 'trade' : 'trades' }}</span>

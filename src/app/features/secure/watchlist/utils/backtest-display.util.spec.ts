@@ -22,9 +22,11 @@ import {
   formatDuration,
   formatPercent,
   formatPriceForDisplay,
+  holdGap,
   lateStartLines,
   lateStartNote,
   measuredPeriod,
+  measuredSpan,
   percentTone,
   positionHow,
   simulationNotes,
@@ -191,6 +193,78 @@ describe('measuredPeriod', () => {
 
   it('is absent when nothing was measured', () => {
     expect(measuredPeriod(report({ from: null, to: null }), 'en-US')).toBeNull();
+  });
+});
+
+/**
+ * L'achat-conservation est valorisé à la dernière bougie : la stratégie doit l'être aussi, position ouverte
+ * comprise. Mesuré le 2026-12-31 sur `BTC` 1W/1D : la ligne comparait 0,00 %, aucun trade n'étant fermé, à un
+ * cours qui avait monté, quand la position ouverte perdait 2,50 %.
+ */
+describe('holdGap', () => {
+  const HOLD = {
+    maxDrawdown: { depthPercent: 0, peakTime: null, troughTime: null },
+    maxDrawdownIntrabar: { depthPercent: 0, peakTime: null, troughTime: null },
+    currentDrawdown: { depthPercent: 0, peakTime: null },
+  };
+
+  it('counts the position still open, valued at the last candle like buy and hold', () => {
+    const open = report({
+      total: stats({ realizedNetPercent: 0, unrealizedNetPercent: -2.5 }),
+      hold: { ...HOLD, returnPercent: 0.09 },
+    });
+
+    expect(holdGap(open)).toBeCloseTo(-2.59, 10);
+  });
+
+  it('is the closed trades alone when nothing is open', () => {
+    const closed = report({
+      total: stats({ realizedNetPercent: 7 }),
+      hold: { ...HOLD, returnPercent: -12.5 },
+    });
+
+    expect(holdGap(closed)).toBeCloseTo(19.5, 10);
+  });
+
+  // Une fenêtre vide n'a pas de référence : un écart y vaudrait le rendement, et se lirait comme un succès.
+  it('is absent without a reference to compare to', () => {
+    expect(holdGap(report({ hold: null }))).toBeNull();
+  });
+});
+
+/** Un rendement ne se lit pas sans savoir sur quoi : 43 bougies ou 4 978 ne se croient pas pareil. */
+describe('measuredSpan', () => {
+  const at = (iso: string) => new Date(iso).getTime();
+  const points = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ time: i, long: 0, short: 0, total: 0, hold: 0 }));
+
+  it('gives the interval, the dates and the number of candles', () => {
+    const measured = report({
+      from: at('2026-11-09T22:30'),
+      to: at('2026-12-31T18:45'),
+      equity: points(4978),
+    });
+
+    expect(measuredSpan(measured, '15', 'en-US')).toEqual([
+      '15m',
+      'Nov 9, 22:30 → Dec 31, 18:45',
+      '4,978 candles',
+    ]);
+  });
+
+  // Le code envoyé au bot (`240`) n'est pas le nom que le sélecteur affiche.
+  it('names the interval as the chart does', () => {
+    expect(measuredSpan(report(), '240', 'en-US')[0]).toBe('4H');
+  });
+
+  it('counts a single candle as one', () => {
+    expect(measuredSpan(report({ equity: points(1) }), '60', 'en-US')[2]).toBe('1 candle');
+  });
+
+  it('says nothing was measured rather than showing a date', () => {
+    const empty = report({ from: null, to: null, equity: [] });
+
+    expect(measuredSpan(empty, '15', 'en-US')).toEqual(['15m', 'nothing measured']);
   });
 });
 

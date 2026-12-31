@@ -158,7 +158,9 @@ import {
   drawdownWindow,
   formatDuration,
   formatPercent,
+  holdGap,
   lateStartLines,
+  measuredSpan,
   percentTone,
   statsOf,
   tradeFocusRange,
@@ -2329,6 +2331,9 @@ export class WatchlistDetailPage implements OnInit, OnDestroy {
   readonly lateStarts = computed(() => lateStartLines(this.visibleStrategyResults(), this.locale));
   readonly statsOf = statsOf;
   readonly drawdownWindow = drawdownWindow;
+  readonly holdGap = holdGap;
+  readonly measuredSpan = (result: StrategyRunResult) =>
+    measuredSpan(result.report, result.request.interval, this.locale);
   readonly formatDuration = formatDuration;
 
   sideLabel(side: PositionSide): string {

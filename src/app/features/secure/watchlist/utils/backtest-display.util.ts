@@ -1,4 +1,4 @@
-import { formatDate } from '@angular/common';
+import { formatDate, formatNumber } from '@angular/common';
 import {
   signalRulesOf,
   type BacktestCurrentDrawdown,
@@ -10,10 +10,13 @@ import {
   type BacktestFees,
   type BacktestReport,
   type BacktestStats,
+  type ChartInterval,
   type IExchangeStrategy,
   type PositionSide,
 } from '@syldel/trading-shared-types';
 import { formatRatePercent } from '@utils/fee-rate.utils';
+import { candleIntervalOf } from '@utils/hl-interval.utils';
+import { INTERVAL_LABELS } from '../models/watchlist-item.model';
 
 /**
  * ============================================================================
@@ -700,6 +703,44 @@ export function measuredPeriod(
   const sameYear = new Date(from).getFullYear() === new Date(to).getFullYear();
   const format = sameYear ? 'MMM d, HH:mm' : 'MMM d, y, HH:mm';
   return `${formatDate(from, format, locale)} → ${formatDate(to, format, locale)}`;
+}
+
+/**
+ * Sur quoi le rendement est mesuré, pour la ligne du bandeau : l'intervalle, les dates, le nombre de
+ * bougies. Une paire en 4H s'ouvre sur une semaine, soit 43 bougies, et rien ne le disait.
+ *
+ * `interval` est celui de la requête qui a produit le rapport, jamais celui du sélecteur : pendant un
+ * changement d'intervalle, le sélecteur est déjà passé au suivant.
+ */
+export function measuredSpan(
+  report: Pick<BacktestReport, 'from' | 'to' | 'equity'>,
+  interval: ChartInterval,
+  locale: string,
+): string[] {
+  const candleInterval = candleIntervalOf(interval);
+  const label = candleInterval ? INTERVAL_LABELS[candleInterval] : interval;
+  const period = measuredPeriod(report, locale);
+  if (period === null) return [label, 'nothing measured'];
+
+  // Un point de courbe par bougie mesurée.
+  const count = report.equity.length;
+  return [label, period, `${formatNumber(count, locale)} ${count === 1 ? 'candle' : 'candles'}`];
+}
+
+/**
+ * L'écart à l'achat-conservation, en points ; `null` sans référence.
+ *
+ * **La position encore ouverte compte**, parce que la référence est valorisée à la dernière bougie : ne
+ * compter que les trades fermés compare deux instants. L'écart valait alors le résultat de cette position,
+ * dans un sens ou dans l'autre (mesuré le 2026-12-31 sur `BTC` 3M/15m : −34,29 % pour −30,73 % avec elle).
+ *
+ * C'est le total de Freqtrade, « including left open trades » (`docs/backtesting.md`). TradingView ne
+ * retranche l'achat-conservation que du « Net PnL », tout en demandant la même période des deux côtés
+ * (« Strategy outperformance »). Les deux pages lues en brut le 2026-12-31.
+ */
+export function holdGap({ total, hold }: Pick<BacktestReport, 'total' | 'hold'>): number | null {
+  if (!hold) return null;
+  return total.realizedNetPercent + total.unrealizedNetPercent - hold.returnPercent;
 }
 
 /**

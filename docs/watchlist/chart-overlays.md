@@ -380,6 +380,25 @@ et `Payoff ratio` (par côté, `—` quand un des deux manque). Le bandeau, lui,
 `-0.88% vs hold`, en **points** parce que les deux chiffres comparés sont déjà des
 pourcentages.
 
+**L'écart compte la position encore ouverte** (`holdGap`, 2026-12-31), parce que la référence est valorisée à la dernière
+bougie. Il ne comptait que les trades fermés, et se trompait donc du résultat de cette position, dans un sens ou dans
+l'autre. Mesuré ce jour-là, croisement HMA 9/21 :
+
+| cas                  | trades fermés | position ouverte | achat-conservation | écart avant | écart |
+| -------------------- | ------------: | ---------------: | -----------------: | ----------: | ----: |
+| `BTC` 1W/1D          |          0,00 |            −2,88 |               0,47 |       −0,47 | −3,35 |
+| `BTC` 3M/1D          |        −21,92 |            −2,88 |             −41,50 |       19,58 | 16,70 |
+| `xyz:BRENTOIL` 3M/4H |          7,06 |             3,07 |             −12,08 |       19,13 | 22,20 |
+
+Le rendement en tête reste celui des trades fermés, comme `Realized, net of fees` dans le tableau ; la position ouverte
+s'écrit à côté (`+0.07% open`), et l'écart le dit (`vs hold, open included`) : les trois chiffres se recoupent. C'est aussi
+le bout de la courbe du bot (`equity.at(-1)`), vérifié sur cinq cas. Freqtrade compte de même les « left open trades » dans
+son total ; TradingView ne retranche la référence que du « Net PnL ». Les deux lus en brut le 2026-12-31.
+
+**La ligne dit sur quoi elle porte** (`measuredSpan`) : `15m · Dec 24, 22:30 → Dec 31, 22:30 · 673 candles`. Une paire en
+4H s'ouvre sur une semaine, soit 43 bougies, et rien ne le disait. L'intervalle est celui de la **requête** qui a produit
+le rapport, pas celui du sélecteur, déjà passé au suivant pendant un chargement.
+
 ⚠️ **Le hold est brut de frais**, comme chez TradingView (« Buy & hold return ») et
 Freqtrade (`market_change`). L'écart avantage la référence, donc désavantage la stratégie :
 une asymétrie conservatrice, que la note des limites chiffre (`0.09%` d'aller-retour épargné
