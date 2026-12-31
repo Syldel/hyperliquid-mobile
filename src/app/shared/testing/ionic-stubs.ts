@@ -69,7 +69,10 @@ export class IonLabelStub {}
   standalone: true,
   template: '',
 })
-export class IonIconStub {}
+export class IonIconStub {
+  // Lié via `[icon]="..."` dans notice.component.ts.
+  @Input() icon?: string;
+}
 
 @Component({
   selector: 'ion-button',

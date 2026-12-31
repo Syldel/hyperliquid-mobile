@@ -176,10 +176,12 @@ Trade History coupait `OPEN SHORT` à droite et renvoyait `HIP-3` à la ligne �
 un nom court. Ce qui se mesure, les largeurs de référence et ce qu'elles valent vraiment :
 [docs/conventions.md](docs/conventions.md#la-largeur-se-vérifie-et-sur-des-largeurs-réelles).
 
-**Un écran se comprend sans qu'on l'explique.** Cinq règles, nées de défauts vus le 2026-12-30 :
+**Un écran se comprend sans qu'on l'explique.** Six règles, nées de défauts vus les 2026-12-30 et 31 :
 
 - un message important **se voit et reste** : à côté de ce qu'il concerne, repris en haut d'un
   long écran, et jamais dans un toast seul quand il faut agir ;
+- il a **une seule forme**, `app-notice` : gris quand il manque quelque chose, jaune pour un risque
+  qui ne bloque pas, rouge pour une faute ou un échec ;
 - un contrôle indisponible **dit pourquoi** : à moitié transparent, un bouton vert a été pris
   pour un vert mal choisi ;
 - au-delà de **trois écrans** de téléphone, proposer un découpage avant de coder ;

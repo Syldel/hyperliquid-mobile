@@ -14,21 +14,25 @@
   <app-agent-expiry-notice />
 
   @if (marketNotice(); as notice) {
-    <div class="market-data-notice">
-      <p class="error-message error-message--small error-message--padded">{{ notice }}</p>
+    <app-notice tone="danger">
+      {{ notice }}
       @if (canRetryMarketData()) {
-        <ion-button size="small" fill="outline" (click)="retryMarketData()">Retry</ion-button>
+        <div>
+          <ion-button fill="outline" color="danger" (click)="retryMarketData()">Retry</ion-button>
+        </div>
       }
-    </div>
+    </app-notice>
   }
 
   @if (marketMetaMessage(); as metaNotice) {
-    <div class="market-data-notice">
-      <p class="error-message error-message--small error-message--padded">{{ metaNotice }}</p>
+    <app-notice tone="danger">
+      {{ metaNotice }}
       @if (canRetryMarketMeta()) {
-        <ion-button size="small" fill="outline" (click)="retryMarketMeta()">Retry</ion-button>
+        <div>
+          <ion-button fill="outline" color="danger" (click)="retryMarketMeta()">Retry</ion-button>
+        </div>
       }
-    </div>
+    </app-notice>
   }
 
   <div class="form-section asset-side-row">
@@ -88,7 +92,7 @@
                 <span class="current-price-hint">Market: {{ price | number: '1.2-6' }}</span>
               }
               @if (isSlippageInvalid()) {
-                <div class="current-price-hint diff--danger">
+                <div class="current-price-hint" [class.diff--danger]="slippageInput() !== ''">
                   {{ slippageBounds.min }} – {{ slippageBounds.max }} %
                 </div>
               }
@@ -250,36 +254,20 @@
         <!-- Un stop dont le limite est trop serré se déclenche sans s'exécuter et laisse la
              position ouverte, sans protection (mesuré). Dit, pas bloqué. -->
         @if (stopLimitWarning(); as warning) {
-          <ion-item lines="none" class="stop-limit-warning">
-            <ion-label class="ion-text-wrap" role="alert">{{ warning }}</ion-label>
-          </ion-item>
+          <app-notice tone="warning">{{ warning }}</app-notice>
         }
       }
       <!-- Les garde-fous : des ordres valides, probablement pas voulus. Dits, jamais bloqués. -->
       @for (notice of guardNotices(); track notice.text) {
-        <ion-item
-          lines="none"
-          class="guard-notice"
-          [class.guard-notice--warning]="notice.tone === 'warning'"
-        >
-          <ion-label class="ion-text-wrap" [attr.role]="notice.tone === 'warning' ? 'alert' : null">
-            {{ notice.text }}
-          </ion-label>
-        </ion-item>
+        <app-notice [tone]="notice.tone">{{ notice.text }}</app-notice>
       }
       <!-- Ce que le bot fera de cet ordre s'il gère ce marché : dit à la pose, jamais bloqué. -->
       @if (botNotice(); as notice) {
-        <ion-item
-          lines="none"
-          class="guard-notice bot-notice"
-          [class.guard-notice--warning]="notice.tone === 'warning'"
-        >
-          <ion-label class="ion-text-wrap" [attr.role]="notice.tone === 'warning' ? 'alert' : null">
-            @for (line of notice.lines; track $index) {
-              <p>{{ line }}</p>
-            }
-          </ion-label>
-        </ion-item>
+        <app-notice [tone]="notice.tone">
+          @for (line of notice.lines; track $index) {
+            <p>{{ line }}</p>
+          }
+        </app-notice>
       }
     </ion-list>
   </div>
@@ -365,58 +353,48 @@
   }
 
   @if (marketOutcome(); as outcome) {
-    <p
-      class="market-outcome"
-      [class]="'market-outcome market-outcome--' + outcome.tone"
-      role="status"
-    >
-      {{ outcome.text }}
-    </p>
+    <app-notice [tone]="outcome.tone">{{ outcome.text }}</app-notice>
   }
 
-  @if (checkingPosition()) {
-    <p class="market-outcome">
-      <ion-spinner name="crescent" />
-      Re-reading the position…
-    </p>
+  <!-- Au marché, c'est la raison du blocage, au-dessus du bouton, qui le dit. -->
+  @if (checkingPosition() && orderKind() !== 'market') {
+    <app-notice tone="info" [busy]="true">Re-reading the position…</app-notice>
   }
 
   @if (unprotected(); as pending) {
-    <div #unprotectedNotice class="unprotected" role="alert">
-      <p>
-        <strong>{{ unprotectedTitle() }}</strong>
-        ({{ pending.items.length }} protective order{{
-          pending.items.length > 1 ? 's' : ''
-        }}
-        missing): {{ pending.message }}
-      </p>
-      <ion-button
-        fill="outline"
-        color="danger"
-        [disabled]="placingProtection()"
-        (click)="retryProtection()"
-      >
-        @if (placingProtection()) {
-          <ion-spinner name="crescent" slot="start" />
-        }
-        Retry protection
-      </ion-button>
-    </div>
+    <app-notice #unprotectedNotice tone="danger">
+      <strong>{{ unprotectedTitle() }}</strong>
+      ({{ pending.items.length }} protective order{{
+        pending.items.length > 1 ? 's' : ''
+      }}
+      missing): {{ pending.message }}
+      <div>
+        <ion-button
+          fill="outline"
+          color="danger"
+          [disabled]="placingProtection()"
+          (click)="retryProtection()"
+        >
+          @if (placingProtection()) {
+            <ion-spinner name="crescent" slot="start" />
+          }
+          Retry protection
+        </ion-button>
+      </div>
+    </app-notice>
   }
 
   @if (error()) {
-    <p class="error-message error-message--small error-message--padded">
-      {{ error() }}
-    </p>
+    <app-notice tone="danger">{{ error() }}</app-notice>
   }
 
   <div class="submit-wrap">
     <!-- L'ordre est parti : une phrase, pas le bouton terni, dont le texte tombait à 2,3:1 en clair. -->
     @if (orderSent() && !busyLabel()) {
-      <p class="order-sent">Order already sent. Close this form to place another one.</p>
+      <app-notice tone="info">Order already sent. Close this form to place another one.</app-notice>
     } @else {
       @if (!busyLabel() && blockedReason(); as reason) {
-        <p class="blocked-reason" role="status">{{ reason }}</p>
+        <app-notice [tone]="reason.tone" [busy]="!!reason.busy">{{ reason.text }}</app-notice>
       }
       <ion-button
         expand="block"

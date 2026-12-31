@@ -1057,6 +1057,22 @@ n'a plus de protections, et « + Latent », « + TP », « + SL » font 48 px, c
 Reste un cas voisin, noté dans [market-orders.md](market-orders.md#aucune-protection-avec--reduce-only-) : un ordre sans
 « Reduce only » qui réduit une position, avec un stop attaché.
 
+## Les écrans qui n'ont pas encore `app-notice` (2026-12-31)
+
+Les messages importants ont une seule forme ([conventions.md](conventions.md#un-message-important-a-une-seule-forme)), et
+seul le formulaire d'ordre l'a prise. Restent, relevés dans les feuilles de style :
+
+- `close-position`, `market-order-confirm` et `trailing-stop-form` : `.notice`, du texte en couleur, recopié trois fois ;
+- `protective-order-form` : `.minimum-refusal`, un petit texte rouge ;
+- `trading-pair-modal` et la page Bot Strategies : `.stalled`, le cadre dont `app-notice` est tiré, recopié deux fois ;
+- `chart-conflict-banner` : un cadre jaune sans fond ;
+- `backtest-report-modal` et `trade-explanation-modal` : `.warning`, un texte jaune de 12 px.
+
+⚠️ La bordure jaune ne tient 3:1 que de peu en clair, sur le fond de page (3,14) : la remesurer sur une carte grise.
+
+`agent-expiry-notice` et le bandeau de version gardent leur forme : ce sont des rappels qui accompagnent tout l'écran, pas
+un message sur ce qu'on est en train de faire. Une ligne discrète pour le premier a été choisie le 2026-11-05.
+
 ## Le navigateur peut envoyer un ordre deux fois — corrigé (2026-12-08)
 
 L'app et le gateway ne relancent jamais un ordre. **Chromium, si** : quand une connexion déjà utilisée se ferme avant le

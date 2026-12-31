@@ -1228,7 +1228,7 @@ describe('OrderFormComponent — price wiring', () => {
     // Une protection trop petite mais masquée bloquerait un ordre sans que rien à l'écran le montre.
     it('does not block a reduce-only order on a protection it does not send', () => {
       limitLong({ ...SL, sizePercent: 1 } as unknown as typeof SL);
-      expect(form.blockedReason()).toContain('A protective order is under 10 $');
+      expect(form.blockedReason()?.text).toContain('A protective order is under 10 $');
 
       form.reduceOnly.set(true);
       settle();
@@ -1254,7 +1254,7 @@ describe('OrderFormComponent — price wiring', () => {
 
       form.submit();
 
-      expect(form.error()).toBe('Enter a size.');
+      expect(form.error()).toBe('To place this order: enter a size.');
       expect(placeOrder).not.toHaveBeenCalled();
     });
 

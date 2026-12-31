@@ -124,6 +124,7 @@ import {
   type ManualOpeningConfirmation,
 } from './bot-pair-notice.util';
 import { AgentExpiryNoticeComponent } from '@shared/components/agent-expiry-notice/agent-expiry-notice.component';
+import { NoticeComponent, type NoticeTone } from '@shared/components/notice/notice.component';
 import {
   MarketOrderConfirmComponent,
   type MarketOrderTicket,
@@ -191,6 +192,7 @@ interface UnprotectedOrder extends SentOrder {
   imports: [
     AgentExpiryNoticeComponent,
     CommonModule,
+    NoticeComponent,
     RefreshableLayoutComponent,
     FormsModule,
     IonButton,
@@ -333,7 +335,7 @@ export class OrderFormComponent implements OnInit {
    */
   orderSent = signal(false);
   /** Ce qu'il est advenu de l'ordre, quand le formulaire reste ouvert pour le dire. */
-  marketOutcome = signal<{ tone: 'ok' | 'caution' | 'high'; text: string } | null>(null);
+  marketOutcome = signal<{ tone: NoticeTone; text: string } | null>(null);
   /** L'ordre est accepté, une partie de ses protections n'a pas été posée. */
   unprotected = signal<UnprotectedOrder | null>(null);
   /** Les protections sont en train de partir, à la première pose comme sur « Retry protection ». */
@@ -348,7 +350,9 @@ export class OrderFormComponent implements OnInit {
     const missesStop = pending.items.some((p) => p.kind === 'sl');
     return `${pending.exposure} — ${missesStop ? 'not protected' : 'Take Profit missing'}`;
   });
-  private readonly unprotectedNotice = viewChild<ElementRef<HTMLElement>>('unprotectedNotice');
+  private readonly unprotectedNotice = viewChild('unprotectedNotice', {
+    read: ElementRef<HTMLElement>,
+  });
 
   /** Ce qui est en train de partir : l'ordre, puis ses protections, qui sont un second envoi. */
   busyLabel = computed(() => {
@@ -535,7 +539,7 @@ export class OrderFormComponent implements OnInit {
    * surprise ; `warning` : ce qui en serait une.
    */
   guardNotices = computed(() => {
-    const notices: { tone: 'info' | 'warning'; text: string }[] = [];
+    const notices: { tone: NoticeTone; text: string }[] = [];
     if (this.isModify()) return notices;
     const sz = parseFloat(this.sz());
     const isBuy = this.isBuy();
@@ -586,6 +590,7 @@ export class OrderFormComponent implements OnInit {
   /** La raison du blocage, écrite au-dessus du bouton, ou `null` (`blocked-reason.util.ts`). */
   blockedReason = computed(() =>
     blockedReason({
+      isModify: this.isModify(),
       coin: this.selectedCoin() ?? '',
       isPerp: this.isPerpCoin(),
       usesBuySell: this.usesBuySell(),
@@ -605,6 +610,7 @@ export class OrderFormComponent implements OnInit {
         szDecimals: this.szDecimals(),
         isSpot: this.isSpot(),
       }),
+      typedSlippage: this.slippageInput(),
       slippageInvalid: this.isSlippageInvalid(),
       checkingPosition: this.checkingPosition(),
       priceOnWrongSide: this.isPriceInvalid(),
@@ -1388,7 +1394,7 @@ export class OrderFormComponent implements OnInit {
     // Ce qui bloque le bouton bloque aussi l'envoi, avec la même phrase.
     const blocked = this.blockedReason();
     if (blocked) {
-      this.error.set(blocked);
+      this.error.set(blocked.text);
       return;
     }
 
@@ -1664,7 +1670,7 @@ export class OrderFormComponent implements OnInit {
         const partial = outcome.kind === 'partial';
         if (outcome.kind === 'partial') {
           this.marketOutcome.set({
-            tone: 'caution',
+            tone: 'warning',
             text: `Partially filled: ${outcome.totalSz} of ${outcome.requestedSz} @ ${outcome.avgPx}. The rest was cancelled: the book did not hold it within the max slippage.`,
           });
         } else {
@@ -1725,7 +1731,7 @@ export class OrderFormComponent implements OnInit {
       next: (szi) => {
         this.checkingPosition.set(false);
         this.marketOutcome.set({
-          tone: 'caution',
+          tone: 'warning',
           text:
             szi === null
               ? `Position re-read: no open position on ${coin}.`
@@ -1735,7 +1741,7 @@ export class OrderFormComponent implements OnInit {
       error: (error: unknown) => {
         this.checkingPosition.set(false);
         this.marketOutcome.set({
-          tone: 'high',
+          tone: 'danger',
           text: `The position could not be re-read (${extractErrorMessage(error as Error)}): check it on Hyperliquid before sending again.`,
         });
       },

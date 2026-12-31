@@ -2,6 +2,7 @@ import { blockedReason, type BlockedReasonInput } from './blocked-reason.util';
 
 /** Un achat limite de 0,001 BTC que rien ne bloque : chaque test n'en change qu'un trait. */
 const READY: BlockedReasonInput = {
+  isModify: false,
   coin: 'BTC',
   isPerp: true,
   usesBuySell: false,
@@ -15,6 +16,7 @@ const READY: BlockedReasonInput = {
   typedSz: '0.001',
   sentSz: 0.001,
   unwritablePrice: null,
+  typedSlippage: '1',
   slippageInvalid: false,
   checkingPosition: false,
   priceOnWrongSide: false,
@@ -22,7 +24,8 @@ const READY: BlockedReasonInput = {
   belowMinimum: false,
   protectionRefused: false,
 };
-const reason = (changes: Partial<BlockedReasonInput>) => blockedReason({ ...READY, ...changes });
+const blocked = (changes: Partial<BlockedReasonInput>) => blockedReason({ ...READY, ...changes });
+const reason = (changes: Partial<BlockedReasonInput>) => blocked(changes)?.text ?? null;
 
 describe('blockedReason', () => {
   it('has nothing to say about an order that can go', () => {
@@ -32,7 +35,9 @@ describe('blockedReason', () => {
   });
 
   it('asks for an asset before anything else', () => {
-    expect(reason({ coin: '', limitPx: '', typedSz: '', sentSz: NaN })).toBe('Choose an asset.');
+    expect(reason({ coin: '', limitPx: '', typedSz: '', sentSz: NaN })).toBe(
+      'To place this order: choose an asset.',
+    );
   });
 
   // La cause et « Retry » sont dans le bandeau du haut : la phrase y renvoie, elle ne les redit pas.
@@ -56,16 +61,16 @@ describe('blockedReason', () => {
   });
 
   it.each(['', '0', '-1', 'abc'])('asks for a limit price when it is "%s"', (limitPx) => {
-    expect(reason({ limitPx })).toBe('Enter a limit price.');
+    expect(reason({ limitPx })).toBe('To place this order: enter a limit price.');
   });
 
   // Le limite d'un déclencheur en est dérivé : demander le limite d'abord ferait saisir le mauvais champ.
   it('asks a trigger order for its trigger first, then for its limit', () => {
     expect(reason({ orderKind: 'trigger', triggerPx: '', limitPx: '' })).toBe(
-      'Enter a trigger price.',
+      'To place this order: enter a trigger price.',
     );
     expect(reason({ orderKind: 'trigger', triggerPx: '81000', limitPx: '' })).toBe(
-      'Enter a limit price.',
+      'To place this order: enter a limit price.',
     );
   });
 
@@ -76,8 +81,10 @@ describe('blockedReason', () => {
     ['0', 0],
     ['-1', -1],
   ])('asks for a size when it is "%s"', (typedSz, sentSz) => {
-    expect(reason({ typedSz, sentSz })).toBe('Enter a size.');
-    expect(reason({ orderKind: 'market', typedSz, sentSz })).toBe('Enter a size.');
+    expect(reason({ typedSz, sentSz })).toBe('To place this order: enter a size.');
+    expect(reason({ orderKind: 'market', typedSz, sentSz })).toBe(
+      'To place this order: enter a size.',
+    );
   });
 
   // « Enter a size » sur un champ rempli n'expliquerait rien.
@@ -139,6 +146,51 @@ describe('blockedReason', () => {
       'The max slippage must be between 0.05 % and 10 %.',
     );
     expect(reason({ ...market, checkingPosition: true })).toBe('Re-reading the position…');
+  });
+
+  // La règle des messages : gris quand rien n'est faux, rouge quand une valeur l'est. Un champ encore vide
+  // en rouge reprocherait une faute avant la saisie, et le jaune veut dire « tu peux continuer ».
+  describe('its tone', () => {
+    const market = { orderKind: 'market', limitPx: '' } as const;
+
+    it.each<[string, Partial<BlockedReasonInput>]>([
+      ['no asset', { coin: '' }],
+      ['no limit price', { limitPx: '' }],
+      ['no trigger price', { orderKind: 'trigger', triggerPx: '' }],
+      ['no size', { typedSz: '', sentSz: NaN }],
+      ['no slippage', { ...market, typedSlippage: '', slippageInvalid: true }],
+    ])('is neutral when something is missing: %s', (_label, changes) => {
+      expect(blocked(changes)).toMatchObject({ tone: 'info' });
+      expect(blocked(changes)?.busy).toBeFalsy();
+    });
+
+    it.each<[string, Partial<BlockedReasonInput>]>([
+      ['the price could not be read', { marketData: 'unavailable' }],
+      ['the grid could not be read', { marketMeta: 'missing' }],
+      ['a market order on a spot', { ...market, isPerp: false }],
+      ['slippage out of bounds', { ...market, typedSlippage: '20', slippageInvalid: true }],
+      ['a size that rounds to 0', { typedSz: '0.000001', sentSz: 0 }],
+      ['a price the market cannot write', { unwritablePrice: 'cannot be sent' }],
+      ['the wrong side of the market', { priceOnWrongSide: true }],
+      ['the wrong side of the trigger', { limitOnWrongSide: true }],
+      ['under the minimum', { belowMinimum: true }],
+      ['a protection under the minimum', { protectionRefused: true }],
+    ])('is an error when a value is wrong or unreadable: %s', (_label, changes) => {
+      expect(blocked(changes)).toMatchObject({ tone: 'danger' });
+    });
+
+    it.each<[string, Partial<BlockedReasonInput>]>([
+      ['the grid', { marketMeta: 'loading' }],
+      ['the position', { ...market, checkingPosition: true }],
+    ])('is neutral, and shown as waiting, while the app reads %s', (_label, changes) => {
+      expect(blocked(changes)).toMatchObject({ tone: 'info', busy: true });
+    });
+  });
+
+  it('speaks of an update when the order already exists', () => {
+    expect(reason({ isModify: true, typedSz: '', sentSz: NaN })).toBe(
+      'To update this order: enter a size.',
+    );
   });
 
   // Le glissement n'est pas à l'écran d'un ordre limite : il ne doit pas le bloquer.

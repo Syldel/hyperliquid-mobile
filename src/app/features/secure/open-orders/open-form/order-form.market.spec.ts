@@ -465,7 +465,7 @@ describe('OrderFormComponent — market order', () => {
     form.submit();
     await flush();
 
-    expect(form.marketOutcome()).toMatchObject({ tone: 'high' });
+    expect(form.marketOutcome()).toMatchObject({ tone: 'danger' });
     expect(form.marketOutcome()?.text).toContain('check it on Hyperliquid');
   });
 

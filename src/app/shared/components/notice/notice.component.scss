@@ -1,0 +1,61 @@
+/* Contrastes mesurés le 2026-12-31, clair / sombre : texte 5,15 / 5,31 en rouge, 5,11 / 6,56 en jaune,
+   14,6 / 14,4 en gris ; bordure 3,1 au moins. Le fond teinté monte vers le texte (docs/theming.md, « Un
+   fond teinté de la couleur de son propre texte ») : ces chiffres le comptent. */
+app-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ion-color-medium);
+  border-radius: 8px;
+  background: rgba(var(--ion-color-medium-rgb), 0.1);
+  color: var(--ion-text-color);
+  font-size: 14px;
+  line-height: 1.35;
+
+  > ion-icon,
+  > ion-spinner {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--ion-color-medium);
+  }
+
+  .notice-content {
+    flex: 1;
+    min-width: 0;
+  }
+
+  p {
+    margin: 0 0 6px;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  /* Le geste qui règle le problème : une cible de 48 px. */
+  ion-button {
+    min-height: 48px;
+    margin: 8px 0 0;
+  }
+
+  /* `warning-shade` pour le texte, `--app-warning-border` pour la bordure : le jaune de base ne se lit
+     pas sur le blanc. */
+  &[data-tone='warning'] {
+    border-color: var(--app-warning-border);
+    background: rgba(var(--ion-color-warning-rgb), 0.12);
+    color: var(--ion-color-warning-shade);
+  }
+
+  &[data-tone='danger'] {
+    border-color: var(--ion-color-danger);
+    background: rgba(var(--ion-color-danger-rgb), 0.1);
+    color: var(--ion-color-danger);
+  }
+
+  &[data-tone='warning'] > ion-icon,
+  &[data-tone='danger'] > ion-icon {
+    color: inherit;
+  }
+}

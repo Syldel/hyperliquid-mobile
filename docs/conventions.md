@@ -346,7 +346,7 @@ page reste dans l'état où elle a été construite.
 
 ## Un écran se comprend sans qu'on l'explique
 
-Cinq règles, écrites le 2026-12-30 après trois défauts trouvés le même jour : un avertissement
+Six règles. Cinq ont été écrites le 2026-12-30 après trois défauts trouvés le même jour : un avertissement
 qui clignotait sous le contraste lisible, une page de treize écrans, et un bouton désactivé
 pris pour une couleur mal choisie. Les standards cités ont été lus en brut ce jour-là ; ils
 orientent, ils ne décident pas.
@@ -369,6 +369,37 @@ orientent, ils ne décident pas.
   manque ou un enregistrement perdu restent sur la page. Même limite chez le W3C : un
   message qui disparaît seul convient si l'information se retrouve ailleurs
   ([WCAG 2.2.1](https://www.w3.org/WAI/WCAG22/Understanding/timing-adjustable.html)).
+
+### Un message important a une seule forme
+
+`app-notice` (`shared/components/notice/`) : un cadre, une icône, une phrase, et trois tons. Décidé le
+2026-12-31, quand l'app disait la même chose d'une dizaine de façons — texte rouge seul, texte jaune,
+cadre avec ou sans icône, barre à gauche — et que « Enter a size. », écrit seul au-dessus d'un bouton
+terni, ne se lisait pas comme un problème.
+
+| ton              | ce qu'il dit                                                                  | l'envoi                              |
+| ---------------- | ----------------------------------------------------------------------------- | ------------------------------------ |
+| `info`, gris     | rien de faux : une saisie manque, une lecture est en cours, ce qui va arriver | bloqué s'il manque quelque chose     |
+| `warning`, jaune | un risque à connaître                                                         | **toujours possible**                |
+| `danger`, rouge  | une valeur fausse, une lecture ou un envoi qui a échoué                       | bloqué tant que la valeur est fausse |
+
+- **Le jaune ne bloque jamais.** Un message qui bloque en jaune, sous un avertissement jaune qui ne
+  bloque pas, ne se distingue plus de lui.
+- **Un champ encore vide n'est pas une faute** : gris, pas rouge. Le Nielsen Norman Group déconseille de
+  montrer une erreur avant la fin de la saisie
+  ([Errors in forms](https://www.nngroup.com/articles/errors-forms-design-guidelines/), règle 7).
+- **L'icône vient du ton**, elle ne se choisit pas : une couleur seule ne suffit pas (WCAG 1.4.1).
+- **Au-dessus du bouton qu'il concerne** : Carbon le place en bas du formulaire, juste avant les boutons
+  ([Notification](https://carbondesignsystem.com/components/notification/usage/)), en plus de l'état
+  d'erreur du champ.
+- **Une chose qui attend** prend `busy` : l'indicateur remplace l'icône.
+
+Restent du simple texte : l'indication sous un champ (`current-price-hint`) et la raison portée par une
+ligne de liste (`protective-refusal`). Tout encadrer ferait perdre son sens au cadre.
+
+⚠️ Seul le formulaire d'ordre est passé à `app-notice`. Les écrans qui gardent leur ancienne forme sont
+listés dans [roadmap.md](roadmap.md#les-écrans-qui-nont-pas-encore-app-notice-2026-12-31). Ne pas y
+ajouter une forme de plus : prendre le composant.
 
 ### Un contrôle indisponible dit pourquoi
 

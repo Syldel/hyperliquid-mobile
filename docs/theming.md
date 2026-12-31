@@ -274,7 +274,8 @@ unité du fond en sombre.
 
 ### Un fond teinté de la couleur de son propre texte
 
-L'app écrit partout le même idiome, recopié dans **quatre fichiers** :
+L'app écrit partout le même idiome, recopié dans **quatre fichiers** (depuis le 2026-12-31, un message
+prend `app-notice`, qui le porte une fois pour toutes) :
 
 ```scss
 border: 1px solid var(--ion-color-danger);

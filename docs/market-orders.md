@@ -144,10 +144,14 @@ stop. Lu dans le code, jamais essayé.
 
 ## Pourquoi un ordre est bloqué
 
-`blockedReason` (`open-form/blocked-reason.util.ts`) rend `null` ou une phrase, et **c'est elle qui
+`blockedReason` (`open-form/blocked-reason.util.ts`) rend `null` ou une raison, et **c'est elle qui
 désactive le bouton** : il ne peut plus être bloqué sans raison écrite. La phrase est juste au-dessus du
 bouton d'envoi, une à la fois, dans l'ordre de l'écran. `submit()` pose la même question et refuse avec
 la même phrase.
+
+La raison porte aussi son ton : gris s'il manque une saisie (« To place this order: enter a size. ») ou
+qu'une lecture est en cours, rouge si une valeur est fausse. La règle vaut pour toute l'app :
+[conventions.md](conventions.md#un-message-important-a-une-seule-forme).
 
 Une nouvelle condition de blocage s'ajoute **là**, pas dans `isFormInvalid`.
 
