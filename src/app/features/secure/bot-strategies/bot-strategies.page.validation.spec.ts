@@ -1,4 +1,5 @@
 import { FakeLibrary } from '@shared/testing/fake-library';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, CUSTOM_ELEMENTS_SCHEMA, input, output } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '@auth/auth.service';
@@ -287,5 +288,46 @@ describe('BotStrategiesPage — a strategy the bot refuses', () => {
     expect(create).not.toHaveBeenCalled();
     buttons[0].click();
     await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+  });
+
+  // Ce que `bot-strategies.page.spec.ts` ne voit pas : la place du message. Celui d'une paire sur la carte
+  // d'une autre ferait croire que la mauvaise est encore active.
+  it('shows each failed save next to what it is about', async () => {
+    const scroll = vi.fn();
+    // Absent de jsdom.
+    Object.assign(HTMLElement.prototype, { scrollIntoView: scroll });
+    const fixture = TestBed.createComponent(BotStrategiesPage);
+    page = fixture.componentInstance;
+    await load();
+    fixture.detectChanges();
+    const failNext = () => fake.failNext(new HttpErrorResponse({ status: 0 }));
+    const root = fixture.nativeElement as HTMLElement;
+    const placesOf = (title: string) =>
+      [...root.querySelectorAll('app-save-failure-notice')]
+        .filter((el) => el.textContent?.includes(title))
+        .map((el) => el.closest('ion-item-sliding, ion-item-group') ?? root);
+
+    failNext();
+    await page.onPairToggle(pair('SOL'), false);
+    failNext();
+    await page.onExchangeToggle('hyperliquid', false);
+    failNext();
+    const added = { name: 'ETH', ratio: 3, interval: '15', enabled: false };
+    vi.spyOn(TestBed.inject(ModalController), 'create').mockResolvedValue({
+      present: async () => {},
+      onDidDismiss: async () => ({
+        data: { exchangeKey: 'hyperliquid', pair: added },
+        role: 'confirm',
+      }),
+    } as unknown as HTMLIonModalElement);
+    await page.openAddModal();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(placesOf('SOL was turned off')).toEqual([root.querySelectorAll('ion-item-sliding')[1]]);
+    expect(placesOf('Hyperliquid was turned off')).toEqual([root.querySelector('ion-item-group')]);
+    expect(placesOf('ETH was added')).toEqual([root]);
+    // Chacun amené à l'écran, une fois.
+    expect(scroll).toHaveBeenCalledTimes(3);
   });
 });

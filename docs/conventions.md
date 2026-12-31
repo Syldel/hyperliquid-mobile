@@ -369,6 +369,9 @@ orientent, ils ne décident pas.
   manque ou un enregistrement perdu restent sur la page. Même limite chez le W3C : un
   message qui disparaît seul convient si l'information se retrouve ailleurs
   ([WCAG 2.2.1](https://www.w3.org/WAI/WCAG22/Understanding/timing-adjustable.html)).
+- **Sans affirmer ce qu'on ignore.** Seul un refus (4xx) prouve que rien n'a été écrit. Après une coupure, un délai
+  dépassé ou une erreur 5xx, l'écriture a pu passer : dire « No confirmation that… » et comment le savoir, jamais « Not
+  saved » (`bot-strategies/domain/save-failure.util.ts`).
 
 ### Un message important a une seule forme
 
@@ -471,7 +474,7 @@ une petite icône peut avoir une grande marge intérieure. Une bonne part de l'e
 44 px ; ce qui est neuf ou repris passe à 48.
 
 Où en sont les écrans :
-[roadmap.md](roadmap.md#les-écrans-face-aux-règles-décran--quatre-écarts-corrigés-2026-12-31).
+[roadmap.md](roadmap.md#les-écrans-face-aux-règles-décran--cinq-écarts-corrigés-2026-12-31).
 
 ## Un badge monoligne se centre sur ses capitales, et se mesure
 

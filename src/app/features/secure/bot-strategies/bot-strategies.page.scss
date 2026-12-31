@@ -142,12 +142,13 @@
 }
 
 /* Les messages importants (`NoticeComponent`) : la forme vient du composant, la place d'ici. */
-app-notice {
+app-notice,
+app-save-failure-notice {
   margin-block: 8px;
 }
 
-.unmigrated {
-  margin: 8px 16px 0;
+.page-notice {
+  margin: 8px 16px;
 }
 
 /*

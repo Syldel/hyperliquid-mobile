@@ -10,13 +10,15 @@
   <!-- Le compte sert ces paires depuis l'ancien emplacement : le bot les exécute, mais aucune
        écriture de paire n'est acceptée avant la migration (étape 5a). Les taire les ferait croire
        absentes. -->
-  <app-notice tone="danger" class="unmigrated">
+  <app-notice tone="danger" class="page-notice">
     <p><strong>Pairs not migrated yet</strong></p>
     <p>
       The bot runs {{ unmigratedPairs().join(', ') }}, but the account accepts no pair change until
       its pairs are migrated to their own storage.
     </p>
   </app-notice>
+  } @for (failure of addFailures(); track failure.name) {
+  <app-save-failure-notice class="page-notice" [failure]="failure" />
   }
   <ion-list>
     @for (entry of botEntries(); track entry.key) {
@@ -37,8 +39,9 @@
         <ion-note slot="end">Not on the account</ion-note>
         }
       </ion-item-divider>
-
-      @for (pair of entry.value.pairs; track pair.id) { @let status = strategyStatus(entry.key,
+      @if (saveFailures().get('exchange:' + entry.key); as failure) {
+      <app-save-failure-notice class="page-notice" [failure]="failure" />
+      } @for (pair of entry.value.pairs; track pair.id) { @let status = strategyStatus(entry.key,
       pair); @let notRunning = notRunnable(entry.key, pair); @let market = marketStatus(pair); @let
       deadMarket = market === 'delisted' || market === 'unknown-market'; @let dexName =
       marketDexLabel(pair); @let verdict = validationStatus(entry.key, pair); @let refused =
@@ -57,7 +60,9 @@
                 } {{ pair.strategy?.name || 'No strategy' }}
               </ion-badge>
             </div>
-            @if (isLegacy(pair)) {
+            @if (saveFailures().get(pair.id); as failure) {
+            <app-save-failure-notice [failure]="failure" />
+            } @if (isLegacy(pair)) {
             <!-- Avant tout autre motif : le bot refuse la forme elle-même, et les autres
                  refus éventuels ne se liront qu'une fois la paire migrée. -->
             <app-notice tone="danger">

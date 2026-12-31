@@ -1043,7 +1043,7 @@ panneau. Un réglage par expression serait l'échappatoire, s'il manque un jour.
 Ce qui n'a pas pu être vérifié est écrit plutôt que laissé dormir. Chaque `⚠️` des docs
 désigne un risque et l'endroit où chercher s'il se manifeste.
 
-## Les écrans face aux règles d'écran — quatre écarts corrigés (2026-12-31)
+## Les écrans face aux règles d'écran — cinq écarts corrigés (2026-12-31)
 
 Les règles : [conventions.md](conventions.md#un-écran-se-comprend-sans-quon-lexplique).
 
@@ -1057,6 +1057,22 @@ n'a plus de protections, et « + Latent », « + TP », « + SL » font 48 px, c
 Un quatrième l'est aussi : la fermeture, le trailing stop et l'ajout d'une protection bloquaient leur bouton sans un mot
 quand un champ était vide ([market-orders.md](market-orders.md#pourquoi-un-ordre-est-bloqué)). Vu dans l'app
 connectée à 360 px, avec des positions factices pour les deux premières ; pas encore sur le téléphone.
+
+Le cinquième touchait à l'argent : sur Bot Strategies, un enregistrement raté ne se disait que par un toast de 5
+secondes. Une paire qu'on croit désactivée est une paire que le bot trade encore. L'échec reste maintenant en rouge sur la
+carte de la paire, sous le rang de l'exchange, ou en haut de la page pour une paire qui n'a pas pu s'ajouter
+(`bot-strategies/domain/save-failure.util.ts`) :
+
+- il part quand le compte prend une écriture au même endroit, ou quand une relecture montre qu'il est dans l'état
+  demandé. Quitter la page l'efface aussi : elle relit le compte en revenant ;
+- **une coupure n'est pas un refus.** Le toast affirmait « The account still holds the previous state » même sans réponse,
+  alors que l'écriture a pu passer. L'écran dit « No confirmation that… », et la relecture suivante tranche.
+
+Vu dans l'app connectée à 360 px, dans les deux thèmes, écritures bloquées dans la page ; pas sur le téléphone. Restent
+deux points sur cet écran :
+
+- ⚠️ une modification qui ne s'enregistre pas est **perdue** : la fiche ou le builder est déjà fermé, il faut la refaire ;
+- « Save to library » dit encore ses échecs par un toast. Rien n'y change ce que le bot exécute.
 
 Reste un cas voisin, noté dans [market-orders.md](market-orders.md#aucune-protection-avec--reduce-only-) : un ordre sans
 « Reduce only » qui réduit une position, avec un stop attaché.

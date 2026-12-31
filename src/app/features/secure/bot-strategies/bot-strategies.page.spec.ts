@@ -11,6 +11,7 @@ import type { AccountProfile, PairDocument, PairRecord } from '@syldel/trading-s
 import { FakePairsApi, pairRecord } from '@shared/testing/fake-pairs-api';
 import { firstValueFrom, of, Subject, delayWhen } from 'rxjs';
 import { BotStrategiesPage, type ToggleElement } from './bot-strategies.page';
+import { describeSaveFailure } from './domain/save-failure.util';
 
 /**
  * Ce que ce fichier garde : **les paires s'écrivent une par une, à la version lue, et l'écran ne montre que ce
@@ -113,7 +114,11 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
 
   const shown = (id: string) => page.records().find((record) => record.id === id);
   const stored = (id: string) => fake.records.find((record) => record.id === id);
-  const refusal = (status: number) => new HttpErrorResponse({ status, statusText: 'Error' });
+  const refusal = (status: number, message?: string) =>
+    new HttpErrorResponse({ status, statusText: 'Error', error: message ? { message } : null });
+  /** Les messages rouges de la page, comme elle les dit. */
+  const failures = () => [...page.saveFailures().values()].map(describeSaveFailure);
+  const reload = async () => page.onLoaded(await firstValueFrom(page.fetchFn()));
 
   it('shows the pairs of the collection, with their version', () => {
     expect(page.botEntries()).toEqual([
@@ -158,7 +163,7 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
     });
 
     it('puts the switch back and says why when the account refuses', async () => {
-      fake.failNext(refusal(500));
+      fake.failNext(refusal(400, 'The pair is refused.'));
       // L'interrupteur a déjà basculé sous le doigt ; la valeur liée, elle, n'a pas changé.
       const toggle: ToggleElement = { checked: true };
 
@@ -166,22 +171,64 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
 
       expect(toggle.checked).toBe(false);
       expect(shown(BRENT_ID)).toMatchObject({ enabled: false, version: 1 });
-      expect(toasts.messages).toEqual([
-        'Not saved — Server error (500). The account still holds the previous state.',
+      expect(failures()).toEqual([
+        {
+          title: 'xyz:BRENTOIL was not turned on',
+          detail: 'The pair is refused. It is still disabled on the account.',
+        },
       ]);
     });
 
-    it('names an unreachable service rather than accusing the request', async () => {
+    // Un toast de 5 secondes, seul, laissait croire coupée une paire que le bot trade encore.
+    it('keeps the failure on the pair, and nowhere else, until the account stores a write of it', async () => {
       fake.failNext(refusal(0));
+      await page.onPairToggle(shown(BTC_ID)!, false);
+      expect([...page.saveFailures().keys()]).toEqual([BTC_ID]);
+      expect(toasts.messages).toEqual([]);
 
       await page.onPairToggle(shown(BRENT_ID)!, true);
+      expect([...page.saveFailures().keys()]).toEqual([BTC_ID]);
 
-      expect(toasts.messages.at(-1)).toMatch(/network error/i);
+      await page.onPairToggle(shown(BTC_ID)!, false);
+      expect(failures()).toEqual([]);
+    });
+
+    // La coupure peut suivre l'écriture : dire « rien n'a changé » serait une affirmation sans preuve.
+    it('says it does not know when the account gave no answer, then settles it on the next read', async () => {
+      fake.failNext(refusal(0));
+      await page.onPairToggle(shown(BTC_ID)!, false);
+      expect(failures()[0].title).toBe('No confirmation that BTC was turned off');
+
+      await reload();
+      expect(failures()).toEqual([
+        {
+          title: 'BTC was not turned off',
+          detail:
+            'No connection, or the server did not answer. It is still enabled on the account.',
+        },
+      ]);
+
+      fake.changeElsewhere(BTC_ID, { enabled: false });
+      await reload();
+      expect(failures()).toEqual([]);
+      expect(shown(BTC_ID)?.enabled).toBe(false);
+    });
+
+    it('drops the failure once a conflict has shown what the account holds', async () => {
+      fake.failNext(refusal(0));
+      await page.onPairToggle(shown(BTC_ID)!, false);
+      fake.changeElsewhere(BTC_ID, { ratio: 20 });
+      alertRoles = ['cancel'];
+
+      await page.onPairToggle(shown(BTC_ID)!, false);
+
+      expect(alerts).toHaveLength(1);
+      expect(failures()).toEqual([]);
     });
 
     // La régression de l'ancien tuyau : une erreur terminait l'abonnement, et tout geste suivant partait dans le
     // vide. Chaque geste fait désormais sa propre requête.
-    it('keeps writing after a refusal, and announces each one', async () => {
+    it('keeps writing after a refusal', async () => {
       fake.failNext(refusal(500));
       await page.onPairToggle(shown(BRENT_ID)!, true);
       fake.failNext(refusal(500));
@@ -189,7 +236,6 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
       await page.onPairToggle(shown(BRENT_ID)!, true);
 
       expect(fake.writes).toHaveLength(3);
-      expect(toasts.messages).toHaveLength(2);
       expect(shown(BRENT_ID)?.enabled).toBe(true);
     });
 
@@ -299,6 +345,19 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
       expect(shown(BTC_ID)).toBeUndefined();
     });
 
+    it('keeps the pair and says so when the account did not remove it', async () => {
+      fake.failNext(refusal(400, 'The pair is refused.'));
+      alertRoles = ['destructive', 'destructive'];
+
+      await page.deletePair(shown(BTC_ID)!);
+      expect(shown(BTC_ID)).toBeDefined();
+      expect(page.isPending(BTC_ID)).toBe(false);
+      expect(failures()[0].title).toBe('BTC was not removed');
+
+      await page.deletePair(shown(BTC_ID)!);
+      expect(failures()).toEqual([]);
+    });
+
     it('says so when the pair was already removed elsewhere', async () => {
       fake.deleteElsewhere(BTC_ID);
       alertRoles = ['destructive'];
@@ -356,9 +415,18 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
 
       expect(toggle.checked).toBe(false);
       expect(page.botEntries()[0].value.enabled).toBe(false);
-      expect(toasts.messages).toEqual([
-        'Not saved — Server error (503). The account still holds the previous state.',
+      expect([...page.saveFailures().keys()]).toEqual(['exchange:hyperliquid']);
+      expect(failures()).toEqual([
+        {
+          title: 'No confirmation that Hyperliquid was turned on',
+          detail:
+            'The server answered with an error (503). The account may hold either state: ' +
+            'pull down to read it again.',
+        },
       ]);
+
+      await page.onExchangeToggle('hyperliquid', true, toggle);
+      expect(failures()).toEqual([]);
     });
   });
 
@@ -380,10 +448,21 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
 
       await page.openAddModal();
 
-      expect(toasts.messages).toEqual([
-        'Not saved — The account has no exchange "other". The account still holds the previous state.',
+      expect(page.addFailures().map(describeSaveFailure)).toEqual([
+        { title: 'ETH was not added', detail: 'The account has no exchange "other".' },
       ]);
       expect(page.records()).toHaveLength(2);
+    });
+
+    it('drops the failure of an added pair once a second try has stored it', async () => {
+      modalAnswer = { data: { exchangeKey: 'hyperliquid', pair: ETH }, role: 'confirm' };
+      fake.failNext(refusal(0));
+      await page.openAddModal();
+      expect(page.addFailures()).toHaveLength(1);
+
+      await page.openAddModal();
+
+      expect(page.addFailures()).toEqual([]);
     });
 
     it('writes an edited pair in place of the one opened', async () => {
@@ -428,7 +507,14 @@ describe('BotStrategiesPage — writing the pairs one at a time', () => {
       await page.openEditModal('hyperliquid', shown(BTC_ID)!);
 
       expect(fake.writes).toEqual([]);
-      expect(toasts.messages[0]).toMatch(/^Not saved — BTC cannot move from hyperliquid to other/);
+      expect(failures()).toEqual([
+        {
+          title: 'BTC was not changed',
+          detail:
+            'A pair cannot move from hyperliquid to other: remove it, then add it on other. ' +
+            'The account still holds the previous settings.',
+        },
+      ]);
     });
   });
 });
