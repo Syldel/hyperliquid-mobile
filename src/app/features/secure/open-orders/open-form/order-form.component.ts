@@ -1,16 +1,20 @@
 import { CommonModule, formatDate } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
   DestroyRef,
+  ElementRef,
   inject,
+  Injector,
   LOCALE_ID,
   OnInit,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -53,7 +57,12 @@ import {
   HLTif,
   hlPerpDexOf,
 } from '@syldel/hl-shared-types';
-import { asSentence, exchangeRefusal, extractErrorMessage } from '@utils/hl-error.utils';
+import {
+  asSentence,
+  exchangeRefusal,
+  extractErrorMessage,
+  mayHaveReachedExchange,
+} from '@utils/hl-error.utils';
 import { roundPrice, roundSize } from '@utils/hl-rounding.utils';
 import { MIN_ORDER_VALUE_USD, protectiveMinimumRefusal } from '@utils/order-minimum.utils';
 import {
@@ -152,8 +161,8 @@ export interface ClosePreset {
   sz: string;
 }
 
-/** Le contexte d'un ordre exécuté, et les protections qu'il reste à poser dessus. */
-interface UnprotectedFill {
+/** L'ordre principal accepté par Hyperliquid : ce que ses protections en reprennent. */
+interface SentOrder {
   context: {
     assetName: string;
     isBuy: boolean;
@@ -162,6 +171,15 @@ interface UnprotectedFill {
     szDecimals: number;
     isSpot: boolean;
   };
+  /**
+   * Ce qui est sans protection. Un ordre limite au carnet n'a pas encore ouvert de position : dire
+   * « Position open » ferait chercher une position qui n'existe pas.
+   */
+  exposure: 'Position open' | 'Order placed';
+}
+
+/** Un ordre accepté, et les protections qu'il reste à poser dessus. */
+interface UnprotectedOrder extends SentOrder {
   items: ProtectiveOrderResult[];
   message: string;
 }
@@ -202,6 +220,7 @@ export class OrderFormComponent implements OnInit {
   private readonly botService = inject(BotService);
   private readonly locale = inject(LOCALE_ID);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   existingOrder: HLFrontendOpenOrder | null = null;
   defaultCoin: string = '';
@@ -240,6 +259,14 @@ export class OrderFormComponent implements OnInit {
   protectiveOrders = signal<ProtectiveOrderResult[]>([]);
   showProtectiveSection = computed(
     () => (this.orderKind() === 'limit' || this.orderKind() === 'market') && !this.isModify(),
+  );
+  /**
+   * Les protections que l'écran montre, donc les seules qui partent. Un déclencheur masque leur
+   * section sans les effacer (elles reviennent avec « Limit ») : jusqu'au 2026-12-31, elles
+   * partaient quand même avec lui.
+   */
+  private visibleProtections = computed(() =>
+    this.showProtectiveSection() ? this.protectiveOrders() : [],
   );
 
   /**
@@ -286,15 +313,35 @@ export class OrderFormComponent implements OnInit {
   isPerpCoin = computed(() => isPerpMarket(this.selectedCoin() ?? ''));
 
   /**
-   * Un ordre au marché est parti et a été exécuté, en tout ou en partie : le formulaire ne renvoie
-   * plus rien. Le même bouton renverrait le même ordre, une seconde fois.
+   * Un nouvel ordre a été accepté, au carnet ou exécuté : le formulaire ne renvoie plus rien, quel
+   * que soit le type choisi ensuite. Le même bouton renverrait le même ordre, une seconde fois.
    */
-  marketLocked = signal(false);
+  orderSent = signal(false);
   /** Ce qu'il est advenu de l'ordre, quand le formulaire reste ouvert pour le dire. */
   marketOutcome = signal<{ tone: 'ok' | 'caution' | 'high'; text: string } | null>(null);
-  /** L'ordre est exécuté, une partie de ses protections n'a pas été posée. */
-  unprotected = signal<UnprotectedFill | null>(null);
-  retryingProtection = signal(false);
+  /** L'ordre est accepté, une partie de ses protections n'a pas été posée. */
+  unprotected = signal<UnprotectedOrder | null>(null);
+  /** Les protections sont en train de partir, à la première pose comme sur « Retry protection ». */
+  placingProtection = signal(false);
+  /**
+   * « Not protected » seulement si un stop manque : le dire quand les stops sont posés et que seul un
+   * Take Profit a été refusé ferait poser un second stop.
+   */
+  unprotectedTitle = computed(() => {
+    const pending = this.unprotected();
+    if (!pending) return null;
+    const missesStop = pending.items.some((p) => p.kind === 'sl');
+    return `${pending.exposure} — ${missesStop ? 'not protected' : 'Take Profit missing'}`;
+  });
+  private readonly unprotectedNotice = viewChild<ElementRef<HTMLElement>>('unprotectedNotice');
+
+  /** Ce qui est en train de partir : l'ordre, puis ses protections, qui sont un second envoi. */
+  busyLabel = computed(() => {
+    if (this.submitting()) return 'Sending…';
+    // Sur « Retry protection », c'est ce bouton-là qui montre l'attente.
+    if (this.placingProtection() && !this.unprotected()) return 'Placing protective orders…';
+    return null;
+  });
   /** Après un état inconnu : la position relue une fois, tant qu'elle n'est pas affichée. */
   checkingPosition = signal(false);
 
@@ -468,7 +515,7 @@ export class OrderFormComponent implements OnInit {
         kind: this.orderKind(),
         isBuy: this.isBuy(),
         reduceOnly: this.reduceOnly(),
-        attachesProtections: this.protectiveOrders().length > 0,
+        attachesProtections: this.visibleProtections().length > 0,
       },
       passSchedules: this.botService.passSchedules(),
       now: this.clock(),
@@ -531,6 +578,7 @@ export class OrderFormComponent implements OnInit {
   });
 
   isFormInvalid = computed(() => {
+    if (this.orderSent()) return true;
     if (blocksPlacement(this.marketData())) return true;
     if (blocksOnMarketMeta(this.marketMeta())) return true;
     const order = this.buildOrderDetails();
@@ -539,7 +587,7 @@ export class OrderFormComponent implements OnInit {
     if (parseFloat(order.sz) <= 0) return true;
     if (this.orderKind() === 'market') {
       if (!this.isPerpCoin() || this.isSlippageInvalid()) return true;
-      if (this.marketLocked() || this.checkingPosition()) return true;
+      if (this.checkingPosition()) return true;
     }
     if (this.showProtectiveSection() && this.protectiveRefusals().size > 0) return true;
     return this.isPriceInvalid() || this.isLimitSideInvalid() || this.isSizeInvalid();
@@ -1130,8 +1178,8 @@ export class OrderFormComponent implements OnInit {
   }
 
   dismiss(): void {
-    // Un ordre au marché exécuté a changé le compte : l'appelant doit relire, même si on ferme ici.
-    this.modalCtrl.dismiss(null, this.marketLocked() ? 'confirm' : 'cancel');
+    // Un ordre accepté a changé le compte : l'appelant doit relire, même si on ferme ici.
+    this.modalCtrl.dismiss(null, this.orderSent() ? 'confirm' : 'cancel');
   }
 
   getProtectiveTriggerPx(p: ProtectiveOrderResult): string {
@@ -1146,7 +1194,7 @@ export class OrderFormComponent implements OnInit {
     );
   }
 
-  private protectiveContext(limitPx: string, sz: string): UnprotectedFill['context'] {
+  private protectiveContext(limitPx: string, sz: string): SentOrder['context'] {
     return {
       assetName: this.selectedCoin() ?? '',
       isBuy: this.isBuy(),
@@ -1189,13 +1237,12 @@ export class OrderFormComponent implements OnInit {
   }
 
   /**
-   * Pose les protections en un seul envoi, et rend celles qui n'ont PAS été posées, avec la raison.
-   * L'ordre limite les ignore (il ferme le formulaire comme avant, les toasts disent l'échec) ;
-   * l'ordre au marché, lui, ne se ferme pas sur une position exécutée sans protection.
+   * Pose les protections en un seul envoi, et rend celles qui n'ont PAS été posées, avec la raison :
+   * le formulaire ne se ferme pas dessus (`placeProtections`).
    */
   private submitProtectiveOrders$(
-    mainContext: UnprotectedFill['context'],
-    items: ProtectiveOrderResult[] = this.protectiveOrders(),
+    mainContext: SentOrder['context'],
+    items: ProtectiveOrderResult[],
   ): Observable<{ failed: ProtectiveOrderResult[]; message: string | null }> {
     if (items.length === 0) return of({ failed: [], message: null });
 
@@ -1242,11 +1289,10 @@ export class OrderFormComponent implements OnInit {
         const message = extractErrorMessage(err);
         labels.forEach((label) => this.presentToast(`${label} failed: ${message}`, 'danger'));
         // Un réseau coupé ou un 5xx ne dit pas si les protections sont posées : on le dit.
-        const uncertain = err.status === 0 || err.status >= 500;
         return of(
           withTooSmall(
             sentItems,
-            uncertain
+            mayHaveReachedExchange(err)
               ? `${message} They may have been placed: check the open orders before retrying.`
               : message,
           ),
@@ -1410,7 +1456,14 @@ export class OrderFormComponent implements OnInit {
 
   /** L'envoi d'un ordre limite ou déclencheur, ou d'une modification : une fois, sans relance. */
   private sendOrder(order: HLOrderDetails): void {
+    // Le bouton est désactivé dans ces deux cas, mais deux confirmations peuvent arriver ici.
+    if (this.submitting() || this.orderSent()) return;
     this.submitting.set(true);
+
+    // Relevés avant l'envoi : le formulaire reste modifiable pendant la réponse, et les protections
+    // doivent suivre l'ordre qui est parti, pas ce qui est affiché quand il revient.
+    const context = this.protectiveContext(this.limitPx(), this.sz());
+    const protections = this.visibleProtections();
 
     const existing = this.existingOrder;
     const call$: Observable<HLSuccessResponse<HLPlaceOrderResponse>> =
@@ -1460,25 +1513,23 @@ export class OrderFormComponent implements OnInit {
           return;
         }
 
+        this.orderSent.set(true);
         this.showOrderStatusToast(first, 'Order');
         this.availableCapitalService.invalidate();
 
-        const mainContext = {
-          assetName: this.selectedCoin(),
-          isBuy: this.isBuy(),
-          limitPx: this.limitPx(),
-          sz: this.sz(),
-          szDecimals: this.szDecimals(),
-          isSpot: this.isSpot(),
-        };
-
-        this.submitProtectiveOrders$(mainContext).subscribe(() => {
-          this.modalCtrl.dismiss(null, 'confirm');
-        });
+        const exposure = first?.filled && !order.reduceOnly ? 'Position open' : 'Order placed';
+        this.placeProtections({ context, exposure }, protections, true);
       },
       error: (err: HttpErrorResponse) => {
         this.submitting.set(false);
-        this.error.set(extractErrorMessage(err));
+        const message = extractErrorMessage(err);
+        // Une réponse perdue ne dit pas si l'ordre est passé. Dit, sans bloquer : l'utilisateur seul
+        // peut aller voir, et un renvoi reste légitime si rien n'est passé.
+        this.error.set(
+          mayHaveReachedExchange(err)
+            ? `${asSentence(message)} It may have gone through: check the open orders before sending again.`
+            : message,
+        );
       },
     });
   }
@@ -1501,7 +1552,7 @@ export class OrderFormComponent implements OnInit {
       );
       return;
     }
-    if (this.marketLocked() || this.checkingPosition()) return;
+    if (this.orderSent() || this.checkingPosition()) return;
     const szDecimals = this.szDecimals();
     const sz = roundSize(parseFloat(this.sz()), szDecimals);
     if (!(parseFloat(sz) > 0)) {
@@ -1619,7 +1670,7 @@ export class OrderFormComponent implements OnInit {
 
       case 'filled':
       case 'partial': {
-        this.marketLocked.set(true);
+        this.orderSent.set(true);
         this.availableCapitalService.invalidate();
         const partial = outcome.kind === 'partial';
         if (outcome.kind === 'partial') {
@@ -1632,12 +1683,8 @@ export class OrderFormComponent implements OnInit {
         }
 
         const items = sent.reduceOnly ? [] : this.protectiveOrders();
-        if (items.length === 0) {
-          if (!partial) this.modalCtrl.dismiss(null, 'confirm');
-          return;
-        }
         // Les protections portent sur ce qui a été rempli, au prix moyen obtenu.
-        const context: UnprotectedFill['context'] = {
+        const context: SentOrder['context'] = {
           assetName: sent.coin,
           isBuy: sent.isBuy,
           limitPx: outcome.avgPx,
@@ -1645,35 +1692,41 @@ export class OrderFormComponent implements OnInit {
           szDecimals: sent.szDecimals,
           isSpot: false,
         };
-        this.placeProtectionsAfterFill(context, items, !partial);
+        this.placeProtections({ context, exposure: 'Position open' }, items, !partial);
         return;
       }
     }
   }
 
-  /** Pose les protections après une exécution ; ne ferme le formulaire que si tout est posé. */
-  private placeProtectionsAfterFill(
-    context: UnprotectedFill['context'],
+  /** Pose les protections d'un ordre accepté ; ne ferme le formulaire que si tout est posé. */
+  private placeProtections(
+    sent: SentOrder,
     items: ProtectiveOrderResult[],
     closeWhenDone: boolean,
   ): void {
-    this.retryingProtection.set(true);
-    this.submitProtectiveOrders$(context, items).subscribe(({ failed, message }) => {
-      this.retryingProtection.set(false);
+    this.placingProtection.set(true);
+    this.submitProtectiveOrders$(sent.context, items).subscribe(({ failed, message }) => {
+      this.placingProtection.set(false);
       if (failed.length === 0) {
         this.unprotected.set(null);
         if (closeWhenDone) this.modalCtrl.dismiss(null, 'confirm');
         return;
       }
-      this.unprotected.set({ context, items: failed, message: message ?? 'Not placed.' });
+      this.unprotected.set({ ...sent, items: failed, message: message ?? 'Not placed.' });
+      // L'encadré naît au bas du formulaire : avec trois protections, son bouton tombait sous le bord
+      // de l'écran à 360 × 740 (mesuré le 2026-12-31).
+      afterNextRender(
+        () => this.unprotectedNotice()?.nativeElement.scrollIntoView({ block: 'center' }),
+        { injector: this.injector },
+      );
     });
   }
 
   /** « Retry protection » : seulement celles qui manquent, une fois par appui. */
   retryProtection(): void {
     const pending = this.unprotected();
-    if (!pending || this.retryingProtection()) return;
-    this.placeProtectionsAfterFill(pending.context, pending.items, this.marketOutcome() === null);
+    if (!pending || this.placingProtection()) return;
+    this.placeProtections(pending, pending.items, this.marketOutcome() === null);
   }
 
   /** Après un état inconnu : la position relue UNE fois, et montrée. Jamais de relance d'ordre. */

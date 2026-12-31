@@ -212,6 +212,19 @@ ion-label.md[position='stacked'] {
   p {
     margin: 0 0 8px;
   }
+
+  /* Le geste qui protège : une cible de 48 px, il en faisait 28 (mesuré le 2026-12-31). */
+  ion-button {
+    min-height: 48px;
+  }
+}
+
+.order-sent {
+  margin: 0;
+  color: var(--ion-color-medium);
+  font-size: 14px;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .protective-note {

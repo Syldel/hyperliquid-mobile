@@ -27,6 +27,7 @@ import {
   IonSelectOption,
   ModalController,
 } from '@ionic/angular/standalone';
+import { AccountActivityService } from '@services/account-activity.service';
 import { AppLifecycleService } from '@services/app-lifecycle.service';
 import { HyperliquidInfoService } from '@services/hyperliquid-info.service';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
@@ -78,6 +79,7 @@ export class OpenOrdersPage extends MenuBasePage implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly hlMarket = inject(HyperliquidMarketService);
   private readonly modalCtrl = inject(ModalController);
+  private readonly activity = inject(AccountActivityService);
 
   /**
    * Un stop déclenché dont l'ordre est resté au carnet : la liste le disait nulle part (voir
@@ -241,6 +243,7 @@ export class OpenOrdersPage extends MenuBasePage implements OnInit {
   /** Ouvre le modal de création d'un nouvel ordre */
   async openAddModal(): Promise<void> {
     const defaultCoin = this.coinFilter() || '';
+    const writeBefore = this.activity.lastWrite();
     const modal = await this.modalCtrl.create({
       component: OrderFormComponent,
       componentProps: {
@@ -250,7 +253,9 @@ export class OpenOrdersPage extends MenuBasePage implements OnInit {
     });
     await modal.present();
     const { role } = await modal.onWillDismiss();
-    if (role === 'confirm') {
+    // Le bouton retour d'Android ferme aussi un formulaire dont l'ordre est parti sans ses protections,
+    // ou sans réponse. Une liste qui ne le montrerait pas ferait passer l'ordre une seconde fois.
+    if (role === 'confirm' || this.activity.lastWrite() !== writeBefore) {
       this.fetchFn.set(this.buildFetchFn());
     }
   }

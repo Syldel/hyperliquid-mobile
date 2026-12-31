@@ -48,6 +48,14 @@ function validationReasons(body: unknown): string | null {
 }
 
 /**
+ * Une écriture échouée est-elle peut-être passée quand même ? Oui sans réponse (réseau, délai) et sur un
+ * 5xx : la requête a pu atteindre Hyperliquid avant l'échec. Un 4xx est un refus, avant tout envoi.
+ */
+export function mayHaveReachedExchange(err: HttpErrorResponse): boolean {
+  return err.status === 0 || err.status >= 500;
+}
+
+/**
  * Le refus **d'ensemble** d'une action `/exchange` : HTTP 200 et
  * `{ status: 'err', response: '<texte>' }`, que le gateway relaie tel quel.
  * C'est la forme d'un agent que Hyperliquid ne connaît pas (« User or API

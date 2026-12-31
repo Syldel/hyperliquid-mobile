@@ -298,15 +298,19 @@
     <div class="form-section">
       <div class="protective-header">
         <p class="section-label">Protective orders</p>
-        <ion-button
-          size="small"
-          fill="clear"
-          [disabled]="!canAddProtectiveOrder()"
-          (click)="openProtectiveOrderModal()"
-        >
-          <ion-icon slot="start" name="add-outline" />
-          Add protective order
-        </ion-button>
+        <!-- L'ordre est parti : « Retry protection » renvoie celles qui manquent, telles quelles. Une
+             protection ajoutée ou retirée ici ne changerait plus rien. -->
+        @if (!orderSent()) {
+          <ion-button
+            size="small"
+            fill="clear"
+            [disabled]="!canAddProtectiveOrder()"
+            (click)="openProtectiveOrderModal()"
+          >
+            <ion-icon slot="start" name="add-outline" />
+            Add protective order
+          </ion-button>
+        }
       </div>
 
       @if (orderKind() === 'market') {
@@ -338,15 +342,17 @@
                   <div class="protective-refusal" role="alert">{{ refusal }}</div>
                 }
               </ion-label>
-              <ion-button
-                slot="end"
-                fill="clear"
-                color="medium"
-                size="medium"
-                (click)="removeProtectiveOrder(p.id)"
-              >
-                <ion-icon slot="icon-only" name="close-outline" />
-              </ion-button>
+              @if (!orderSent()) {
+                <ion-button
+                  slot="end"
+                  fill="clear"
+                  color="medium"
+                  size="medium"
+                  (click)="removeProtectiveOrder(p.id)"
+                >
+                  <ion-icon slot="icon-only" name="close-outline" />
+                </ion-button>
+              }
             </ion-item>
           }
         </ion-list>
@@ -372,19 +378,21 @@
   }
 
   @if (unprotected(); as pending) {
-    <div class="unprotected" role="alert">
+    <div #unprotectedNotice class="unprotected" role="alert">
       <p>
-        <strong>Position open — not protected</strong>
-        ({{ pending.items.length }} of the protective orders): {{ pending.message }}
+        <strong>{{ unprotectedTitle() }}</strong>
+        ({{ pending.items.length }} protective order{{
+          pending.items.length > 1 ? 's' : ''
+        }}
+        missing): {{ pending.message }}
       </p>
       <ion-button
-        size="small"
         fill="outline"
         color="danger"
-        [disabled]="retryingProtection()"
+        [disabled]="placingProtection()"
         (click)="retryProtection()"
       >
-        @if (retryingProtection()) {
+        @if (placingProtection()) {
           <ion-spinner name="crescent" slot="start" />
         }
         Retry protection
@@ -399,32 +407,37 @@
   }
 
   <div class="submit-wrap">
-    <ion-button
-      expand="block"
-      [color]="isBuy() ? 'success' : 'danger'"
-      [disabled]="submitting() || isFormInvalid()"
-      (click)="submit()"
-    >
-      @if (submitting()) {
-        <ion-spinner name="crescent" slot="start" />
-      }
-      {{
-        submitting()
-          ? 'Sending…'
-          : isModify()
-            ? 'Update order'
-            : closeLabel()
-              ? closeLabel()
-              : orderKind() === 'market'
-                ? 'Review market ' + sideLabel(isBuy())
-                : isBuy()
-                  ? usesBuySell()
-                    ? 'Place Buy'
-                    : 'Place Long'
-                  : usesBuySell()
-                    ? 'Place Sell'
-                    : 'Place Short'
-      }}
-    </ion-button>
+    <!-- L'ordre est parti : une phrase, pas le bouton terni, dont le texte tombait à 2,3:1 en clair. -->
+    @if (orderSent() && !busyLabel()) {
+      <p class="order-sent">Order already sent. Close this form to place another one.</p>
+    } @else {
+      <ion-button
+        expand="block"
+        [color]="isBuy() ? 'success' : 'danger'"
+        [disabled]="submitting() || isFormInvalid()"
+        (click)="submit()"
+      >
+        @if (busyLabel()) {
+          <ion-spinner name="crescent" slot="start" />
+        }
+        {{
+          busyLabel()
+            ? busyLabel()
+            : isModify()
+              ? 'Update order'
+              : closeLabel()
+                ? closeLabel()
+                : orderKind() === 'market'
+                  ? 'Review market ' + sideLabel(isBuy())
+                  : isBuy()
+                    ? usesBuySell()
+                      ? 'Place Buy'
+                      : 'Place Long'
+                    : usesBuySell()
+                      ? 'Place Sell'
+                      : 'Place Short'
+        }}
+      </ion-button>
+    }
   </div>
 </app-refreshable-layout>

@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { AuthService } from '@auth/auth.service';
 import { ModalController } from '@ionic/angular/standalone';
+import { AccountActivityService } from '@services/account-activity.service';
 import { AppLifecycleService } from '@services/app-lifecycle.service';
 import { HyperliquidInfoService } from '@services/hyperliquid-info.service';
 import { HyperliquidMarketService } from '@services/hyperliquid-market.service';
@@ -121,9 +122,14 @@ describe('OpenOrdersPage — opened on one market', () => {
   let page: OpenOrdersPage;
   /** Le marché que reçoit le formulaire d'un nouvel ordre. */
   let formCoins: unknown[];
+  /** Ce qui se passe pendant que le formulaire est ouvert, et le rôle avec lequel il se ferme. */
+  let whileOpen: () => void;
+  let closingRole: string;
 
   const openOn = (coin: string) => {
     formCoins = [];
+    whileOpen = () => {};
+    closingRole = 'cancel';
     TestBed.configureTestingModule({
       providers: [
         { provide: HyperliquidInfoService, useValue: {} },
@@ -137,7 +143,10 @@ describe('OpenOrdersPage — opened on one market', () => {
           useValue: {
             create: async (options: { componentProps: { defaultCoin: unknown } }) => {
               formCoins.push(options.componentProps.defaultCoin);
-              return { present: async () => {}, onWillDismiss: async () => ({ role: 'cancel' }) };
+              return {
+                present: async () => whileOpen(),
+                onWillDismiss: async () => ({ role: closingRole }),
+              };
             },
           },
         },
@@ -161,5 +170,33 @@ describe('OpenOrdersPage — opened on one market', () => {
     await page.openAddModal();
 
     expect(formCoins).toEqual(['kPEPE']);
+  });
+
+  /**
+   * Le bouton retour d'Android ferme un formulaire resté ouvert (stop refusé, réponse perdue) avec le
+   * rôle `backdrop`. Une liste sans l'ordre qui vient de partir ferait croire qu'il n'est pas passé.
+   */
+  it('reads the orders again when the form is left by the back button after an order went', async () => {
+    openOn('BTC');
+    page.onSelectionChanged(['']);
+    const before = page.fetchFn();
+    whileOpen = () => TestBed.inject(AccountActivityService).record('place');
+    closingRole = 'backdrop';
+
+    await page.openAddModal();
+
+    expect(page.fetchFn()).not.toBe(before);
+  });
+
+  // La liste coûte 20 de poids : regarder le formulaire sans rien envoyer ne la relit pas.
+  it('does not read the orders again when nothing was sent', async () => {
+    openOn('BTC');
+    page.onSelectionChanged(['']);
+    const before = page.fetchFn();
+    closingRole = 'backdrop';
+
+    await page.openAddModal();
+
+    expect(page.fetchFn()).toBe(before);
   });
 });

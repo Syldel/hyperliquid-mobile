@@ -405,7 +405,7 @@ describe('OrderFormComponent — market order', () => {
 
     expect(form.error()).toContain('Not filled');
     expect(placeOrders).not.toHaveBeenCalled();
-    expect(form.marketLocked()).toBe(false);
+    expect(form.orderSent()).toBe(false);
   });
 
   it('re-reads the position once after an unknown state, and blocks sending until it is shown', async () => {

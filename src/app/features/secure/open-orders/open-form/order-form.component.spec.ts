@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { UserService } from '@services/user.service';
 import { BotService } from '@services/bot.service';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -977,6 +978,260 @@ describe('OrderFormComponent — price wiring', () => {
       expect(form.error()).toBe(
         'Refused by Hyperliquid: Cannot modify canceled or filled order. Check the open orders: the original may have been cancelled.',
       );
+    });
+  });
+
+  /**
+   * L'ordre part d'abord, ses protections ensuite, dans un second envoi. Trois défauts reproduits le
+   * 2026-12-30 : un stop refusé fermait le formulaire, un second appui pendant son envoi passait un
+   * second ordre, et des protections masquées par « Trigger » partaient quand même.
+   */
+  describe('the protective orders of a limit order', () => {
+    const SL = {
+      id: 'sl',
+      kind: 'sl',
+      label: 'Stop Loss',
+      sizePercent: 100,
+      priceOffsetPercent: 2,
+      isMarket: true,
+    } as const;
+    const TP = {
+      id: 'tp',
+      kind: 'tp',
+      label: 'Take Profit',
+      sizePercent: 100,
+      priceOffsetPercent: 3,
+      isMarket: true,
+    } as const;
+    const reply = (...statuses: object[]) => ({
+      status: 'ok',
+      response: { type: 'order', data: { statuses } },
+    });
+    const RESTING = { resting: { oid: 7 } };
+    const REFUSED = { error: 'Insufficient margin' };
+
+    let placeOrder: ReturnType<typeof vi.fn>;
+    let placeOrders: ReturnType<typeof vi.fn>;
+    let dismiss: ReturnType<typeof vi.fn>;
+
+    /** Un long limite de 0,001 BTC à 80 000 : un stop à 2 % vaut 78,4 $, au-dessus du minimum. */
+    function limitLong(...protections: (typeof SL | typeof TP)[]): void {
+      create((component) => (component.defaultCoin = 'BTC'));
+      placeOrder = vi.fn(() => of(reply(RESTING)));
+      placeOrders = vi.fn(() => of(reply(...protections.map(() => RESTING))));
+      dismiss = vi.fn(() => Promise.resolve(true));
+      const internals = form as unknown as {
+        hlGateway: Record<string, unknown>;
+        modalCtrl: Record<string, unknown>;
+      };
+      internals.hlGateway['placeOrder'] = placeOrder;
+      internals.hlGateway['placeOrders'] = placeOrders;
+      internals.modalCtrl['dismiss'] = dismiss;
+      form.sz.set('0.001');
+      form.limitPx.set('80000');
+      form.protectiveOrders.set([...protections]);
+      settle();
+    }
+
+    /** Les déclencheurs envoyés au `call`-ième envoi de protections. */
+    function sentTriggers(call = 0): { asset: unknown; triggerPx: string; tpsl: string }[] {
+      const [orders] = placeOrders.mock.calls[call] as [
+        { assetName: string; orderType: { trigger: { triggerPx: string; tpsl: string } } }[],
+      ];
+      return orders.map((o) => ({
+        asset: o.assetName,
+        triggerPx: o.orderType.trigger.triggerPx,
+        tpsl: o.orderType.trigger.tpsl,
+      }));
+    }
+
+    it('closes once the order and its stop are both placed', () => {
+      limitLong(SL);
+
+      form.submit();
+
+      expect(placeOrder).toHaveBeenCalledTimes(1);
+      expect(sentTriggers()).toEqual([{ asset: 'BTC', triggerPx: '78400', tpsl: 'sl' }]);
+      expect(form.unprotected()).toBeNull();
+      expect(dismiss).toHaveBeenCalledWith(null, 'confirm');
+    });
+
+    it('stays open when the stop is refused, and says the order is there without it', () => {
+      limitLong(SL);
+      placeOrders.mockReturnValueOnce(of(reply(REFUSED)));
+
+      form.submit();
+
+      expect(dismiss).not.toHaveBeenCalled();
+      expect(form.unprotected()).toMatchObject({
+        exposure: 'Order placed',
+        message: 'Stop Loss: Insufficient margin',
+      });
+      expect(form.unprotectedTitle()).toBe('Order placed — not protected');
+    });
+
+    // Vu à l'écran le 2026-12-31 : le stop posé, seul le Take Profit refusé, et « not protected ».
+    it('does not call the order unprotected when only a take profit is missing', () => {
+      limitLong(SL, TP);
+      placeOrders.mockReturnValueOnce(of(reply(RESTING, REFUSED)));
+
+      form.submit();
+
+      expect(form.unprotectedTitle()).toBe('Order placed — Take Profit missing');
+    });
+
+    // « Order placed » sur un ordre déjà rempli cacherait qu'une position est ouverte, donc nue.
+    it('speaks of a position when the limit order filled at once', () => {
+      limitLong(SL);
+      placeOrder.mockReturnValueOnce(
+        of(reply({ filled: { totalSz: '0.001', avgPx: '80000.0', oid: 7 } })),
+      );
+      placeOrders.mockReturnValueOnce(of(reply(REFUSED)));
+
+      form.submit();
+
+      expect(form.unprotectedTitle()).toBe('Position open — not protected');
+    });
+
+    it('stays open when the reply about the stop is lost: it may have been placed', () => {
+      limitLong(SL);
+      placeOrders.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 502 })));
+
+      form.submit();
+
+      expect(dismiss).not.toHaveBeenCalled();
+      expect(form.unprotected()?.message).toContain('They may have been placed');
+    });
+
+    it('retries the missing protection only, never the order, then closes', () => {
+      limitLong(SL, TP);
+      placeOrders.mockReturnValueOnce(of(reply(RESTING, REFUSED)));
+      form.submit();
+      expect(form.unprotected()?.items.map((p) => p.id)).toEqual(['tp']);
+
+      form.retryProtection();
+
+      expect(placeOrder).toHaveBeenCalledTimes(1);
+      expect(sentTriggers(1)).toEqual([{ asset: 'BTC', triggerPx: '82400', tpsl: 'tp' }]);
+      expect(form.unprotected()).toBeNull();
+      expect(dismiss).toHaveBeenCalledWith(null, 'confirm');
+    });
+
+    it('sends the order once, even tapped again while the stop is on its way', () => {
+      limitLong(SL);
+      placeOrders.mockReturnValueOnce(new Subject());
+
+      form.submit();
+      expect(form.isFormInvalid()).toBe(true);
+      expect(form.busyLabel()).toBe('Placing protective orders…');
+      form.submit();
+
+      expect(placeOrder).toHaveBeenCalledTimes(1);
+    });
+
+    // Changer de type après coup ne rouvre pas l'envoi : l'ordre accepté est toujours là.
+    it('stays locked after the order went, whatever kind is chosen next', () => {
+      limitLong(SL);
+      placeOrders.mockReturnValueOnce(of(reply(REFUSED)));
+      form.submit();
+
+      form.orderKind.set('trigger');
+      settle();
+      form.triggerPx.set('78000');
+      settle();
+      form.submit();
+
+      expect(form.isFormInvalid()).toBe(true);
+      expect(placeOrder).toHaveBeenCalledTimes(1);
+    });
+
+    // Un refus n'a rien posé : le formulaire doit pouvoir corriger et renvoyer.
+    it('does not lock the form when the order itself is refused', () => {
+      limitLong(SL);
+      placeOrder.mockReturnValueOnce(of(reply(REFUSED)));
+
+      form.submit();
+
+      expect(form.error()).toBe('Failed: Insufficient margin');
+      expect(form.isFormInvalid()).toBe(false);
+      expect(placeOrders).not.toHaveBeenCalled();
+    });
+
+    it('asks the caller to read again when the form is closed on a missing stop', () => {
+      limitLong(SL);
+      placeOrders.mockReturnValueOnce(of(reply(REFUSED)));
+      form.submit();
+
+      form.dismiss();
+
+      expect(dismiss).toHaveBeenCalledWith(null, 'confirm');
+    });
+
+    // Le formulaire reste modifiable pendant l'envoi : le stop suit l'ordre parti, pas l'écran.
+    it('protects the order that went, not what the form shows when the reply arrives', () => {
+      limitLong(SL);
+      const pending = new Subject();
+      placeOrder.mockReturnValueOnce(pending);
+      form.submit();
+
+      form.limitPx.set('70000');
+      form.isBuy.set(false);
+      form.protectiveOrders.set([]);
+      settle();
+      pending.next(reply(RESTING));
+
+      expect(sentTriggers()).toEqual([{ asset: 'BTC', triggerPx: '78400', tpsl: 'sl' }]);
+    });
+
+    it('sends no protection the screen hides: a trigger order goes alone', () => {
+      limitLong(SL);
+
+      form.orderKind.set('trigger');
+      settle();
+      form.triggerPx.set('78000');
+      settle();
+      form.submit();
+
+      expect(placeOrder).toHaveBeenCalledTimes(1);
+      expect(placeOrders).not.toHaveBeenCalled();
+      expect(dismiss).toHaveBeenCalledWith(null, 'confirm');
+    });
+
+    it('shows the protections again when going back to a limit order', () => {
+      limitLong(SL);
+      form.orderKind.set('trigger');
+      settle();
+
+      form.orderKind.set('limit');
+      settle();
+
+      expect(form.showProtectiveSection()).toBe(true);
+      expect(form.protectiveOrders()).toEqual([SL]);
+    });
+
+    // Sans réponse, l'ordre est peut-être au carnet : renvoyer sans regarder le passerait deux fois.
+    it.each([0, 502])('says the order may have gone through on a status %i', (status) => {
+      limitLong(SL);
+      placeOrder.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status })));
+
+      form.submit();
+
+      expect(form.error()).toContain(
+        'It may have gone through: check the open orders before sending again.',
+      );
+      expect(form.isFormInvalid()).toBe(false);
+      expect(placeOrders).not.toHaveBeenCalled();
+    });
+
+    it('does not say so when the gateway refused before sending', () => {
+      limitLong(SL);
+      placeOrder.mockReturnValueOnce(
+        throwError(() => new HttpErrorResponse({ status: 400, error: { message: 'Bad size' } })),
+      );
+
+      form.submit();
+
+      expect(form.error()).toBe('Bad size');
     });
   });
 });

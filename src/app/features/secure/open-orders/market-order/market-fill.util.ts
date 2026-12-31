@@ -1,5 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { exchangeRefusal, extractErrorMessage } from '@utils/hl-error.utils';
+import {
+  exchangeRefusal,
+  extractErrorMessage,
+  mayHaveReachedExchange,
+} from '@utils/hl-error.utils';
 
 /**
  * ============================================================================
@@ -104,7 +108,7 @@ export function readMarketReply(reply: unknown, requestedSz: string): MarketFill
 export function readMarketHttpError(err: HttpErrorResponse | Error): MarketFillOutcome {
   const message = extractErrorMessage(err);
   if (err instanceof Error) return { kind: 'refused', message: `${message} Nothing was sent.` };
-  if (err.status === 0 || err.status >= 500) {
+  if (mayHaveReachedExchange(err)) {
     return { kind: 'unknown', message: `${message} ${MAY_HAVE_EXECUTED}` };
   }
   return { kind: 'refused', message: `${message} Nothing was executed.` };

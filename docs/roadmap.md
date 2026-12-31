@@ -1047,21 +1047,17 @@ désigne un risque et l'endroit où chercher s'il se manifeste.
 
 Les règles : [conventions.md](conventions.md#un-écran-se-comprend-sans-quon-lexplique).
 
-⚠️ **Trois défauts des protections d'un ordre limite**, dans `sendOrder` (`order-form.component.ts`). L'ordre part, puis ses
-protections. Reproduits le 2026-12-30 dans un test avec un faux gateway, jamais en réel :
-
-- **des protections refusées ferment quand même le formulaire** : seul un toast de quelques secondes le dit. L'ordre au
-  marché, lui, reste ouvert avec « Position open — not protected » et « Retry protection ». La carte d'une position
-  ouverte montre bien un rond SL rouge ;
-- **le bouton d'envoi redevient actif pendant que les protections partent** : un second appui envoie un second ordre ;
-- **des protections cachées partent** : ajoutées sur un ordre limite, elles disparaissent de l'écran quand on passe à
-  « Trigger », mais suivent quand même l'ordre déclencheur.
-
-Et deux écarts d'affichage, relevés en lisant le code :
+Trois écarts, relevés en lisant le code :
 
 - **« Place Long » / « Place Short » et « Add protective order » sont ternis sans raison écrite** tant que la taille ou le
   prix manque ;
-- **« + Latent », « + TP » et « + SL » font 38 px de haut**, pas 48.
+- **« + Latent », « + TP » et « + SL » font 38 px de haut**, pas 48 ;
+- **un ordre au marché en « Reduce only » affiche des protections qu'il n'envoie pas** (`onMarketOutcome`), sans le dire. Il
+  ferme une position : ne rien poser est juste, les montrer ne l'est pas.
+
+Les trois défauts des protections d'un ordre limite, notés ici le 2026-12-30 (formulaire fermé sur un stop refusé, second
+envoi possible, protections masquées envoyées), sont corrigés depuis le 2026-12-31 :
+[market-orders.md](market-orders.md#les-protections-dun-ordre-au-marché).
 
 ## Le navigateur peut envoyer un ordre deux fois — corrigé (2026-12-08)
 

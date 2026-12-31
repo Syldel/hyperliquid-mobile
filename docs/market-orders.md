@@ -103,6 +103,26 @@ IOC rempli en partie laisserait la part remplie nue.
 Si une protection échoue, le formulaire **ne se ferme pas** : « Position open — not protected »,
 et un bouton « Retry protection » qui ne repose que celles qui manquent, une fois par appui.
 
+**Un ordre limite suit la même règle depuis le 2026-12-31** (`sendOrder`, `placeProtections`) :
+
+- l'encadré dit « Order placed — not protected » tant que l'ordre attend au carnet, « Position open »
+  s'il s'est rempli aussitôt, et « Take Profit missing » quand aucun stop ne manque. Avant, le formulaire se fermait sur un stop refusé, et seul un toast le
+  disait ;
+- **un ordre accepté verrouille l'envoi**, quel que soit le type choisi ensuite : le bouton dit
+  « Placing protective orders… », puis laisse la place à « Order already sent. Close this form to
+  place another one. ». Il redevenait actif pendant que les protections partaient, et un second appui
+  passait un second ordre ;
+- **seules les protections affichées partent**, avec le sens, la taille et le prix de l'ordre envoyé.
+  « Trigger » les masque sans les effacer : elles partaient quand même avec lui ;
+- une fois l'ordre parti, on n'ajoute ni ne retire plus de protection : « Retry protection » renvoie
+  les mêmes. Pour un autre prix, fermer et poser un ordre « Trigger » ;
+- **sans réponse à l'ordre lui-même** (réseau, 5xx), le formulaire dit qu'il est peut-être passé et de
+  regarder les ordres ouverts. Il ne bloque pas : rien n'est peut-être parti.
+
+Open Orders relit sa liste dès qu'un envoi a eu lieu, même si le formulaire est quitté par le bouton
+retour d'Android. ⚠️ Un vrai refus d'Hyperliquid sur une protection d'ordre limite n'a jamais été vu :
+le comportement est éprouvé avec des réponses simulées.
+
 ## Les garde-fous du formulaire
 
 Des ordres valides pour Hyperliquid, mais probablement pas voulus (`open-form/order-guards.util.ts`).
