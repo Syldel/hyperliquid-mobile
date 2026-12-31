@@ -90,8 +90,7 @@ export class PositionItemComponent {
   }
 
   /** « Close market » : une part de la position, au marché, après confirmation. */
-  async closeMarket(event: Event): Promise<void> {
-    event.stopPropagation();
+  async closeMarket(): Promise<void> {
     const position = this.position();
     const modal = await this.modalCtrl.create({
       component: ClosePositionComponent,
@@ -108,8 +107,7 @@ export class PositionItemComponent {
    * « Close limit » : le formulaire d'ordre, prérempli en reduce-only, du côté de clôture, à la
    * taille de la position. Le prix limite reste à choisir (le marché le pré-remplit).
    */
-  async closeLimit(event: Event): Promise<void> {
-    event.stopPropagation();
+  async closeLimit(): Promise<void> {
     const position = this.position();
     const preset: ClosePreset = {
       coin: position.coin,
@@ -129,8 +127,7 @@ export class PositionItemComponent {
    * « Trail » : un trailing stop natif qui ferme la position, en plus de son stop (étape 3 du chantier,
    * `docs/roadmap.md`).
    */
-  async trail(event: Event): Promise<void> {
-    event.stopPropagation();
+  async trail(): Promise<void> {
     const position = this.position();
     const botManaged = this.botManaged();
     const modal = await this.modalCtrl.create({

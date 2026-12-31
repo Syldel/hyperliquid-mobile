@@ -41,7 +41,10 @@ export class IonItemSlidingStub {}
   standalone: true,
   template: '<ng-content></ng-content>',
 })
-export class IonItemStub {}
+export class IonItemStub {
+  // Lié via `[lines]="..."` dans position-item.component.html.
+  @Input() lines?: string;
+}
 
 @Component({
   selector: 'ion-item-options',

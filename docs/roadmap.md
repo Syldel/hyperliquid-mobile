@@ -913,7 +913,8 @@ Market`) prennent l'escalier de la pastille du rond (`app-order-type-badge`), en
    backtest a éprouvée. Le formulaire devra le dire.
 
    **Le formulaire, écrit le 2026-11-19** (`open-orders/trailing-stop-form`) : une ligne « Protect · Trail » sur la
-   carte dépliée d'une position (sur la ligne « Close », il fallait 276 px pour 232 à côté du mini-graphique, à 360 px).
+   carte dépliée d'une position (sur la ligne « Close », il fallait 276 px pour 232 à côté du mini-graphique, à 360 px ;
+   depuis le 2027-01-01 les détails et les boutons sont sous la ligne, sur 328 px, et « Trail » a rejoint « Close »).
    Taille (25 à 100 %), repli en `%` ou en `$` (l'unité écrite à côté du champ), activation facultative, contrôlés à la
    saisie par `planTrailingEntry` sur le marqué et la grille lus dans `metaAndAssetCtxs` du dex (poids 20). L'écran dit
    le stop au départ et sa valeur au déclenchement, liste les trailings déjà posés sur la paire, et sur une paire du bot

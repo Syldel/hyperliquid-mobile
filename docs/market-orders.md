@@ -222,6 +222,11 @@ un refus visible.
 
 ## La fermeture depuis la carte d'une position
 
+Une carte ouverte tient en 178 px : les détails, puis `Close` · Market · Limit et, à part, Trail, sur une seule ligne
+(choisi le 2027-01-01 contre 248 px sur deux lignes de boutons). Les boutons restent visibles tant qu'ils sont trois : un
+menu « ••• » ajoutait une touche pour fermer. Au-delà (poser un TP/SL, régler le levier), la piste est une fiche en bas
+d'écran, avec les détails et les actions, à la place de la carte qui s'ouvre.
+
 `Close › Market` : 25 / 50 / 75 / 100 % ou une taille libre, IOC reduce-only du côté opposé, même
 confirmation. Les TP/SL de la paire sont **listés, jamais modifiés** (décidé le 2026-11-12), avec
 ce que la fermeture leur fait. `Close › Limit` ouvre le formulaire d'ordre prérempli (sens de

@@ -1,4 +1,10 @@
-<ion-item (click)="toggle()" button detail="false">
+<ion-item
+  (click)="toggle()"
+  button
+  detail="false"
+  [class.open]="expanded()"
+  [lines]="expanded() ? 'none' : 'inset'"
+>
   <ion-label>
     <h2>
       {{ position().coin }}
@@ -37,62 +43,63 @@
         {{ fundingDisplay(position().cumFunding.sinceOpen) }}
       </ion-text>
     </p>
-
-    @if (expanded()) {
-      <p>
-        Entry: {{ position().entryPx | smartDecimal }} · Size: {{ position().szi | smartDecimal }} ·
-        Value:
-        {{ position().positionValue | smartDecimal }}
-      </p>
-      <p>
-        Margin: {{ position().marginUsed | smartDecimal }} · ROE:
-        <ion-text [color]="pnlColor()">{{ position().returnOnEquity | percent: '1.0-2' }}</ion-text>
-      </p>
-      <p>
-        Liq.: {{ position().liquidationPx | smartDecimal }} · Lev.: {{ position().leverage.type }}
-      </p>
-      <!-- Les actions d'une position, comme le tableau des positions d'Hyperliquid. Le clic ne
-           replie pas la carte. « Close » puis deux mots courts : « Close market » passait sur deux
-           lignes à 360 px, à côté du mini-graphique (mesuré le 2026-11-12). -->
-      <div class="position-actions">
-        <span class="position-actions__label">Close</span>
-        <ion-button
-          size="small"
-          fill="outline"
-          color="danger"
-          aria-label="Close at market"
-          (click)="closeMarket($event)"
-        >
-          Market
-        </ion-button>
-        <ion-button
-          size="small"
-          fill="outline"
-          color="medium"
-          aria-label="Close with a limit order"
-          (click)="closeLimit($event)"
-        >
-          Limit
-        </ion-button>
-      </div>
-      <!-- Le trailing stop sur sa propre ligne : il protège, il ne ferme pas tout de suite. Et sur la ligne
-           « Close » il ne tenait pas : 276 px pour 232 à côté du mini-graphique, à 360 px (2026-11-19). -->
-      <div class="position-actions">
-        <span class="position-actions__label">Protect</span>
-        <ion-button
-          size="small"
-          fill="outline"
-          color="medium"
-          aria-label="Protect with a native trailing stop"
-          (click)="trail($event)"
-        >
-          Trail
-        </ion-button>
-      </div>
-    }
   </ion-label>
 
   <div slot="end" class="mini-chart-wrapper">
     <app-mini-chart [coin]="position().coin" [interval]="'1h'" (chartClick)="onClick()" />
   </div>
 </ion-item>
+
+@if (expanded()) {
+  <!-- Sous la ligne et non dedans : à côté du mini-graphique il ne restait que 232 px sur 360, et les
+       détails comme les boutons passaient sur deux lignes (2027-01-01). -->
+  <div class="details">
+    <p>
+      Entry: {{ position().entryPx | smartDecimal }} · Size: {{ position().szi | smartDecimal }} ·
+      Value:
+      {{ position().positionValue | smartDecimal }}
+    </p>
+    <p>
+      Margin: {{ position().marginUsed | smartDecimal }} · ROE:
+      <ion-text [color]="pnlColor()">{{ position().returnOnEquity | percent: '1.0-2' }}</ion-text>
+    </p>
+    <p>
+      Liq.: {{ position().liquidationPx | smartDecimal }} · Lev.: {{ position().leverage.type }}
+    </p>
+    <!-- Aucun de ces trois boutons n'envoie d'ordre : chacun ouvre une feuille à confirmer, d'où `compact`.
+         « Trail » se tient à part : il protège, il ne ferme pas tout de suite. -->
+    <div class="position-actions">
+      <span class="position-actions__label">Close</span>
+      <ion-button
+        class="compact"
+        size="small"
+        fill="outline"
+        color="danger"
+        aria-label="Close at market"
+        (click)="closeMarket()"
+      >
+        Market
+      </ion-button>
+      <ion-button
+        class="compact"
+        size="small"
+        fill="outline"
+        color="medium"
+        aria-label="Close with a limit order"
+        (click)="closeLimit()"
+      >
+        Limit
+      </ion-button>
+      <ion-button
+        class="compact position-actions__trail"
+        size="small"
+        fill="outline"
+        color="medium"
+        aria-label="Protect with a native trailing stop"
+        (click)="trail()"
+      >
+        Trail
+      </ion-button>
+    </div>
+  </div>
+}

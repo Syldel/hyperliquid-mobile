@@ -473,18 +473,19 @@ bouton de Google, lui, se dessine à 40 dp, 32 pour le petit (`ButtonSmallTokens
 `ButtonXSmallTokens.kt`, Material 3 pour Compose), et sa zone s'étend seule. La WCAG demande 24 px
 au moins (2.5.8), 44 à son niveau le plus strict (2.5.5).
 
-| bouton                                                             | dessin  | zone touchée |
-| ------------------------------------------------------------------ | ------- | ------------ |
-| courant, et celui d'un `app-notice`                                | 40 px   | 48 px        |
-| en bas d'une feuille d'ordre : celui qui envoie, et « Cancel »     | 48 px   | 48 px        |
-| petits choix en rangée (25 / 50 / 75 / 100 %, 24h / 7d), `compact` | 32 px   | 48 px        |
-| puce (`ion-chip`), intervalle du chart                             | 32 px   | 48 px        |
-| texte d'un en-tête (« Save », « Cancel »), sans cadre visible      | 32 px   | 48 px        |
-| natif posé sur une carte (la croix et le crayon de la watchlist)   | le sien | 48 px        |
+| bouton                                                            | dessin  | zone touchée |
+| ----------------------------------------------------------------- | ------- | ------------ |
+| courant, et celui d'un `app-notice`                               | 40 px   | 48 px        |
+| en bas d'une feuille d'ordre : celui qui envoie, et « Cancel »    | 48 px   | 48 px        |
+| choix en rangée (25 / 50 %, 24h), actions d'une carte : `compact` | 32 px   | 48 px        |
+| puce (`ion-chip`), intervalle du chart                            | 32 px   | 48 px        |
+| texte d'un en-tête (« Save », « Cancel »), sans cadre visible     | 32 px   | 48 px        |
+| natif posé sur une carte (la croix et le crayon de la watchlist)  | le sien | 48 px        |
 
 - **Rien à demander pour un `ion-button` ou une `ion-chip`** : `src/styles.scss` leur donne ces tailles. Seules les
   exceptions se déclarent. `size="small"` ne change plus que le texte et les marges.
-- `compact` se réserve aux choix en rangée et au geste secondaire d'une ligne serrée, jamais à ce qui envoie un ordre.
+- `compact` se réserve aux choix en rangée, aux actions d'une carte ouverte et au geste secondaire d'une ligne serrée,
+  jamais à ce qui envoie un ordre : un bouton qui ouvre une feuille à confirmer peut l'être.
 - Un `<button>` natif prend la classe `touch-target`, avec `touch-target--icon` s'il est étroit et sans voisin, ou fait
   48 px lui-même. Une icône ou un texte ne se rend pas cliquable : c'est un `ion-button`.
 - Les boutons d'une fenêtre de confirmation et la croix d'un toast sont ceux d'Ionic : `src/styles.scss` les met à 48 px.

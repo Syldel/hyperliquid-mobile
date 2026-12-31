@@ -6,6 +6,26 @@ h2 {
   margin-bottom: 4px;
 }
 
+ion-item.open ion-label {
+  margin-bottom: 4px;
+}
+
+/* Le prolongement de la ligne, sur toute la largeur : même retrait, même couleur de texte et même trait qu'elle. */
+.details {
+  margin-inline-start: 16px;
+  /* 8 px au moins sous les boutons : leur zone tactile y déborde. */
+  padding: 0 16px 12px 0;
+  border-bottom: 1px solid var(--ion-border-color, rgba(0, 0, 0, 0.13));
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  /* Celle du `p` d'une ligne (`.item ion-label p`, `styles.scss`) : le gris d'Ionic y tombe à 4,47:1 en clair. */
+  color: var(--ion-text-color-step-350);
+
+  p {
+    margin: 0 0 2px;
+  }
+}
+
 .position-actions {
   display: flex;
   align-items: center;
@@ -18,10 +38,12 @@ h2 {
 }
 
 .position-actions__label {
-  /* Les deux lignes, Close et Protect, alignent leurs boutons. */
-  min-width: 48px;
   font-size: 13px;
   color: var(--ion-color-medium);
+}
+
+.position-actions .position-actions__trail {
+  margin-inline-start: auto;
 }
 
 .mini-chart-wrapper {

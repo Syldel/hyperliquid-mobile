@@ -37,6 +37,8 @@ const COMPACT_ALLOWED: Record<string, string> = {
   'features/secure/open-orders/market-order/close-position.component.html': 'share of the position',
   'features/secure/open-orders/trailing-stop-form/trailing-stop-form.component.html':
     'share of the position, unit, one Replace per stop',
+  'features/secure/perp-summary/components/position-item/position-item.component.html':
+    'actions of an open card, each opens a sheet to confirm',
   'features/secure/user-fills/user-fills.page.html': '24h and 7d filters',
   'features/secure/strategies/components/rule-tree/rule-tree.component.html':
     'one Add condition per group of the tree',
