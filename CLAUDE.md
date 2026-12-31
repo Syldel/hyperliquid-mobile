@@ -176,6 +176,19 @@ Trade History coupait `OPEN SHORT` à droite et renvoyait `HIP-3` à la ligne �
 un nom court. Ce qui se mesure, les largeurs de référence et ce qu'elles valent vraiment :
 [docs/conventions.md](docs/conventions.md#la-largeur-se-vérifie-et-sur-des-largeurs-réelles).
 
+**Un écran se comprend sans qu'on l'explique.** Cinq règles, nées de défauts vus le 2026-12-30 :
+
+- un message important **se voit et reste** : à côté de ce qu'il concerne, repris en haut d'un
+  long écran, et jamais dans un toast seul quand il faut agir ;
+- un contrôle indisponible **dit pourquoi** : à moitié transparent, un bouton vert a été pris
+  pour un vert mal choisi ;
+- au-delà de **trois écrans** de téléphone, proposer un découpage avant de coder ;
+- une proposition montre **chaque état** : vide, plein, en erreur, en attente, éteint ;
+- une cible au doigt fait **48 px**.
+
+Les standards et le détail :
+[docs/conventions.md](docs/conventions.md#un-écran-se-comprend-sans-quon-lexplique).
+
 **Le navigateur n'est pas le téléphone.** L'écran final est un vrai téléphone Android
 (l'APK, donc la **WebView** Android, police **Roboto**). Le PC de développement a Roboto
 installé depuis le 2026-11-20 (Google Fonts), aux **mêmes proportions** que celui du

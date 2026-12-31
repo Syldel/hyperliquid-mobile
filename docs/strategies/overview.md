@@ -152,10 +152,11 @@ maintenant en 1 504 px, deux écrans, et la fiche d'un ordre en un écran enviro
 - **retirer** une branche ou un ordre demande confirmation : la corbeille d'une fiche est là où se
   trouve « Save » sur la vue d'ensemble.
 
-Pas d'accordéons, la réponse la plus courante à une page trop longue. Le Nielsen Norman Group relève
-qu'ils désorientent, et qu'un contenu long une fois ouvert oblige à trop défiler pour le refermer et
-atteindre le reste ([Accordions on Mobile](https://www.nngroup.com/articles/mobile-accordions/)) : c'est
-le cas d'un ordre ou d'une branche ici. Le GDS britannique ne les recommande plus pour ses formulaires ;
+Pas d'accordéons, la réponse la plus courante à une page trop longue. Le Nielsen Norman Group les
+recommande sur mobile, mais relève qu'ils peuvent désorienter, et qu'un contenu long une fois ouvert
+oblige à trop défiler pour le refermer et atteindre le reste
+([Accordions on Mobile](https://www.nngroup.com/articles/mobile-accordions/)) : c'est le cas d'un ordre ou
+d'une branche ici. Le GDS britannique ne les recommande plus pour ses formulaires ;
 il conseille de partir d'une chose par page, avec une page à part pour tout relire et corriger
 ([No more accordions](https://userresearch.blog.gov.uk/2015/08/13/no-more-accordions-how-to-choose-a-form-structure/)).
 

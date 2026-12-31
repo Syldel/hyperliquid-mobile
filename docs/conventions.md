@@ -245,8 +245,8 @@ schémas de couleurs : la vérification ne se délègue pas à l'utilisateur, et
 d'écran ne la remplace pas.
 
 Seuils WCAG AA : **4,5:1** pour du texte courant, **3:1** au-delà de 24 px (ou 18,7 px en
-gras). Les contrôles **désactivés** en sont exemptés (critère 1.4.3) — un bouton grisé à
-2,68:1 n'est pas un défaut.
+gras). Les contrôles **désactivés** en sont exemptés (critère 1.4.3), mais l'exemption ne les
+rend pas clairs : voir [Un contrôle indisponible dit pourquoi](#un-contrôle-indisponible-dit-pourquoi).
 
 Vérifier les deux thèmes n'est pas une formalité : **une correction qui répare l'un peut
 dégrader l'autre.** Mesuré le 2026-09-29 — peindre le texte des puces avec la couleur de
@@ -343,6 +343,94 @@ celle du contraste. ⚠️ Le préréglage `mobile` émule **aussi un appareil t
 (agent utilisateur Android, cinq points de contact) : un code qui teste le
 tactile au chargement demande un rechargement après le changement, sans quoi la
 page reste dans l'état où elle a été construite.
+
+## Un écran se comprend sans qu'on l'explique
+
+Cinq règles, écrites le 2026-12-30 après trois défauts trouvés le même jour : un avertissement
+qui clignotait sous le contraste lisible, une page de treize écrans, et un bouton désactivé
+pris pour une couleur mal choisie. Les standards cités ont été lus en brut ce jour-là ; ils
+orientent, ils ne décident pas.
+
+### Un message important se voit, et il reste
+
+- **À côté de ce qu'il concerne**, et repris en haut quand l'écran est long, avec un lien
+  vers l'endroit. Le design system de GOV.UK demande les deux
+  ([Error summary](https://design-system.service.gov.uk/components/error-summary/)). Le
+  Nielsen Norman Group dit pourquoi un résumé seul ne suffit pas : il fait chercher le
+  champ, puis corriger de mémoire, le message n'étant plus à l'écran
+  ([Errors in forms](https://www.nngroup.com/articles/errors-forms-design-guidelines/)).
+- **À l'écran quand il apparaît**, à 360 × 780 et sans défiler ; sinon, l'écran y mène. Se
+  mesure avec `getBoundingClientRect()`, en-tête et pied fixes déduits.
+- **Lisible** : en entier, au contraste d'un texte courant, sans clignoter, et jamais par la
+  couleur seule (WCAG 1.4.1). « 110% ⚠ exceeds 100% » descendait sous 2,7:1 en clignotant.
+- **Utile** : ce qui s'est passé, et quoi faire.
+- **Présent tant que ce n'est pas réglé.** Un toast ne porte que ce qu'on peut manquer sans
+  risque, un ordre posé ou un enregistrement réussi. Un ordre refusé, une protection qui
+  manque ou un enregistrement perdu restent sur la page. Même limite chez le W3C : un
+  message qui disparaît seul convient si l'information se retrouve ailleurs
+  ([WCAG 2.2.1](https://www.w3.org/WAI/WCAG22/Understanding/timing-adjustable.html)).
+
+### Un contrôle indisponible dit pourquoi
+
+« + TP » était désactivé, donc à moitié transparent : son vert terni a été lu comme un
+mauvais choix de couleur, et rien ne disait que les TP prenaient déjà 100 %.
+
+| pourquoi il est indisponible     | ce que l'écran montre                                                  |
+| -------------------------------- | ---------------------------------------------------------------------- |
+| il n'y a plus rien à ajouter     | un texte gris à la place du bouton : « TP 100% » (`strategy-side`)     |
+| il manque une saisie ou un choix | ce qui manque, écrit à côté ; ou un bouton actif qui le dit au toucher |
+| la donnée ne le permet pas       | la raison sur la ligne : « delisted » (`market-picker-modal`)          |
+| une réponse est attendue         | le bouton désactivé, avec un indicateur, le temps de la réponse        |
+
+**Un bouton qui engage de l'argent reste bloqué tant que l'ordre est faux.** C'est la raison
+qui doit s'écrire, pas le blocage qui doit sauter.
+
+GOV.UK conseille d'éviter les boutons désactivés, peu contrastés et déroutants
+([Button](https://design-system.service.gov.uk/components/button/)). Le Nielsen Norman Group
+les accepte, désaturés mais lisibles
+([Button states](https://www.nngroup.com/articles/button-states-communicate-interaction/)).
+Ici, la couleur d'un bouton a un sens (long, short, TP, SL) : ternie, elle garde ce sens et
+paraît seulement ratée. D'où le gris.
+
+### Une page longue se mesure en écrans de téléphone
+
+Hauteur du contenu divisée par la hauteur visible, à 360 × 780, avec la donnée la plus
+chargée que l'écran recevra. **Au-delà de trois écrans, proposer un découpage avant de
+coder.** Ce seuil est le nôtre, aucun standard ne le donne.
+
+1. **Enlever d'abord** ce qui se répète ou ne sert pas.
+2. **Des sujets longs, ou liés entre eux** : une vue d'ensemble, et une fiche par sujet. C'est
+   ce qui a ramené l'éditeur de stratégie de treize écrans à deux
+   ([overview.md](strategies/overview.md#une-vue-densemble-et-une-fiche-par-chose-à-éditer)).
+3. **Des sections courtes et indépendantes** : repliables, leurs titres tous visibles. Le
+   Nielsen Norman Group les recommande sur mobile, et prévient qu'un contenu long y
+   désoriente
+   ([Accordions on Mobile](https://www.nngroup.com/articles/mobile-accordions/), 2015). Le GDS
+   britannique les a abandonnées pour ses formulaires, notamment parce qu'une réponse peut y
+   faire apparaître ou disparaître une section
+   ([No more accordions](https://userresearch.blog.gov.uk/2015/08/13/no-more-accordions-how-to-choose-a-form-structure/),
+   2015).
+
+Quel que soit le découpage, une anomalie se voit d'en haut et mène à l'endroit où elle se
+corrige : une section repliée ou une fiche fermée ne la cache pas. Et le bouton retour du
+téléphone remonte d'un cran, il ne quitte pas l'écran.
+
+### Chaque état se montre avant d'être livré
+
+Vide, plein, en erreur, en attente, éteint : une proposition les liste et les montre, une
+vérification passe par chacun, et le compte rendu nomme ceux qui n'ont pas été vus. L'état
+« plein » de « + TP » n'avait été ni montré ni annoncé ; c'est l'utilisateur qui l'a trouvé.
+
+### Une cible au doigt fait 48 px
+
+C'est la recommandation d'Android, 48 × 48 dp
+([Make apps more accessible](https://developer.android.com/guide/topics/ui/accessibility/apps)) ;
+le plancher de la WCAG est à 24 px (2.5.8). Ce qui compte est la zone touchée, pas le dessin :
+une petite icône peut avoir une grande marge intérieure. Une bonne part de l'existant est à
+44 px ; ce qui est neuf ou repris passe à 48.
+
+Ce qui ne suit pas encore ces règles :
+[roadmap.md](roadmap.md#les-écrans-qui-ne-suivent-pas-encore-les-règles-décran-2026-12-30).
 
 ## Un badge monoligne se centre sur ses capitales, et se mesure
 
